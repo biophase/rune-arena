@@ -14707,18 +14707,17 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 if (!segment.alive) {
                     break;
                 }
-                const Vector2 render_center = GetRenderFireWaveCenterPosition(
-                    segment.id, GetFireWaveCenterWorld(segment, GetFireSpiritSimTimeSeconds()));
-                const float progress =
-                    std::clamp(Vector2Distance(segment.origin_world, render_center) / std::max(0.001f, segment.range_world),
-                               0.0f, 1.0f);
-                Rectangle src = sprite_metadata_128x128_.GetFrame("fire_wave", "default", progress);
+                const float simulation_time_seconds =
+                    GetRemoteFireWaveVisualSimulationTime(segment.source_spirit_id, GetFireSpiritSimTimeSeconds());
+                const float animation_time_seconds =
+                    std::max(0.0f, simulation_time_seconds - segment.start_time_seconds);
+                Rectangle src = sprite_metadata_128x128_.GetFrame("fire_wave", "default", 0.0f);
                 int frame_count = 0;
                 float fps = 1.0f;
                 if (sprite_metadata_128x128_.GetAnimationStats("fire_wave", "default", frame_count, fps) &&
                     frame_count > 0) {
-                    const int frame_index =
-                        std::clamp(static_cast<int>(progress * static_cast<float>(frame_count)), 0, frame_count - 1);
+                    const int frame_index = std::clamp(
+                        static_cast<int>(std::floor(animation_time_seconds * std::max(0.001f, fps))), 0, frame_count - 1);
                     src = sprite_metadata_128x128_.GetFrameByIndex("fire_wave", "default", frame_index);
                 }
                 src = InsetSourceRect(src, Constants::kAtlasSampleInsetPixels);
