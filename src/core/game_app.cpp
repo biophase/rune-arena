@@ -14716,6 +14716,11 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 float fps = 1.0f;
                 if (sprite_metadata_128x128_.GetAnimationStats("fire_wave", "default", frame_count, fps) &&
                     frame_count > 0) {
+                    const float animation_duration_seconds =
+                        static_cast<float>(frame_count) / std::max(0.001f, fps);
+                    if (animation_time_seconds >= animation_duration_seconds) {
+                        break;
+                    }
                     const int frame_index = std::clamp(
                         static_cast<int>(std::floor(animation_time_seconds * std::max(0.001f, fps))), 0, frame_count - 1);
                     src = sprite_metadata_128x128_.GetFrameByIndex("fire_wave", "default", frame_index);
