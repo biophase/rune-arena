@@ -459,6 +459,11 @@ float GetFireWaveRadiusAtDistance(float travel_distance) {
     return std::max(0.0f, travel_distance * std::tan(GetFireWaveHalfAngleRadians()));
 }
 
+float GetFireWaveDirectionRadiansForSegmentIndex(int segment_index) {
+    const float segment_angle_step = 360.0f / static_cast<float>(Constants::kFireWaveSegmentCount);
+    return (segment_angle_step * static_cast<float>(segment_index)) * DEG2RAD;
+}
+
 Vector2 GetFireWaveCenterWorld(const FireWaveSegment& segment, float simulation_time_seconds) {
     const float distance = GetFireWaveTravelDistance(segment, simulation_time_seconds);
     const Vector2 dir = {std::cos(segment.direction_radians), std::sin(segment.direction_radians)};
@@ -3500,6 +3505,37 @@ float GameApp::GetRemoteFireWaveVisualSimulationTime(int source_spirit_id, float
            static_cast<float>(std::max(0.0, GetTime() - it->second.local_start_time_seconds));
 }
 
+void GameApp::EnsureRemoteFireWaveVisual(const FireWaveStartMessage& message, float simulation_time_seconds) {
+    if (network_manager_.IsHost()) {
+        return;
+    }
+    if (remote_fire_wave_start_visuals_.find(message.source_spirit_id) != remote_fire_wave_start_visuals_.end()) {
+        return;
+    }
+
+    const float elapsed = std::clamp(simulation_time_seconds - message.start_time_seconds, 0.0f,
+                                     std::max(0.001f, message.duration_seconds));
+    remote_fire_wave_start_visuals_.emplace(
+        message.source_spirit_id,
+        RemoteFireWaveStartVisual{message, false, GetTime() - static_cast<double>(elapsed)});
+    PlaySfxIfVisible(sfx_fire_storm_impact_.sound, sfx_fire_storm_impact_.loaded,
+                     {message.origin_world_x, message.origin_world_y});
+}
+
+void GameApp::EnsurePredictedRemoteFireWaveVisual(const FireSpirit& spirit, float simulation_time_seconds) {
+    EnsureRemoteFireWaveVisual(FireWaveStartMessage{
+                                   spirit.id,
+                                   spirit.owner_player_id,
+                                   spirit.owner_team,
+                                   spirit.impact_world.x,
+                                   spirit.impact_world.y,
+                                   spirit.impact_time_seconds,
+                                   Constants::kFireWaveDurationSeconds,
+                                   Constants::kFireWaveRangeWorld,
+                               },
+                               simulation_time_seconds);
+}
+
 void GameApp::ApplyRemoteFireSpiritLaunchVisual(FireSpirit& spirit, float simulation_time_seconds) const {
     FireSpiritLaunchMessage message;
     if (!TryGetRemoteFireSpiritLaunchVisual(spirit.id, &message)) {
@@ -4404,36 +4440,7 @@ void GameApp::ConsumeRemoteFireVisualEvents() {
     }
 
     for (const auto& message : network_manager_.ConsumeFireWaveStarts()) {
-        auto visual_it = remote_fire_wave_start_visuals_.find(message.source_spirit_id);
-        if (visual_it == remote_fire_wave_start_visuals_.end()) {
-            const float elapsed = std::clamp(simulation_time_seconds - message.start_time_seconds, 0.0f,
-                                             std::max(0.001f, message.duration_seconds));
-            visual_it =
-                remote_fire_wave_start_visuals_
-                    .emplace(message.source_spirit_id,
-                             RemoteFireWaveStartVisual{message, false, GetTime() - static_cast<double>(elapsed)})
-                    .first;
-        } else {
-            visual_it->second.message = message;
-        }
-        bool has_segments_for_source = false;
-        for (auto& segment : state_.fire_wave_segments) {
-            if (!segment.alive || segment.source_spirit_id != message.source_spirit_id) {
-                continue;
-            }
-            has_segments_for_source = true;
-            if (segment.id < 0) {
-                segment.origin_world = {message.origin_world_x, message.origin_world_y};
-                segment.start_time_seconds = message.start_time_seconds;
-                segment.duration_seconds = message.duration_seconds;
-                segment.range_world = message.range_world;
-            }
-        }
-        if (!has_segments_for_source) {
-            PlaySfxIfVisible(sfx_fire_storm_impact_.sound, sfx_fire_storm_impact_.loaded,
-                             {message.origin_world_x, message.origin_world_y});
-            SpawnPredictedFireWaveSegments(message);
-        }
+        EnsureRemoteFireWaveVisual(message, simulation_time_seconds);
     }
 }
 
@@ -5713,11 +5720,6 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     for (const auto& spirit : state_.fire_spirits) {
         previous_fire_spirits_by_id.emplace(spirit.id, spirit);
     }
-    std::unordered_set<int> previous_fire_wave_segment_ids;
-    previous_fire_wave_segment_ids.reserve(state_.fire_wave_segments.size());
-    for (const auto& segment : state_.fire_wave_segments) {
-        previous_fire_wave_segment_ids.insert(segment.id);
-    }
     std::unordered_map<int, IceWallState> previous_wall_states;
     previous_wall_states.reserve(state_.ice_walls.size());
     for (const auto& wall : state_.ice_walls) {
@@ -6102,16 +6104,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
             }
         }
     }
-    std::vector<FireWaveSegment> predicted_fire_wave_segments;
-    std::unordered_set<int> predicted_fire_wave_source_ids;
     if (!network_manager_.IsHost()) {
-        predicted_fire_wave_segments.reserve(previous_fire_wave_segment_ids.size());
-        for (const auto& previous_segment : state_.fire_wave_segments) {
-            if (previous_segment.alive && previous_segment.id < 0) {
-                predicted_fire_wave_segments.push_back(previous_segment);
-                predicted_fire_wave_source_ids.insert(previous_segment.source_spirit_id);
-            }
-        }
         for (const auto& spirit : state_.fire_spirits) {
             const auto previous_it = previous_fire_spirits_by_id.find(spirit.id);
             if (previous_it == previous_fire_spirits_by_id.end()) {
@@ -6126,7 +6119,6 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     state_.fire_wave_segments.clear();
     std::unordered_set<int> current_fire_wave_segment_ids;
     current_fire_wave_segment_ids.reserve(snapshot.fire_wave_segments.size());
-    std::unordered_set<int> authoritative_fire_wave_source_ids;
     for (const auto& segment_snapshot : snapshot.fire_wave_segments) {
         FireWaveSegment segment;
         segment.id = segment_snapshot.id;
@@ -6140,36 +6132,8 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         segment.duration_seconds = segment_snapshot.duration_seconds;
         segment.range_world = segment_snapshot.range_world;
         segment.alive = segment_snapshot.alive;
-        if (!network_manager_.IsHost()) {
-            auto visual_it = remote_fire_wave_start_visuals_.find(segment.source_spirit_id);
-            if (visual_it == remote_fire_wave_start_visuals_.end()) {
-                FireWaveStartMessage message;
-                message.source_spirit_id = segment.source_spirit_id;
-                message.owner_player_id = segment.owner_player_id;
-                message.owner_team = segment.owner_team;
-                message.origin_world_x = segment.origin_world.x;
-                message.origin_world_y = segment.origin_world.y;
-                message.start_time_seconds = segment.start_time_seconds;
-                message.duration_seconds = segment.duration_seconds;
-                message.range_world = segment.range_world;
-                const float elapsed = std::clamp(static_cast<float>(snapshot.simulation_time_seconds) - message.start_time_seconds,
-                                                 0.0f, std::max(0.001f, message.duration_seconds));
-                visual_it = remote_fire_wave_start_visuals_
-                                .emplace(segment.source_spirit_id,
-                                         RemoteFireWaveStartVisual{message, true,
-                                                                   GetTime() - static_cast<double>(elapsed)})
-                                .first;
-            } else {
-                visual_it->second.snapshot_confirmed = true;
-                segment.origin_world = {visual_it->second.message.origin_world_x, visual_it->second.message.origin_world_y};
-                segment.start_time_seconds = visual_it->second.message.start_time_seconds;
-                segment.duration_seconds = visual_it->second.message.duration_seconds;
-                segment.range_world = visual_it->second.message.range_world;
-            }
-        }
         current_fire_wave_segment_ids.insert(segment.id);
         state_.fire_wave_segments.push_back(segment);
-        authoritative_fire_wave_source_ids.insert(segment.source_spirit_id);
         if (!network_manager_.IsHost()) {
             auto& samples = fire_wave_center_position_samples_[segment.id];
             samples.push_back(RemotePositionSample{
@@ -6178,25 +6142,8 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 samples.pop_front();
             }
         }
-        if (!network_manager_.IsHost() && segment.segment_index == 0 &&
-            previous_fire_wave_segment_ids.find(segment.id) == previous_fire_wave_segment_ids.end() &&
-            predicted_fire_wave_source_ids.find(segment.source_spirit_id) == predicted_fire_wave_source_ids.end() &&
-            remote_fire_wave_start_visuals_.find(segment.source_spirit_id) == remote_fire_wave_start_visuals_.end()) {
-            PlaySfxIfVisible(sfx_fire_storm_impact_.sound, sfx_fire_storm_impact_.loaded, segment.origin_world);
-        }
     }
     if (!network_manager_.IsHost()) {
-        for (const auto& predicted_segment : predicted_fire_wave_segments) {
-            if (authoritative_fire_wave_source_ids.find(predicted_segment.source_spirit_id) !=
-                authoritative_fire_wave_source_ids.end()) {
-                continue;
-            }
-            const float elapsed = snapshot.simulation_time_seconds - predicted_segment.start_time_seconds;
-            if (elapsed > predicted_segment.duration_seconds + 0.001f) {
-                continue;
-            }
-            state_.fire_wave_segments.push_back(predicted_segment);
-        }
         for (auto it = fire_wave_center_position_samples_.begin(); it != fire_wave_center_position_samples_.end();) {
             if (current_fire_wave_segment_ids.find(it->first) == current_fire_wave_segment_ids.end()) {
                 it = fire_wave_center_position_samples_.erase(it);
@@ -8949,6 +8896,9 @@ void GameApp::UpdateFireSpirits(float dt) {
                 }
                 UpdateFireSpiritTrail(spirit, dt, simulation_time_seconds);
                 if (t >= 1.0f - 0.0001f) {
+                    if (has_remote_launch_visual) {
+                        EnsurePredictedRemoteFireWaveVisual(spirit, simulation_time_seconds);
+                    }
                     spirit.state = FireSpiritState::Dead;
                     if (Constants::kFireSpiritTrailEnableDeadLinger) {
                         spirit.dead_trail_linger_remaining =
@@ -14091,17 +14041,39 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
     }
 
     const float fire_wave_sim_time = GetFireSpiritSimTimeSeconds();
-    for (size_t i = 0; i < state_.fire_wave_segments.size(); ++i) {
-        const FireWaveSegment& segment = state_.fire_wave_segments[i];
-        if (!segment.alive) {
-            continue;
+    if (network_manager_.IsHost()) {
+        for (size_t i = 0; i < state_.fire_wave_segments.size(); ++i) {
+            const FireWaveSegment& segment = state_.fire_wave_segments[i];
+            if (!segment.alive) {
+                continue;
+            }
+            const Vector2 center =
+                GetRenderFireWaveCenterPosition(segment.id, GetFireWaveCenterWorld(segment, fire_wave_sim_time));
+            if (!point_visible(center) && !point_visible(segment.origin_world)) {
+                continue;
+            }
+            items.push_back({RenderKind::FireWaveSegment, center.y, i});
         }
-        const Vector2 center =
-            GetRenderFireWaveCenterPosition(segment.id, GetFireWaveCenterWorld(segment, fire_wave_sim_time));
-        if (!point_visible(center) && !point_visible(segment.origin_world)) {
-            continue;
+    } else {
+        for (const auto& [source_spirit_id, visual] : remote_fire_wave_start_visuals_) {
+            const float simulation_time_seconds =
+                GetRemoteFireWaveVisualSimulationTime(source_spirit_id, fire_wave_sim_time);
+            for (int segment_index = 0; segment_index < Constants::kFireWaveSegmentCount; ++segment_index) {
+                FireWaveSegment segment;
+                segment.origin_world = {visual.message.origin_world_x, visual.message.origin_world_y};
+                segment.direction_radians = GetFireWaveDirectionRadiansForSegmentIndex(segment_index);
+                segment.start_time_seconds = visual.message.start_time_seconds;
+                segment.duration_seconds = visual.message.duration_seconds;
+                segment.range_world = visual.message.range_world;
+                const Vector2 center = GetFireWaveCenterWorld(segment, simulation_time_seconds);
+                if (!point_visible(center) && !point_visible(segment.origin_world)) {
+                    continue;
+                }
+                items.push_back(
+                    {RenderKind::FireWaveSegment, center.y, static_cast<size_t>(source_spirit_id), 0,
+                     static_cast<size_t>(segment_index)});
+            }
         }
-        items.push_back({RenderKind::FireWaveSegment, center.y, i});
     }
 
     for (size_t i = 0; i < storm_arc_visuals_.size(); ++i) {
@@ -14702,16 +14674,35 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 break;
             }
             case RenderKind::FireWaveSegment: {
-                if (item.index >= state_.fire_wave_segments.size() || !has_huge_texture ||
-                    !sprite_metadata_128x128_.HasAnimation("fire_wave")) {
+                if (!has_huge_texture || !sprite_metadata_128x128_.HasAnimation("fire_wave")) {
                     break;
                 }
-                const FireWaveSegment& segment = state_.fire_wave_segments[item.index];
-                if (!segment.alive) {
-                    break;
+                FireWaveSegment segment;
+                float simulation_time_seconds = GetFireSpiritSimTimeSeconds();
+                if (network_manager_.IsHost()) {
+                    if (item.index >= state_.fire_wave_segments.size()) {
+                        break;
+                    }
+                    segment = state_.fire_wave_segments[item.index];
+                    if (!segment.alive) {
+                        break;
+                    }
+                } else {
+                    const int source_spirit_id = static_cast<int>(item.index);
+                    auto visual_it = remote_fire_wave_start_visuals_.find(source_spirit_id);
+                    if (visual_it == remote_fire_wave_start_visuals_.end()) {
+                        break;
+                    }
+                    segment.source_spirit_id = source_spirit_id;
+                    segment.segment_index = static_cast<int>(item.sub_index);
+                    segment.origin_world = {visual_it->second.message.origin_world_x, visual_it->second.message.origin_world_y};
+                    segment.direction_radians = GetFireWaveDirectionRadiansForSegmentIndex(segment.segment_index);
+                    segment.start_time_seconds = visual_it->second.message.start_time_seconds;
+                    segment.duration_seconds = visual_it->second.message.duration_seconds;
+                    segment.range_world = visual_it->second.message.range_world;
+                    segment.alive = true;
+                    simulation_time_seconds = GetRemoteFireWaveVisualSimulationTime(source_spirit_id, simulation_time_seconds);
                 }
-                const float simulation_time_seconds =
-                    GetRemoteFireWaveVisualSimulationTime(segment.source_spirit_id, GetFireSpiritSimTimeSeconds());
                 const float animation_time_seconds =
                     std::max(0.0f, simulation_time_seconds - segment.start_time_seconds);
                 Rectangle src = sprite_metadata_128x128_.GetFrame("fire_wave", "default", 0.0f);

@@ -368,6 +368,8 @@ class GameApp {
     Vector2 GetRenderFireWaveCenterPosition(int segment_id, Vector2 fallback) const;
     float GetRemoteFireSpiritVisualSimulationTime(int spirit_id, float fallback_simulation_time_seconds) const;
     float GetRemoteFireWaveVisualSimulationTime(int source_spirit_id, float fallback_simulation_time_seconds) const;
+    void EnsureRemoteFireWaveVisual(const FireWaveStartMessage& message, float simulation_time_seconds);
+    void EnsurePredictedRemoteFireWaveVisual(const FireSpirit& spirit, float simulation_time_seconds);
     void ApplyRemoteFireSpiritLaunchVisual(FireSpirit& spirit, float simulation_time_seconds) const;
     bool TryGetRemoteFireSpiritLaunchVisual(int spirit_id, FireSpiritLaunchMessage* out_message) const;
     bool TryGetRemoteFireWaveStartVisual(int source_spirit_id, FireWaveStartMessage* out_message) const;
