@@ -174,9 +174,14 @@ class GameApp {
                               const char* death_animation_key = nullptr);
     bool TryStartGrapplingHook(Player& player, Vector2 target_world, bool play_audio = true);
     void SpawnDamagePopup(Vector2 world_pos, int amount, bool is_heal = false);
+    struct DamageApplicationOptions {
+        DamageApplicationOptions(bool play_hit_sound_in = true) : play_hit_sound(play_hit_sound_in) {}
+        bool play_hit_sound;
+    };
     bool ApplyDamageToPlayer(Player& target, int attacker_player_id, int damage, const char* source,
                              bool count_kill_for_attacker,
-                             std::optional<Vector2> damage_world_pos = std::nullopt);
+                             std::optional<Vector2> damage_world_pos = std::nullopt,
+                             DamageApplicationOptions options = {});
     void HandlePlayerDeath(Player& victim, int killer_player_id, bool count_kill_for_attacker);
     bool IsZoneEnabled() const;
     bool IsOutsideArena(Vector2 world_pos) const;

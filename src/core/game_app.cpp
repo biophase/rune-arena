@@ -7340,7 +7340,7 @@ void GameApp::UpdatePlayerStatusEffects(Player& player, float dt) {
                 continue;
             }
             ApplyDamageToPlayer(player, pending.owner_player_id, pending.damage, "burning",
-                                pending.owner_player_id >= 0, player.pos);
+                                pending.owner_player_id >= 0, player.pos, DamageApplicationOptions{false});
             if (!player.alive) {
                 break;
             }
@@ -9424,7 +9424,8 @@ void GameApp::SpawnDamagePopup(Vector2 world_pos, int amount, bool is_heal) {
 }
 
 bool GameApp::ApplyDamageToPlayer(Player& target, int attacker_player_id, int damage, const char* source,
-                                  bool count_kill_for_attacker, std::optional<Vector2> damage_world_pos) {
+                                  bool count_kill_for_attacker, std::optional<Vector2> damage_world_pos,
+                                  DamageApplicationOptions options) {
     if (!target.alive || damage <= 0) {
         return false;
     }
@@ -9434,7 +9435,9 @@ bool GameApp::ApplyDamageToPlayer(Player& target, int attacker_player_id, int da
     event_queue_.Push(PlayerHitEvent{attacker_player_id, target.id, damage, source != nullptr ? source : "unknown"});
     SpawnDamagePopup(target.pos, damage, false);
     SpawnDamageHitParticles(target.pos, damage_world_pos);
-    if (IsOutsideZoneDamageSource(source)) {
+    if (!options.play_hit_sound) {
+        // Some DOT effects like burning should not retrigger the generic hit SFX every tick.
+    } else if (IsOutsideZoneDamageSource(source)) {
         std::vector<size_t> loaded_indices;
         loaded_indices.reserve(sfx_zone_damage_.size());
         for (size_t i = 0; i < sfx_zone_damage_.size(); ++i) {
@@ -14726,8 +14729,10 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                     src = sprite_metadata_128x128_.GetFrameByIndex("fire_wave", "default", frame_index);
                 }
                 src = InsetSourceRect(src, Constants::kAtlasSampleInsetPixels);
-                const float dst_w = static_cast<float>(sprite_metadata_128x128_.GetCellWidth());
-                const float dst_h = static_cast<float>(sprite_metadata_128x128_.GetCellHeight());
+                const float dst_w =
+                    static_cast<float>(sprite_metadata_128x128_.GetCellWidth()) * Constants::kFireWaveSpriteScale;
+                const float dst_h =
+                    static_cast<float>(sprite_metadata_128x128_.GetCellHeight()) * Constants::kFireWaveSpriteScale;
                 Rectangle dst = {segment.origin_world.x, segment.origin_world.y, dst_w, dst_h};
                 DrawTexturePro(huge_texture, src, SnapRect(dst), {0.0f, dst_h * 0.5f},
                                segment.direction_radians * RAD2DEG, WHITE);
