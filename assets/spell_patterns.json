@@ -23,6 +23,15 @@
     },
 
     "spell_patterns":{
+        "hot_earth_spray": {
+            "order_relevant": true,
+            "directions": {
+                "right": [["E", "f"]],
+                "left":  [["f", "E"]],
+                "top":   [["f"], ["E"]],
+                "bot":   [["E"], ["f"]]
+            }
+        },
         "fire_bolt":{
             "order_relevent" : true,
             "directions":{

@@ -23,6 +23,7 @@ struct Projectile {
     float radius = Constants::kFireBoltCollisionRadius;
     int damage = Constants::kProjectileDamage;
     std::string animation_key = "projectile_fire_bolt";
+    float distance_to_fire_emitter = 0.0f;
     float upgrade_pause_remaining = 0.0f;
     Vector2 resume_vel = {0.0f, 0.0f};
 

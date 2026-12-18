@@ -60,11 +60,20 @@ struct InfluenceZoneCell {
     GridCoord cell;
 };
 
+// Host-only timing. Clients receive the emitter objects and shots through snapshots.
+struct HotEarthSpray {
+    int earth_id;
+    int fire_id;
+    double elapsed = 0.0;
+    int shots_fired = 0;
+};
+
 struct GameState {
     MatchState match;
     std::vector<Player> players;
     std::vector<Rune> runes;
     std::vector<Projectile> projectiles;
+    std::vector<HotEarthSpray> hot_earth_sprays;
     std::vector<FireSpirit> fire_spirits;
     std::vector<FireWaveSegment> fire_wave_segments;
     std::vector<EmbersTileModifier> embers_tile_modifiers;

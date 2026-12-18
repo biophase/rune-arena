@@ -286,6 +286,22 @@
         "hp": 1000
       }
     },
+    "hot-earth-emitter(earth)": {
+      "type": "Decoration",
+      "sprite": { "sheet": "base32", "idle": "earth_rune_idle" },
+      "flat": true,
+      "casts_shadow": false,
+      "walkable": true,
+      "stops_projectiles": false
+    },
+    "hot-earth-emitter(fire)": {
+      "type": "Decoration",
+      "sprite": { "sheet": "base32", "idle": "fire_rune" },
+      "flat": true,
+      "casts_shadow": false,
+      "walkable": true,
+      "stops_projectiles": false
+    },
     "fire_flower": {
       "type": "Unit",
       "map_key": null,

@@ -383,6 +383,14 @@ bool HasStatusEffect(const Player& player, StatusEffectType type) {
                        });
 }
 
+bool IsEarthSprayShot(const std::string& animation_key) {
+    return animation_key == "earth_projectile" || animation_key == "hotEarth_projectile";
+}
+
+bool IsHotEarthEmitter(const MapObjectInstance& object) {
+    return object.prototype_id == "hot-earth-emitter(earth)" || object.prototype_id == "hot-earth-emitter(fire)";
+}
+
 bool IsIceShardProjectileAnimation(const std::string& animation_key) {
     return animation_key == "ice_shard_projectile_idle";
 }
@@ -1683,7 +1691,7 @@ bool IsRuneTerrain(TileType tile) {
 // Both the placement preview and the host use the same footprint, including multi-cell objects.
 template <typename Visit>
 void ForEachRuneBlockingCell(const MapObjectInstance& object, const ObjectPrototype& proto, Visit visit) {
-    if (!object.alive || proto.walkable) {
+    if (!object.alive || (proto.walkable && !IsHotEarthEmitter(object))) {
         return;
     }
     if (!proto.blocked_tiles.empty()) {
@@ -5479,6 +5487,7 @@ void GameApp::StartMatchAsHost() {
 
     state_.players.clear();
     state_.runes.clear();
+    state_.hot_earth_sprays.clear();
     state_.projectiles.clear();
     state_.fire_spirits.clear();
     state_.explosions.clear();
@@ -6495,6 +6504,10 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 SpawnIceShardDeathParticle(projectile_pos, travel_velocity);
                 continue;
             }
+            if (previous_animation_it != previous_projectile_animation_keys.end() &&
+                IsEarthSprayShot(previous_animation_it->second)) {
+                continue;
+            }
             const bool was_static = previous_animation_it != previous_projectile_animation_keys.end() &&
                                     previous_animation_it->second == "fire_storm_static_large";
             Particle explosion_vfx;
@@ -7234,6 +7247,7 @@ void GameApp::SimulateHostGameplay(float dt) {
     }
 
     UpdateProjectiles(dt);
+    UpdateHotEarthSprays(dt);
     UpdateProjectileTrails(dt);
     UpdateGrapplingHooks(dt);
     UpdateExplosions(dt);
@@ -10452,9 +10466,19 @@ void GameApp::UpdateProjectiles(float dt) {
         projectile.vel = Vector2Add(projectile.vel, Vector2Scale(projectile.acc, dt));
         const float drag_factor = std::max(0.0f, 1.0f - projectile.drag * dt);
         projectile.vel = Vector2Scale(projectile.vel, drag_factor);
-        projectile.pos = Vector2Add(projectile.pos, Vector2Scale(projectile.vel, dt));
+        const Vector2 step = Vector2Scale(projectile.vel, dt);
+        projectile.pos = Vector2Add(projectile.pos, step);
 
-        if (!IsStaticFireBolt(projectile)) {
+        // A fixed step may cross the fire emitter's center without landing on it.
+        if (projectile.distance_to_fire_emitter > 0.0f) {
+            projectile.distance_to_fire_emitter -= Vector2Length(step);
+            if (projectile.distance_to_fire_emitter <= 0.0f) {
+                projectile.animation_key = "hotEarth_projectile";
+                projectile.damage = 8;
+            }
+        }
+
+        if (IsRegularFireBolt(projectile)) {
             for (const auto& dummy : state_.fire_storm_dummies) {
                 if (!dummy.alive || dummy.owner_team != projectile.owner_team) {
                     continue;
@@ -10592,8 +10616,9 @@ void GameApp::UpdateProjectiles(float dt) {
 
                 destroy_projectile = true;
                 excluded_target_id = target.id;
-                ApplyDamageToPlayer(target, projectile.owner_player_id, projectile.damage,
-                                    IsIceShardProjectile(projectile) ? "ice_wave" : "fire_bolt", true, projectile.pos);
+                const char* source = IsEarthSprayShot(projectile.animation_key) ? "hot_earth_spray"
+                                     : IsIceShardProjectile(projectile) ? "ice_wave" : "fire_bolt";
+                ApplyDamageToPlayer(target, projectile.owner_player_id, projectile.damage, source, true, projectile.pos);
                 if (IsStaticFireBolt(projectile)) {
                     AddStunnedStatus(target, Constants::kStaticFireBoltStunSeconds);
                 } else if (IsIceShardProjectile(projectile)) {
@@ -10619,7 +10644,7 @@ void GameApp::UpdateProjectiles(float dt) {
         if (destroy_projectile) {
             if (IsIceShardProjectile(projectile)) {
                 SpawnIceShardDeathParticle(projectile.pos, projectile.vel);
-            } else {
+            } else if (!IsEarthSprayShot(projectile.animation_key)) {
                 SpawnProjectileExplosion(projectile, excluded_target_id);
             }
             projectile.alive = false;
@@ -12526,7 +12551,7 @@ bool GameApp::IsTileRunePlaceable(const GridCoord& cell) const {
 
     // Actual casts can happen between frames, before the next render cache rebuild.
     for (const auto& object : state_.map_objects) {
-        if (!object.alive || object.walkable) {
+        if (!object.alive || (object.walkable && !IsHotEarthEmitter(object))) {
             continue;
         }
         if (const ObjectPrototype* proto = FindObjectPrototype(object.prototype_id)) {
@@ -14809,7 +14834,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                                                                       Constants::kIceWaveShardScale
                                                                 : projectile.radius * 8.0f);
                     const Color tint =
-                        (IsStaticFireBolt(projectile) || IsIceShardProjectile(projectile))
+                        (!IsRegularFireBolt(projectile))
                             ? WHITE
                             : (projectile.owner_team == Constants::kTeamRed ? Color{255, 215, 215, 255}
                                                                             : Color{215, 230, 255, 255});
@@ -15961,7 +15986,7 @@ void GameApp::RenderProjectiles() {
                                                               Constants::kIceWaveShardScale
                                                         : projectile.radius * 8.0f);
             const Color tint =
-                (IsStaticFireBolt(projectile) || IsIceShardProjectile(projectile))
+                (!IsRegularFireBolt(projectile))
                     ? WHITE
                     : (projectile.owner_team == Constants::kTeamRed ? Color{255, 215, 215, 255}
                                                                     : Color{215, 230, 255, 255});
@@ -17150,6 +17175,10 @@ bool GameApp::TryEquipItem(Player& player, const std::string& item_id, const Map
 }
 
 void GameApp::RegisterSpellRuntimes() {
+    spell_runtime_registry_.Register("hot_earth_spray",
+                                     [this](const SpellRuntimeMatch& match, const SpellRuntimeContext&) {
+                                         return CastHotEarthSpray(match);
+                                     });
     spell_runtime_registry_.Register("fire_bolt",
                                      [](const SpellRuntimeMatch& match, const SpellRuntimeContext& context) {
                                          if (context.state == nullptr || context.event_queue == nullptr) {

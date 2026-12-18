@@ -146,6 +146,8 @@ class GameApp {
     void UpdateFireWaveSegments(float dt);
     void UpdateEmbersTileModifiers(float dt);
     void UpdatePlayerStatusEffects(Player& player, float dt);
+    bool CastHotEarthSpray(const SpellRuntimeMatch& match);
+    void UpdateHotEarthSprays(float dt);
     void UpdateProjectiles(float dt);
     void UpdateProjectileTrails(float dt);
     void UpdateExplosions(float dt);
