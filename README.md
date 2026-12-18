@@ -1,3 +1,5 @@
+Single-configuration builds default to Release. Use `-DCMAKE_BUILD_TYPE=Debug` for an unoptimized build or `-DCMAKE_BUILD_TYPE=RelWithDebInfo` for profiling with symbols.
+
 build on mac:
 ```
 cmake -S . -B build

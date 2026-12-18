@@ -110,7 +110,7 @@ class GameApp {
 
     void StartMatchAsHost();
     void ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot);
-    ServerSnapshotMessage BuildHostSnapshot();
+    void BroadcastHostSnapshot();
     void ClearInfluenceZoneVisuals();
     void DrainIncomingConsoleMessages();
     void UpdateConsoleMessages(float dt);
@@ -383,7 +383,7 @@ class GameApp {
     bool DrawMaskedOccluder(const Rectangle& world_dst, const Texture2D& texture, const Rectangle& src, float sort_y);
     void DrawWorldLayerWithZonePostProcess();
     bool RenderModularTreeObject(const MapObjectInstance& object, const ObjectPrototype& proto, float sort_y);
-    bool RenderModularTreeShadow(const MapObjectInstance& object, const ObjectPrototype& proto);
+    bool RenderModularTreeShadow(const MapObjectInstance& object, const ObjectPrototype& proto, Rectangle view);
     bool DrawWindAnimatedMapObject(const MapObjectInstance& object, const ObjectPrototype& proto, const Texture2D& texture,
                                    Rectangle src, Rectangle dst);
     Rectangle GetMapObjectSpriteRect(const MapObjectInstance& object, const ObjectPrototype* proto, float sprite_width,
@@ -428,7 +428,6 @@ class GameApp {
     std::string GetPlayerDisplayName(int player_id) const;
     Rectangle GetCameraWorldCullRect(float padding_world = 0.0f) const;
     void GetVisibleCellBounds(int padding_cells, int* out_min_x, int* out_min_y, int* out_max_x, int* out_max_y) const;
-    bool IsWorldRectVisible(const Rectangle& world_rect, float padding_world = 0.0f) const;
     void RebuildStaticRenderCaches();
 
     ConfigManager config_manager_;
@@ -547,9 +546,17 @@ class GameApp {
     std::vector<std::vector<StaticDecorationRenderItem>> static_decoration_render_chunks_;
     // Render caches store direct vector indices so world rendering stays O(N) instead of
     // repeatedly resolving object ids through a linear scan.
-    std::vector<size_t> flat_map_object_indices_;
+    struct FlatRenderItem {
+        size_t object_index;
+        Rectangle dst;
+        const ObjectPrototype* prototype;
+        const SpriteMetadataLoader* metadata;
+    };
+    std::vector<FlatRenderItem> flat_render_items_;
     std::vector<size_t> ysorted_map_object_indices_;
     std::vector<size_t> shadow_map_object_indices_;
+    std::vector<size_t> consumable_map_object_indices_;
+    std::vector<uint8_t> rune_preview_blocked_;
     // Gameplay code still addresses map objects by id, so keep one shared id->index table.
     std::unordered_map<int, size_t> map_object_index_by_id_;
     int static_decoration_chunk_cols_ = 0;

@@ -64,6 +64,7 @@ class NetworkManager {
 
     void Poll();
     bool IsHost() const;
+    bool HasPeers() const { return !peers_.empty(); }
     bool IsConnected() const;
     ClientConnectionState GetClientConnectionState() const;
     bool HasReceivedJoinAck() const;

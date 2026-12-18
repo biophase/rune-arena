@@ -1383,6 +1383,17 @@ float AimToDegrees(Vector2 aim_dir) {
     return static_cast<float>(std::atan2(aim_dir.y, aim_dir.x) * (180.0 / PI));
 }
 
+bool IsWorldRectVisible(const Rectangle& world_rect, const Rectangle& view) {
+    return world_rect.x + world_rect.width >= view.x && world_rect.x <= view.x + view.width &&
+           world_rect.y + world_rect.height >= view.y && world_rect.y <= view.y + view.height;
+}
+
+bool HasVisibleTrail(const FireSpirit& spirit) {
+    return spirit.alive && spirit.trail_samples.size() >= 2 &&
+           (spirit.state == FireSpiritState::Projectile ||
+            (Constants::kFireSpiritTrailEnableDeadLinger && spirit.state == FireSpiritState::Dead));
+}
+
 Rectangle SnapRect(Rectangle rect) {
     rect.x = std::roundf(rect.x);
     rect.y = std::roundf(rect.y);
@@ -1665,24 +1676,26 @@ bool IsColumnPrototypeId(const std::string& prototype_id) {
     return prototype_id.rfind("column_", 0) == 0;
 }
 
-bool BlocksRunePlacementAtCell(const MapObjectInstance& object, const GridCoord& cell, const ObjectPrototype* proto) {
-    if (!object.alive || proto == nullptr || proto->walkable) {
-        return false;
-    }
+bool IsRuneTerrain(TileType tile) {
+    return tile == TileType::Grass || tile == TileType::SpawnPoint || tile == TileType::StoneTiles;
+}
 
-    if (!proto->blocked_tiles.empty()) {
-        return std::any_of(proto->blocked_tiles.begin(), proto->blocked_tiles.end(),
-                           [&](const GridCoord& blocked_offset) {
-                               return cell.x == object.cell.x + blocked_offset.x &&
-                                      cell.y == object.cell.y + blocked_offset.y;
-                           });
+// Both the placement preview and the host use the same footprint, including multi-cell objects.
+template <typename Visit>
+void ForEachRuneBlockingCell(const MapObjectInstance& object, const ObjectPrototype& proto, Visit visit) {
+    if (!object.alive || proto.walkable) {
+        return;
     }
-
-    if (object.prototype_id == "tree_1") {
-        return cell.y == object.cell.y && (cell.x == object.cell.x + 1 || cell.x == object.cell.x + 2);
+    if (!proto.blocked_tiles.empty()) {
+        for (const GridCoord& offset : proto.blocked_tiles) {
+            visit(GridCoord{object.cell.x + offset.x, object.cell.y + offset.y});
+        }
+    } else if (object.prototype_id == "tree_1") {
+        visit(GridCoord{object.cell.x + 1, object.cell.y});
+        visit(GridCoord{object.cell.x + 2, object.cell.y});
+    } else {
+        visit(object.cell);
     }
-
-    return object.cell == cell;
 }
 
 bool IsFlatRenderedMapObjectPrototype(const ObjectPrototype* proto) {
@@ -2410,8 +2423,9 @@ bool GameApp::DrawMaskedOccluder(const Rectangle& world_dst, const Texture2D& te
         try_add_circle(world_center, Constants::kOccluderRevealPlayerRadiusWorld, world_center.y + 16.0f);
     }
 
-    for (const MapObjectInstance& object : state_.map_objects) {
-        if (!object.alive || object.type != ObjectType::Consumable) {
+    for (size_t index : consumable_map_object_indices_) {
+        const MapObjectInstance& object = state_.map_objects[index];
+        if (!object.alive) {
             continue;
         }
         const Vector2 world_center = CellToWorldCenter(object.cell);
@@ -2620,9 +2634,14 @@ bool GameApp::DrawWindAnimatedMapObject(const MapObjectInstance& object, const O
     return true;
 }
 
-bool GameApp::RenderModularTreeShadow(const MapObjectInstance& object, const ObjectPrototype& proto) {
+bool GameApp::RenderModularTreeShadow(const MapObjectInstance& object, const ObjectPrototype& proto, Rectangle view) {
     if (!IsModularTreePrototypeId(proto.id) || !modular_tree_asset_.HasLayer("shadow")) {
         return false;
+    }
+
+    const Rectangle dst = GetModularTreeSpriteRect(object, "shadow");
+    if (!IsWorldRectVisible(dst, view)) {
+        return true;
     }
 
     const Texture2D* shadow_texture = modular_tree_asset_.GetLayerTexture("shadow");
@@ -2644,7 +2663,6 @@ bool GameApp::RenderModularTreeShadow(const MapObjectInstance& object, const Obj
         return false;
     }
 
-    const Rectangle dst = GetModularTreeSpriteRect(object, "shadow");
     if (proto.masked_occluder) {
         const float sort_y = (static_cast<float>(object.cell.y) + 1.0f) * static_cast<float>(state_.map.cell_size);
         if (DrawMaskedOccluder(dst, *shadow_texture, src, sort_y)) {
@@ -2743,8 +2761,9 @@ bool GameApp::RenderModularTreeObject(const MapObjectInstance& object, const Obj
             try_add_circle(world_center, Constants::kOccluderRevealPlayerRadiusWorld, world_center.y + 16.0f);
         }
 
-        for (const MapObjectInstance& other : state_.map_objects) {
-            if (!other.alive || other.type != ObjectType::Consumable) {
+        for (size_t index : consumable_map_object_indices_) {
+            const MapObjectInstance& other = state_.map_objects[index];
+            if (!other.alive) {
                 continue;
             }
             const Vector2 world_center = CellToWorldCenter(other.cell);
@@ -4169,6 +4188,7 @@ bool GameApp::RebuildLobbyMapPreview() {
     }
 
     state_ = std::move(saved_state);
+    MarkMapObjectRenderCachesDirty();
     altars_ = std::move(saved_altars);
     dropped_item_pickup_blocks_ = std::move(saved_pickup_blocks);
     loot_quota_remaining_ = std::move(saved_loot_quota);
@@ -4306,6 +4326,7 @@ bool GameApp::FinalizeClientTransferredMap() {
 
     resolved_map_path_ = resolved_client_cached_map_path_;
     state_ = GameState{};
+    MarkMapObjectRenderCachesDirty();
     if (!map_loader_.Load(resolved_map_path_, &objects_database_, state_.map)) {
         ReturnToMainMenu();
         main_menu_status_message_ = "Map transfer failed: received map could not be loaded";
@@ -4509,10 +4530,10 @@ void GameApp::UpdateMatch(float dt) {
         const double snapshot_interval = static_cast<double>(Constants::kNetworkSnapshotIntervalSeconds);
         while (snapshot_accumulator_ >= snapshot_interval) {
             snapshot_accumulator_ -= snapshot_interval;
-            network_manager_.BroadcastSnapshot(BuildHostSnapshot());
+            BroadcastHostSnapshot();
         }
         if (!match_finished_before && state_.match.match_finished) {
-            network_manager_.BroadcastSnapshot(BuildHostSnapshot());
+            BroadcastHostSnapshot();
         }
         UpdateClientVisualSmoothing(dt);
     } else {
@@ -4862,8 +4883,7 @@ void GameApp::UpdateDamageFlashVisuals(float dt) {
     std::unordered_set<int> seen_object_ids;
     seen_object_ids.reserve(state_.map_objects.size());
     for (const MapObjectInstance& object : state_.map_objects) {
-        const ObjectPrototype* proto = FindObjectPrototype(object.prototype_id);
-        if (proto == nullptr || (proto->type != ObjectType::Destructible && proto->type != ObjectType::Unit)) {
+        if (object.type != ObjectType::Destructible && object.type != ObjectType::Unit) {
             continue;
         }
         seen_object_ids.insert(object.id);
@@ -5539,7 +5559,7 @@ void GameApp::StartMatchAsHost() {
         lobby_preview_status_text_ = "Selected map failed to transfer";
         return;
     }
-    network_manager_.BroadcastSnapshot(BuildHostSnapshot());
+    BroadcastHostSnapshot();
 
     in_game_menu_open_ = false;
     in_game_menu_page_ = InGameMenuPage::Home;
@@ -6978,7 +6998,11 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     }
 }
 
-ServerSnapshotMessage GameApp::BuildHostSnapshot() {
+void GameApp::BroadcastHostSnapshot() {
+    if (!network_manager_.HasPeers()) {
+        return;
+    }
+
     ServerSnapshotMessage snapshot;
     snapshot.server_tick = ++host_server_tick_;
     snapshot.snapshot_id = snapshot.server_tick;
@@ -7024,6 +7048,7 @@ ServerSnapshotMessage GameApp::BuildHostSnapshot() {
         snapshot.ice_walls.push_back(SnapshotTranslation::BuildIceWallSnapshot(wall));
     }
 
+    snapshot.map_objects.reserve(state_.map_objects.size());
     for (const auto& object : state_.map_objects) {
         snapshot.map_objects.push_back(SnapshotTranslation::BuildMapObjectSnapshot(object));
     }
@@ -7044,7 +7069,7 @@ ServerSnapshotMessage GameApp::BuildHostSnapshot() {
         snapshot.grappling_hooks.push_back(SnapshotTranslation::BuildGrapplingHookSnapshot(hook));
     }
 
-    return snapshot;
+    network_manager_.BroadcastSnapshot(snapshot);
 }
 
 ClientInputMessage GameApp::BuildLocalInput(int local_player_id) {
@@ -7808,9 +7833,11 @@ void GameApp::RebuildMapObjectIndexLookup() {
 
 void GameApp::RebuildStaticRenderCaches() {
     static_decoration_render_chunks_.clear();
-    flat_map_object_indices_.clear();
+    flat_render_items_.clear();
     ysorted_map_object_indices_.clear();
     shadow_map_object_indices_.clear();
+    consumable_map_object_indices_.clear();
+    rune_preview_blocked_.assign(state_.map.tiles.size(), 0);
     static_decoration_chunk_cols_ = 0;
     static_decoration_chunk_rows_ = 0;
     map_object_render_caches_dirty_ = false;
@@ -7838,7 +7865,9 @@ void GameApp::RebuildStaticRenderCaches() {
             {((static_cast<float>(cell_y) + 1.0f) * static_cast<float>(state_.map.cell_size)), i});
     }
 
-    flat_map_object_indices_.reserve(state_.map_objects.size());
+    bool can_group_flat_sprites = true;
+    std::vector<bool> occupied(state_.map.tiles.size());
+    flat_render_items_.reserve(state_.map_objects.size());
     ysorted_map_object_indices_.reserve(state_.map_objects.size());
     shadow_map_object_indices_.reserve(state_.map_objects.size());
     for (size_t object_index = 0; object_index < state_.map_objects.size(); ++object_index) {
@@ -7850,14 +7879,51 @@ void GameApp::RebuildStaticRenderCaches() {
         if (proto == nullptr) {
             continue;
         }
+        ForEachRuneBlockingCell(object, *proto, [&](GridCoord cell) {
+            if (state_.map.IsInside(cell)) {
+                rune_preview_blocked_[static_cast<size_t>(cell.y * state_.map.width + cell.x)] = 1;
+            }
+        });
         if (IsFlatRenderedMapObjectPrototype(proto)) {
-            flat_map_object_indices_.push_back(object_index);
+            const SpriteMetadataLoader* metadata = &sprite_metadata_;
+            if (proto->sprite_sheet == SpriteSheetType::Tall32x64) {
+                metadata = &sprite_metadata_tall_;
+            } else if (proto->sprite_sheet == SpriteSheetType::Large128x128) {
+                metadata = &sprite_metadata_128x128_;
+            }
+            const float scale = proto->type == ObjectType::Consumable ? Constants::kDroppedItemVisualScale : 1.0f;
+            const Rectangle dst = GetMapObjectSpriteRect(object, proto, static_cast<float>(metadata->GetCellWidth()),
+                                                         static_cast<float>(metadata->GetCellHeight()), scale);
+            flat_render_items_.push_back({object_index, dst, proto, metadata});
+
+            // Reordering is safe only when each sprite stays in its own distinct cell.
+            const int size = state_.map.cell_size;
+            if (!state_.map.IsInside(object.cell) || dst.x != object.cell.x * size || dst.y != object.cell.y * size ||
+                dst.width != size || dst.height != size) {
+                can_group_flat_sprites = false;
+            } else {
+                const size_t index = static_cast<size_t>(object.cell.y * state_.map.width + object.cell.x);
+                if (occupied[index]) {
+                    can_group_flat_sprites = false;
+                }
+                occupied[index] = true;
+            }
         } else {
             ysorted_map_object_indices_.push_back(object_index);
+        }
+        if (object.type == ObjectType::Consumable) {
+            consumable_map_object_indices_.push_back(object_index);
         }
         if (proto->casts_shadow && !proto->shadow_animation.empty()) {
             shadow_map_object_indices_.push_back(object_index);
         }
+    }
+    if (can_group_flat_sprites) {
+        // Keep matching wind uniforms together so each plant type usually takes one draw call.
+        std::stable_sort(flat_render_items_.begin(), flat_render_items_.end(),
+                         [](const FlatRenderItem& a, const FlatRenderItem& b) {
+                             return a.prototype->id < b.prototype->id;
+                         });
     }
 }
 
@@ -8066,6 +8132,7 @@ bool GameApp::ApplyObjectDamage(int object_instance_id, int amount, int /*source
     if (proto->type == ObjectType::Unit) {
         object->collision_enabled = false;
         object->alive = false;
+        MarkMapObjectRenderCachesDirty();
         return true;
     }
 
@@ -8110,6 +8177,7 @@ bool GameApp::ApplyObjectDamage(int object_instance_id, int amount, int /*source
         }
     } else {
         object->alive = false;
+        MarkMapObjectRenderCachesDirty();
     }
 
     return true;
@@ -12460,15 +12528,21 @@ bool GameApp::IsTileRunePlaceable(const GridCoord& cell) const {
         return false;
     }
 
-    const TileType tile = state_.map.GetTile(cell);
-    if (!(tile == TileType::Grass || tile == TileType::SpawnPoint || tile == TileType::StoneTiles)) {
+    if (!IsRuneTerrain(state_.map.GetTile(cell))) {
         return false;
     }
 
+    // Actual casts can happen between frames, before the next render cache rebuild.
     for (const auto& object : state_.map_objects) {
-        const ObjectPrototype* proto = FindObjectPrototype(object.prototype_id);
-        if (BlocksRunePlacementAtCell(object, cell, proto)) {
-            return false;
+        if (!object.alive || object.walkable) {
+            continue;
+        }
+        if (const ObjectPrototype* proto = FindObjectPrototype(object.prototype_id)) {
+            bool blocked = false;
+            ForEachRuneBlockingCell(object, *proto, [&](GridCoord other) { blocked = blocked || other == cell; });
+            if (blocked) {
+                return false;
+            }
         }
     }
     return true;
@@ -12519,12 +12593,6 @@ void GameApp::GetVisibleCellBounds(int padding_cells, int* out_min_x, int* out_m
     *out_max_y = std::clamp(
         static_cast<int>(std::floor((world_rect.y + world_rect.height) / static_cast<float>(state_.map.cell_size))), 0,
         state_.map.height - 1);
-}
-
-bool GameApp::IsWorldRectVisible(const Rectangle& world_rect, float padding_world) const {
-    const Rectangle view = GetCameraWorldCullRect(padding_world);
-    return world_rect.x + world_rect.width >= view.x && world_rect.x <= view.x + view.width &&
-           world_rect.y + world_rect.height >= view.y && world_rect.y <= view.y + view.height;
 }
 
 bool GameApp::IsCastleEquippableRune(RuneType rune_type) const {
@@ -12810,7 +12878,9 @@ void GameApp::RenderWorld() {
     EnsureMapObjectRenderCaches();
     UpdateObjectShadowLayer();
     EnsureWorldLayerRenderTarget();
-    if (Constants::kFireSpiritTrailEnableLowResRender) {
+    const bool draw_trails = Constants::kFireSpiritTrailEnableLowResRender &&
+                             std::any_of(state_.fire_spirits.begin(), state_.fire_spirits.end(), HasVisibleTrail);
+    if (draw_trails) {
         EnsureFireSpiritTrailRenderTarget();
         RenderFireSpiritTrailTarget();
     }
@@ -12849,7 +12919,7 @@ void GameApp::RenderWorld() {
     RenderDamagePopups();
     EndMode2D();
 
-    if (Constants::kFireSpiritTrailEnableLowResRender) {
+    if (draw_trails) {
         DrawFireSpiritTrailLayer();
     }
 
@@ -12927,11 +12997,7 @@ void GameApp::RenderFireSpiritTrailGeometry(bool debug_trail_geometry) {
 
     const Texture2D texture = sprite_metadata_.GetTexture();
     for (const FireSpirit& spirit : state_.fire_spirits) {
-        const bool render_dead_trail =
-            Constants::kFireSpiritTrailEnableDeadLinger && spirit.state == FireSpiritState::Dead &&
-            !spirit.trail_samples.empty();
-        if (!spirit.alive || spirit.trail_samples.size() < 2 ||
-            (spirit.state != FireSpiritState::Projectile && !render_dead_trail)) {
+        if (!HasVisibleTrail(spirit)) {
             continue;
         }
         const Color fill = (spirit.owner_team == 1) ? Color{255, 96, 48, 255} : Color{255, 220, 80, 255};
@@ -13131,12 +13197,9 @@ void GameApp::EnsureShadowLayerRenderTarget() {
 }
 
 void GameApp::RenderGroundMapObjects() {
+    const Rectangle view = GetCameraWorldCullRect(static_cast<float>(state_.map.cell_size));
     const bool has_texture = sprite_metadata_.IsLoaded();
     const Texture2D texture = sprite_metadata_.GetTexture();
-    const bool has_tall_texture = sprite_metadata_tall_.IsLoaded();
-    const Texture2D tall_texture = sprite_metadata_tall_.GetTexture();
-    const bool has_huge_texture = sprite_metadata_128x128_.IsLoaded();
-    const Texture2D huge_texture = sprite_metadata_128x128_.GetTexture();
     // Flat decorations are the densest object class, so keep this pass on direct vector indices
     // and reuse one wind shader instance with deterministic world-space phase when possible.
     bool wind_shader_active = false;
@@ -13179,6 +13242,11 @@ void GameApp::RenderGroundMapObjects() {
             return;
         }
 
+        // Raylib queues the quads, but uniforms apply immediately to the entire pending batch.
+        // Submit the previous atlas frame before switching to a different plant or wind setting.
+        if (wind_shader_uniforms_initialized) {
+            rlDrawRenderBatchActive();
+        }
         const float frame_rect[4] = {src.x, src.y, src.width, src.height};
         const float time_seconds = render_time_seconds_;
         SetShaderValueV(tree_wind_shader_, tree_wind_frame_rect_loc_, frame_rect, SHADER_UNIFORM_VEC4, 1);
@@ -13192,42 +13260,16 @@ void GameApp::RenderGroundMapObjects() {
         wind_shader_last_gradient_start = gradient_start;
         wind_shader_uniforms_initialized = true;
     };
-    const auto draw_object = [&](const MapObjectInstance& object, const ObjectPrototype* proto) {
-        if (proto == nullptr || !IsFlatRenderedMapObjectPrototype(proto)) {
-            return;
-        }
-
-        const SpriteMetadataLoader* metadata = &sprite_metadata_;
-        const Texture2D* draw_texture = has_texture ? &texture : nullptr;
-        switch (proto->sprite_sheet) {
-            case SpriteSheetType::Base32:
-                metadata = &sprite_metadata_;
-                draw_texture = has_texture ? &texture : nullptr;
-                break;
-            case SpriteSheetType::Tall32x64:
-                metadata = &sprite_metadata_tall_;
-                draw_texture = has_tall_texture ? &tall_texture : nullptr;
-                break;
-            case SpriteSheetType::Large128x128:
-                metadata = &sprite_metadata_128x128_;
-                draw_texture = has_huge_texture ? &huge_texture : nullptr;
-                break;
-        }
-
-        const float base_dst_w =
-            static_cast<float>(metadata->GetCellWidth() > 0 ? metadata->GetCellWidth() : state_.map.cell_size);
-        const float base_dst_h =
-            static_cast<float>(metadata->GetCellHeight() > 0 ? metadata->GetCellHeight() : state_.map.cell_size);
-        const float visual_scale =
-            proto->type == ObjectType::Consumable ? Constants::kDroppedItemVisualScale : 1.0f;
-        const Rectangle dst = GetMapObjectSpriteRect(object, proto, base_dst_w, base_dst_h, visual_scale);
-        if (!IsWorldRectVisible(dst, static_cast<float>(state_.map.cell_size))) {
-            return;
-        }
+    const auto draw_object = [&](const FlatRenderItem& item) {
+        const auto& object = state_.map_objects[item.object_index];
+        const ObjectPrototype* proto = item.prototype;
+        const SpriteMetadataLoader* metadata = item.metadata;
+        const Rectangle dst = item.dst;
         float anim_time = render_time_seconds_;
         const std::string animation = ResolveMapObjectAnimation(object, *proto, *metadata, &anim_time);
 
-        if (draw_texture != nullptr && metadata->IsLoaded() && metadata->HasAnimation(animation)) {
+        if (metadata->IsLoaded() && metadata->HasAnimation(animation)) {
+            const Texture2D draw_texture = metadata->GetTexture();
             const Rectangle src =
                 InsetSourceRect(metadata->GetFrame(animation, "default", anim_time), Constants::kAtlasSampleInsetPixels);
             const float flash_amount = GetObjectDamageFlashAmount(object);
@@ -13240,10 +13282,10 @@ void GameApp::RenderGroundMapObjects() {
             }
             if (use_wind_batch) {
                 configure_wind_shader(src, *proto);
-                DrawTexturePro(*draw_texture, src, dst, {0, 0}, 0.0f, WHITE);
+                DrawTexturePro(draw_texture, src, dst, {0, 0}, 0.0f, WHITE);
             } else {
                 stop_wind_shader();
-                DrawWindAnimatedMapObject(object, *proto, *draw_texture, src, dst);
+                DrawWindAnimatedMapObject(object, *proto, draw_texture, src, dst);
             }
             if (use_damage_flash) {
                 EndShaderMode();
@@ -13262,7 +13304,7 @@ void GameApp::RenderGroundMapObjects() {
             }
             const Vector2 center = CellToWorldCenter(modifier.cell);
             const Rectangle dst = {center.x - 16.0f, center.y - 16.0f, 32.0f, 32.0f};
-            if (!IsWorldRectVisible(dst, static_cast<float>(state_.map.cell_size))) {
+            if (!IsWorldRectVisible(dst, view)) {
                 continue;
             }
             const Rectangle src =
@@ -13272,15 +13314,10 @@ void GameApp::RenderGroundMapObjects() {
         }
     }
 
-    for (size_t object_index : flat_map_object_indices_) {
-        if (object_index >= state_.map_objects.size()) {
-            continue;
+    for (const FlatRenderItem& item : flat_render_items_) {
+        if (IsWorldRectVisible(item.dst, view) && state_.map_objects[item.object_index].alive) {
+            draw_object(item);
         }
-        const MapObjectInstance& object = state_.map_objects[object_index];
-        if (!object.alive) {
-            continue;
-        }
-        draw_object(object, FindObjectPrototype(object.prototype_id));
     }
     stop_wind_shader();
 }
@@ -13291,6 +13328,7 @@ void GameApp::UpdateObjectShadowLayer() {
         return;
     }
 
+    const Rectangle view = GetCameraWorldCullRect(static_cast<float>(state_.map.cell_size));
     BeginTextureMode(shadow_layer_target_);
     ClearBackground(Color{0, 0, 0, 0});
     BeginMode2D(camera_);
@@ -13308,7 +13346,7 @@ void GameApp::UpdateObjectShadowLayer() {
         if (!proto->casts_shadow) {
             return;
         }
-        if (RenderModularTreeShadow(object, *proto)) {
+        if (RenderModularTreeShadow(object, *proto, view)) {
             return;
         }
 
@@ -13363,7 +13401,7 @@ void GameApp::UpdateObjectShadowLayer() {
         dst.x += (base_dst_w - dst_w) * 0.5f;
         dst.y += (base_dst_h - dst_h) * 0.5f;
         dst = SnapRect(dst);
-        if (!IsWorldRectVisible(dst, static_cast<float>(state_.map.cell_size))) {
+        if (!IsWorldRectVisible(dst, view)) {
             return;
         }
 
@@ -13762,6 +13800,11 @@ void GameApp::RenderChatInput() const {
 }
 
 void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
+    if (pass == DepthSortedRenderPass::UnderInfluenceOverlay && state_.composite_effects.empty() &&
+        state_.fire_storm_dummies.empty() && state_.runes.empty() && state_.ice_walls.empty()) {
+        return;
+    }
+
     enum class RenderKind {
         LegacyDecoration,
         MapObject,
@@ -13889,7 +13932,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
     }
     items.reserve(state_.players.size() + state_.runes.size() + state_.projectiles.size() + state_.fire_wave_segments.size() +
                   storm_arc_visuals_.size() + state_.particles.size() + hammer_impact_effects_.size() +
-                  state_.ice_walls.size() + state_.map_objects.size() +
+                  state_.ice_walls.size() + ysorted_map_object_indices_.size() +
                   lightning_segment_total + grappling_segment_total + state_.earth_roots_groups.size() * 17);
 
     if (static_decoration_chunk_cols_ > 0 && static_decoration_chunk_rows_ > 0) {
@@ -13917,6 +13960,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
         }
     }
 
+    const Rectangle view = GetCameraWorldCullRect(static_cast<float>(state_.map.cell_size));
     for (size_t object_index : ysorted_map_object_indices_) {
         if (object_index >= state_.map_objects.size()) {
             continue;
@@ -13929,7 +13973,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
         const Rectangle world_rect =
             GetMapObjectSpriteRect(object, proto, static_cast<float>(GetSpriteSheetWidth(proto->sprite_sheet)),
                                    static_cast<float>(GetSpriteSheetHeight(proto->sprite_sheet)), 1.0f, false);
-        if (!IsWorldRectVisible(world_rect, static_cast<float>(state_.map.cell_size))) {
+        if (!IsWorldRectVisible(world_rect, view)) {
             continue;
         }
         float sort_y = (static_cast<float>(object.cell.y) + 1.0f) * static_cast<float>(state_.map.cell_size);
@@ -15102,6 +15146,40 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
 
 }
 
+namespace {
+
+// Terrain layers share a four-corner mask, with the last row/column repeated at map edges.
+struct TerrainCorners {
+    int grass_mask = 0;
+    int stone_mask = 0;
+    bool has_water = false;
+
+    bool UseStoneBase() const { return stone_mask != 0 && !has_water; }
+};
+
+TerrainCorners GetTerrainCorners(const MapData& map, int x, int y) {
+    const int right = std::min(x + 1, map.width - 1);
+    const int bottom = std::min(y + 1, map.height - 1);
+    TerrainCorners corners;
+    const auto sample = [&](int col, int row, int bit) {
+        const TileType tile = map.tiles[static_cast<size_t>(row * map.width + col)];
+        if (tile == TileType::Grass || tile == TileType::SpawnPoint) {
+            corners.grass_mask |= bit;
+        } else if (tile == TileType::StoneTiles) {
+            corners.stone_mask |= bit;
+        } else if (tile == TileType::Water) {
+            corners.has_water = true;
+        }
+    };
+    sample(x, y, 1);
+    sample(right, y, 2);
+    sample(right, bottom, 4);
+    sample(x, bottom, 8);
+    return corners;
+}
+
+}  // namespace
+
 void GameApp::RenderMap() {
     if (state_.map.width <= 0 || state_.map.height <= 0) {
         return;
@@ -15137,125 +15215,6 @@ void GameApp::RenderMap() {
         SetShaderValueV(water_gradient_shader_, water_gradient_end_loc_, gradient_end, SHADER_UNIFORM_VEC4, 1);
         BeginShaderMode(water_gradient_shader_);
     }
-    const auto is_grass_family = [](TileType tile) {
-        return tile == TileType::Grass || tile == TileType::SpawnPoint;
-    };
-
-    const auto sample_grass_for_dual_grid = [&](int x, int y) {
-        if (state_.map.width <= 0 || state_.map.height <= 0) {
-            return false;
-        }
-        x = std::clamp(x, 0, state_.map.width - 1);
-        y = std::clamp(y, 0, state_.map.height - 1);
-        return is_grass_family(state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)]);
-    };
-    const auto sample_stone_for_dual_grid = [&](int x, int y) {
-        if (state_.map.width <= 0 || state_.map.height <= 0) {
-            return false;
-        }
-        x = std::clamp(x, 0, state_.map.width - 1);
-        y = std::clamp(y, 0, state_.map.height - 1);
-        return state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)] == TileType::StoneTiles;
-    };
-
-    const auto compute_grass_dual_grid_mask = [&](int x, int y) {
-        int mask = 0;
-        if (sample_grass_for_dual_grid(x, y)) {
-            mask |= 1;  // TL
-        }
-        if (sample_grass_for_dual_grid(x + 1, y)) {
-            mask |= 2;  // TR
-        }
-        if (sample_grass_for_dual_grid(x + 1, y + 1)) {
-            mask |= 4;  // BR
-        }
-        if (sample_grass_for_dual_grid(x, y + 1)) {
-            mask |= 8;  // BL
-        }
-        return mask;
-    };
-    const auto compute_stone_dual_grid_mask = [&](int x, int y) {
-        int mask = 0;
-        if (sample_stone_for_dual_grid(x, y)) {
-            mask |= 1;  // TL
-        }
-        if (sample_stone_for_dual_grid(x + 1, y)) {
-            mask |= 2;  // TR
-        }
-        if (sample_stone_for_dual_grid(x + 1, y + 1)) {
-            mask |= 4;  // BR
-        }
-        if (sample_stone_for_dual_grid(x, y + 1)) {
-            mask |= 8;  // BL
-        }
-        return mask;
-    };
-    const auto sample_tile_clamped = [&](int x, int y) {
-        x = std::clamp(x, 0, state_.map.width - 1);
-        y = std::clamp(y, 0, state_.map.height - 1);
-        return state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)];
-    };
-    const auto compute_dual_grid_base_tile = [&](int x, int y) {
-        bool has_water = false;
-        bool has_stone = false;
-        for (const GridCoord corner : {GridCoord{x, y}, GridCoord{x + 1, y}, GridCoord{x + 1, y + 1}, GridCoord{x, y + 1}}) {
-            const TileType corner_tile = sample_tile_clamped(corner.x, corner.y);
-            has_water = has_water || corner_tile == TileType::Water;
-            has_stone = has_stone || corner_tile == TileType::StoneTiles;
-        }
-        if (has_stone && !has_water) {
-            return TileType::StoneTiles;
-        }
-        return TileType::Water;
-    };
-
-    const auto compute_grass_bitmask = [&](int x, int y) {
-        int mask = 0;
-        const GridCoord north = {x, y - 1};
-        const GridCoord west = {x - 1, y};
-        const GridCoord east = {x + 1, y};
-        const GridCoord south = {x, y + 1};
-        const GridCoord north_west = {x - 1, y - 1};
-        const GridCoord north_east = {x + 1, y - 1};
-        const GridCoord south_west = {x - 1, y + 1};
-        const GridCoord south_east = {x + 1, y + 1};
-
-        const bool has_n = state_.map.IsInside(north) && is_grass_family(state_.map.GetTile(north));
-        const bool has_w = state_.map.IsInside(west) && is_grass_family(state_.map.GetTile(west));
-        const bool has_e = state_.map.IsInside(east) && is_grass_family(state_.map.GetTile(east));
-        const bool has_s = state_.map.IsInside(south) && is_grass_family(state_.map.GetTile(south));
-
-        // 8-bit layout:
-        // NW=1, N=2, NE=4, W=8, E=16, SW=32, S=64, SE=128
-        if (has_n) {
-            mask |= 2;
-        }
-        if (has_w) {
-            mask |= 8;
-        }
-        if (has_e) {
-            mask |= 16;
-        }
-        if (has_s) {
-            mask |= 64;
-        }
-
-        // Corner bits only count when both adjacent cardinals are present.
-        if (has_n && has_w && state_.map.IsInside(north_west) && is_grass_family(state_.map.GetTile(north_west))) {
-            mask |= 1;
-        }
-        if (has_n && has_e && state_.map.IsInside(north_east) && is_grass_family(state_.map.GetTile(north_east))) {
-            mask |= 4;
-        }
-        if (has_s && has_w && state_.map.IsInside(south_west) && is_grass_family(state_.map.GetTile(south_west))) {
-            mask |= 32;
-        }
-        if (has_s && has_e && state_.map.IsInside(south_east) && is_grass_family(state_.map.GetTile(south_east))) {
-            mask |= 128;
-        }
-
-        return mask;
-    };
 
     for (int y = min_y; y <= max_y; ++y) {
         for (int x = min_x; x <= max_x; ++x) {
@@ -15269,11 +15228,10 @@ void GameApp::RenderMap() {
                 const Rectangle terrain_dst =
                     SnapRect({dst.x + half_cell, dst.y + half_cell, dst.width, dst.height});
 
-                const TileType base_tile = compute_dual_grid_base_tile(x, y);
-                const int mask = (base_tile == TileType::StoneTiles) ? compute_stone_dual_grid_mask(x, y)
-                                                                     : compute_grass_dual_grid_mask(x, y);
+                const TerrainCorners corners = GetTerrainCorners(state_.map, x, y);
+                const int mask = corners.UseStoneBase() ? corners.stone_mask : corners.grass_mask;
                 Rectangle src = {};
-                if (base_tile == TileType::StoneTiles && has_stone_dual_grid &&
+                if (corners.UseStoneBase() && has_stone_dual_grid &&
                     sprite_metadata_.GetDualGridFrame("stone_tiles", mask, render_time_seconds_,
                                                       SpriteFrameLayer::Background, src)) {
                     DrawTexturePro(texture, InsetSourceRect(src, Constants::kAtlasSampleInsetPixels), terrain_dst, {0, 0},
@@ -15368,72 +15326,6 @@ void GameApp::RenderMapForeground() {
     const auto is_grass_family = [](TileType tile) {
         return tile == TileType::Grass || tile == TileType::SpawnPoint;
     };
-    const auto sample_grass_for_dual_grid = [&](int x, int y) {
-        if (state_.map.width <= 0 || state_.map.height <= 0) {
-            return false;
-        }
-        x = std::clamp(x, 0, state_.map.width - 1);
-        y = std::clamp(y, 0, state_.map.height - 1);
-        return is_grass_family(state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)]);
-    };
-    const auto sample_stone_for_dual_grid = [&](int x, int y) {
-        if (state_.map.width <= 0 || state_.map.height <= 0) {
-            return false;
-        }
-        x = std::clamp(x, 0, state_.map.width - 1);
-        y = std::clamp(y, 0, state_.map.height - 1);
-        return state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)] == TileType::StoneTiles;
-    };
-    const auto compute_grass_dual_grid_mask = [&](int x, int y) {
-        int mask = 0;
-        if (sample_grass_for_dual_grid(x, y)) {
-            mask |= 1;
-        }
-        if (sample_grass_for_dual_grid(x + 1, y)) {
-            mask |= 2;
-        }
-        if (sample_grass_for_dual_grid(x + 1, y + 1)) {
-            mask |= 4;
-        }
-        if (sample_grass_for_dual_grid(x, y + 1)) {
-            mask |= 8;
-        }
-        return mask;
-    };
-    const auto compute_stone_dual_grid_mask = [&](int x, int y) {
-        int mask = 0;
-        if (sample_stone_for_dual_grid(x, y)) {
-            mask |= 1;
-        }
-        if (sample_stone_for_dual_grid(x + 1, y)) {
-            mask |= 2;
-        }
-        if (sample_stone_for_dual_grid(x + 1, y + 1)) {
-            mask |= 4;
-        }
-        if (sample_stone_for_dual_grid(x, y + 1)) {
-            mask |= 8;
-        }
-        return mask;
-    };
-    const auto sample_tile_clamped = [&](int x, int y) {
-        x = std::clamp(x, 0, state_.map.width - 1);
-        y = std::clamp(y, 0, state_.map.height - 1);
-        return state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)];
-    };
-    const auto compute_dual_grid_base_tile = [&](int x, int y) {
-        bool has_water = false;
-        bool has_stone = false;
-        for (const GridCoord corner : {GridCoord{x, y}, GridCoord{x + 1, y}, GridCoord{x + 1, y + 1}, GridCoord{x, y + 1}}) {
-            const TileType corner_tile = sample_tile_clamped(corner.x, corner.y);
-            has_water = has_water || corner_tile == TileType::Water;
-            has_stone = has_stone || corner_tile == TileType::StoneTiles;
-        }
-        if (has_stone && !has_water) {
-            return TileType::StoneTiles;
-        }
-        return TileType::Water;
-    };
     const auto compute_grass_bitmask = [&](int x, int y) {
         int mask = 0;
         const GridCoord north = {x, y - 1};
@@ -15461,6 +15353,11 @@ void GameApp::RenderMapForeground() {
         return mask;
     };
 
+    struct FoamTile {
+        Rectangle src;
+        Rectangle dst;
+    };
+    std::vector<FoamTile> foam_tiles;
     for (int y = min_y; y <= max_y; ++y) {
         for (int x = min_x; x <= max_x; ++x) {
             const TileType tile = state_.map.tiles[static_cast<size_t>(y * state_.map.width + x)];
@@ -15471,10 +15368,17 @@ void GameApp::RenderMapForeground() {
                 const float half_cell = static_cast<float>(state_.map.cell_size) * 0.5f;
                 const Rectangle terrain_dst =
                     SnapRect({dst.x + half_cell, dst.y + half_cell, dst.width, dst.height});
-                const TileType base_tile = compute_dual_grid_base_tile(x, y);
-                const bool use_stone_transition = base_tile == TileType::StoneTiles && has_stone_dual_grid;
-                const int mask = use_stone_transition ? compute_stone_dual_grid_mask(x, y)
-                                                      : compute_grass_dual_grid_mask(x, y);
+                const TerrainCorners corners = GetTerrainCorners(state_.map, x, y);
+                const bool use_stone_transition = corners.UseStoneBase() && has_stone_dual_grid;
+                const int mask = use_stone_transition ? corners.stone_mask : corners.grass_mask;
+                // Collect shoreline frames while the mask is available. Draw them once after all land.
+                if (has_terrain_foam_dual_grid && !corners.UseStoneBase() && mask > 0 && mask < 15) {
+                    Rectangle foam_src = {};
+                    if (sprite_metadata_.GetDualGridFrame("terrain_foam", mask, render_time_seconds_,
+                                                          SpriteFrameLayer::Single, foam_src)) {
+                        foam_tiles.push_back({InsetSourceRect(foam_src, Constants::kAtlasSampleInsetPixels), terrain_dst});
+                    }
+                }
                 const bool has_land =
                     !use_stone_transition && sprite_metadata_.HasDualGridLayer("tile_grass", mask, SpriteFrameLayer::Land);
 
@@ -15538,55 +15442,28 @@ void GameApp::RenderMapForeground() {
                     DrawCircleV({dst.x + dst.width * 0.5f, dst.y + dst.height * 0.5f}, 3.0f,
                                 Color{240, 240, 240, 180});
                 }
-            } else {
-                if (!has_texture && (tile == TileType::Grass || tile == TileType::SpawnPoint)) {
-                    DrawRectangleRec(dst, Color{34, 120, 34, 255});
-                    if (tile == TileType::SpawnPoint) {
-                        DrawCircleV({dst.x + dst.width * 0.5f, dst.y + dst.height * 0.5f}, 3.0f,
-                                    Color{240, 240, 240, 180});
+            } else if (!has_texture && (tile == TileType::Grass || tile == TileType::SpawnPoint)) {
+                DrawRectangleRec(dst, Color{34, 120, 34, 255});
+                if (tile == TileType::SpawnPoint) {
+                    DrawCircleV({dst.x + dst.width * 0.5f, dst.y + dst.height * 0.5f}, 3.0f,
+                                Color{240, 240, 240, 180});
                 }
             }
         }
     }
 
-    if (has_texture && has_grass_dual_grid && has_terrain_foam_dual_grid) {
-        // The foam is drawn into an intermediate world render target. Preserve the destination alpha
-        // while doing standard source-over RGB blending, otherwise the partially transparent foam
-        // leaves the world RT semi-transparent and the final RT->screen composite darkens against black.
+    if (!foam_tiles.empty()) {
+        // Preserve the world target's alpha. Approximate the old accumulated opacity at 720p
+        // without making foam brightness depend on the number of visible terrain rows.
+        constexpr Color foam_tint = {255, 255, 255, 100};
         rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA,
                                   RL_FUNC_ADD, RL_FUNC_ADD);
         BeginBlendMode(BLEND_CUSTOM_SEPARATE);
-
-        for (int y = min_y; y <= max_y; ++y) {
-            for (int x = min_x; x <= max_x; ++x) {
-                const Rectangle dst = SnapRect(
-                    {static_cast<float>(x * state_.map.cell_size), static_cast<float>(y * state_.map.cell_size),
-                     static_cast<float>(state_.map.cell_size), static_cast<float>(state_.map.cell_size)});
-                const float half_cell = static_cast<float>(state_.map.cell_size) * 0.5f;
-                const Rectangle terrain_dst =
-                    SnapRect({dst.x + half_cell, dst.y + half_cell, dst.width, dst.height});
-                const int mask = compute_grass_dual_grid_mask(x, y);
-                const TileType base_tile = compute_dual_grid_base_tile(x, y);
-                if (base_tile != TileType::Water) {
-                    continue;
-                }
-                if (mask <= 0 || mask >= 15) {
-                    continue;
-                }
-
-                Rectangle src = {};
-                if (!sprite_metadata_.GetDualGridFrame("terrain_foam", mask, render_time_seconds_, SpriteFrameLayer::Single,
-                                                       src)) {
-                    continue;
-                }
-                DrawTexturePro(texture, InsetSourceRect(src, Constants::kAtlasSampleInsetPixels), terrain_dst, {0, 0},
-                               0.0f, Color{255, 255, 255, 10}
-);
-            }
+        for (const FoamTile& tile : foam_tiles) {
+            DrawTexturePro(texture, tile.src, tile.dst, {0, 0}, 0.0f, foam_tint);
         }
         EndBlendMode();
     }
-}
 
     for (const auto& effect : state_.composite_effects) {
         if (!effect.alive) {
@@ -16173,6 +16050,13 @@ void GameApp::RenderRunePlacementOverlay() {
 
     const GridCoord mouse_cell = WorldToCell(GetScreenToWorld2D(GetMousePosition(), camera_));
 
+    const float range = GetPlayerRuneCastRangeWorld(*local_player);
+    const bool has_grid = sprite_metadata_.IsLoaded() && sprite_metadata_.HasAnimation("grid_overlay");
+    const Rectangle grid_src = has_grid
+        ? InsetSourceRect(sprite_metadata_.GetFrame("grid_overlay", "default", render_time_seconds_),
+                          Constants::kAtlasSampleInsetPixels)
+        : Rectangle{};
+    bool can_place_at_mouse = false;
     for (int y = mouse_cell.y - Constants::kPlacementPreviewRadiusCells;
          y <= mouse_cell.y + Constants::kPlacementPreviewRadiusCells; ++y) {
         for (int x = mouse_cell.x - Constants::kPlacementPreviewRadiusCells;
@@ -16181,21 +16065,20 @@ void GameApp::RenderRunePlacementOverlay() {
             if (!state_.map.IsInside(cell)) {
                 continue;
             }
-            if (!IsTileRunePlaceable(cell)) {
+            const size_t index = static_cast<size_t>(y * state_.map.width + x);
+            if (rune_preview_blocked_[index] || !IsRuneTerrain(state_.map.tiles[index]) ||
+                Vector2Distance(local_player->pos, CellToWorldCenter(cell)) > range) {
                 continue;
             }
-            if (Vector2Distance(local_player->pos, CellToWorldCenter(cell)) > GetPlayerRuneCastRangeWorld(*local_player)) {
-                continue;
+            if (cell == mouse_cell) {
+                can_place_at_mouse = true;
             }
 
             const Rectangle dst = {static_cast<float>(x * state_.map.cell_size), static_cast<float>(y * state_.map.cell_size),
                                    static_cast<float>(state_.map.cell_size), static_cast<float>(state_.map.cell_size)};
 
-            if (sprite_metadata_.IsLoaded() && sprite_metadata_.HasAnimation("grid_overlay")) {
-                const Rectangle src =
-                    InsetSourceRect(sprite_metadata_.GetFrame("grid_overlay", "default", render_time_seconds_),
-                                    Constants::kAtlasSampleInsetPixels);
-                DrawTexturePro(sprite_metadata_.GetTexture(), src, SnapRect(dst), {0, 0}, 0.0f,
+            if (has_grid) {
+                DrawTexturePro(sprite_metadata_.GetTexture(), grid_src, SnapRect(dst), {0, 0}, 0.0f,
                                Color{255, 255, 255, 128});
             } else {
                 DrawRectangleLinesEx(dst, 1.0f, Color{190, 205, 255, 130});
@@ -16208,9 +16091,7 @@ void GameApp::RenderRunePlacementOverlay() {
     }
 
     const Vector2 center = CellToWorldCenter(mouse_cell);
-    const bool in_range = Vector2Distance(local_player->pos, center) <= GetPlayerRuneCastRangeWorld(*local_player);
-    const bool valid = in_range && !IsCellOccupiedByRune(mouse_cell) && !IsCellOccupiedByFireStormDummy(mouse_cell) &&
-                       IsTileRunePlaceable(mouse_cell);
+    const bool valid = can_place_at_mouse && !IsCellOccupiedByRune(mouse_cell) && !IsCellOccupiedByFireStormDummy(mouse_cell);
     const char* animation_name = GetRuneSpriteAnimationKey(local_player->selected_rune_type);
     if (sprite_metadata_.IsLoaded() && sprite_metadata_.HasAnimation(animation_name)) {
         const Rectangle src =
