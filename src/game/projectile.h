@@ -1,10 +1,16 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include <raylib.h>
 
 #include "core/constants.h"
+
+struct ProjectileTrailSample {
+    Vector2 world = {0.0f, 0.0f};
+    float age_seconds = 0.0f;
+};
 
 struct Projectile {
     int id = -1;
@@ -24,6 +30,10 @@ struct Projectile {
     int emitter_emit_every_frames = Constants::kProjectileSmokeEmitEveryFrames;
     int emitter_frame_counter = 0;
     float lifetime_remaining = -1.0f;
+    std::vector<ProjectileTrailSample> trail_samples;
+    float trail_distance_accumulator = 0.0f;
+    Vector2 last_trail_sample_world = {0.0f, 0.0f};
+    bool has_last_trail_sample_world = false;
 
     bool alive = true;
 };

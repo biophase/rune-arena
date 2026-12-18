@@ -816,6 +816,243 @@ bool IsStaticFireBolt(const Projectile& projectile) {
     return projectile.animation_key == "fire_storm_static_large";
 }
 
+bool IsRegularFireBolt(const Projectile& projectile) {
+    return projectile.animation_key == "projectile_fire_bolt";
+}
+
+Rectangle InsetSourceRect(Rectangle src, float inset_pixels);
+
+template <typename SampleT>
+void AgeTrailSamples(std::vector<SampleT>& samples, float dt, float lifetime_seconds) {
+    for (auto& sample : samples) {
+        sample.age_seconds += dt;
+    }
+    samples.erase(std::remove_if(samples.begin(), samples.end(),
+                                 [&](const SampleT& sample) { return sample.age_seconds >= lifetime_seconds; }),
+                  samples.end());
+}
+
+template <typename SampleT>
+void ClearTrailState(std::vector<SampleT>& samples, float& distance_accumulator, Vector2& last_sample_world,
+                     bool& has_last_sample_world) {
+    (void)last_sample_world;
+    samples.clear();
+    distance_accumulator = 0.0f;
+    has_last_sample_world = false;
+}
+
+template <typename SampleT>
+void UpdateRibbonTrailSamples(std::vector<SampleT>& samples, float& distance_accumulator, Vector2& last_sample_world,
+                              bool& has_last_sample_world, Vector2 current_world, Vector2 bootstrap_direction,
+                              float base_spacing, float curvature_sensitivity, int max_samples) {
+    if (!has_last_sample_world) {
+        last_sample_world = current_world;
+        has_last_sample_world = true;
+        if (Vector2LengthSqr(bootstrap_direction) > 0.0001f) {
+            samples.push_back(
+                {Vector2Subtract(current_world, Vector2Scale(Vector2Normalize(bootstrap_direction), base_spacing)), 0.0f});
+        }
+        samples.push_back({current_world, 0.0f});
+        return;
+    }
+
+    const Vector2 delta = Vector2Subtract(current_world, last_sample_world);
+    const float distance = Vector2Length(delta);
+    if (distance <= 0.001f) {
+        return;
+    }
+
+    distance_accumulator += distance;
+    float spacing = base_spacing;
+    if (samples.size() >= 2) {
+        const Vector2 prev_delta = Vector2Subtract(samples.back().world, samples[samples.size() - 2].world);
+        if (Vector2LengthSqr(prev_delta) > 0.0001f) {
+            const Vector2 prev_dir = Vector2Normalize(prev_delta);
+            const Vector2 dir = Vector2Normalize(delta);
+            const float angle = std::acos(std::clamp(Vector2DotProduct(prev_dir, dir), -1.0f, 1.0f));
+            const float angle_ratio = angle / PI;
+            spacing /= (1.0f + angle_ratio * curvature_sensitivity);
+        }
+    }
+    spacing = std::max(2.0f, spacing);
+
+    while (distance_accumulator >= spacing) {
+        distance_accumulator -= spacing;
+        const float t = 1.0f - (distance_accumulator / distance);
+        samples.push_back({Vector2Lerp(last_sample_world, current_world, std::clamp(t, 0.0f, 1.0f)), 0.0f});
+        if (static_cast<int>(samples.size()) > max_samples) {
+            samples.erase(samples.begin());
+        }
+    }
+
+    last_sample_world = current_world;
+}
+
+template <typename SampleT>
+Vector2 ComputeTrailDirection(const std::vector<SampleT>& samples, size_t sample_index) {
+    const Vector2 sample_world = samples[sample_index].world;
+    Vector2 tangent = {0.0f, 0.0f};
+    if (sample_index > 0) {
+        const Vector2 prev = Vector2Subtract(sample_world, samples[sample_index - 1].world);
+        if (Vector2LengthSqr(prev) > 0.0001f) {
+            tangent = Vector2Add(tangent, Vector2Normalize(prev));
+        }
+    }
+    if (sample_index + 1 < samples.size()) {
+        const Vector2 next = Vector2Subtract(samples[sample_index + 1].world, sample_world);
+        if (Vector2LengthSqr(next) > 0.0001f) {
+            tangent = Vector2Add(tangent, Vector2Normalize(next));
+        }
+    }
+    if (Vector2LengthSqr(tangent) <= 0.0001f) {
+        if (sample_index > 0) {
+            tangent = Vector2Subtract(sample_world, samples[sample_index - 1].world);
+        } else if (sample_index + 1 < samples.size()) {
+            tangent = Vector2Subtract(samples[sample_index + 1].world, sample_world);
+        }
+    }
+    if (Vector2LengthSqr(tangent) <= 0.0001f) {
+        return {1.0f, 0.0f};
+    }
+    return Vector2Normalize(tangent);
+}
+
+template <typename SampleT, typename WidthFn>
+void RenderAnimatedTrailRibbon(const std::vector<SampleT>& samples, const char* animation_key,
+                               const SpriteMetadataLoader& sprite_metadata, const Texture2D& texture,
+                               float render_time_seconds, Constants::TrailAnimationMode animation_mode,
+                               float max_half_width, WidthFn&& sample_width, bool debug_trail_geometry = false,
+                               Color debug_color = WHITE) {
+    if (samples.size() < 2 || !sprite_metadata.HasAnimation(animation_key)) {
+        return;
+    }
+
+    const float shared_trail_frame_time = [&]() {
+        switch (animation_mode) {
+            case Constants::TrailAnimationMode::Static:
+            case Constants::TrailAnimationMode::WidthDriven:
+                return 0.0f;
+            case Constants::TrailAnimationMode::PerSegmentAnimated:
+            case Constants::TrailAnimationMode::GlobalAnimated:
+            default:
+                return render_time_seconds;
+        }
+    }();
+
+    Rectangle src = {};
+    float u0 = 0.0f;
+    float v_top = 0.0f;
+    float u1 = 0.0f;
+    float v_bottom = 0.0f;
+    if (!debug_trail_geometry) {
+        src = InsetSourceRect(sprite_metadata.GetFrame(animation_key, "default", shared_trail_frame_time),
+                              Constants::kAtlasSampleInsetPixels);
+        u0 = src.x / static_cast<float>(texture.width);
+        v_top = src.y / static_cast<float>(texture.height);
+        u1 = (src.x + src.width) / static_cast<float>(texture.width);
+        v_bottom = (src.y + src.height) / static_cast<float>(texture.height);
+        rlDisableBackfaceCulling();
+        rlSetTexture(texture.id);
+        rlBegin(RL_TRIANGLES);
+    } else {
+        rlDisableBackfaceCulling();
+    }
+
+    const auto emit_debug_triangle = [&](Vector2 p0, Vector2 p1, Vector2 p2, Color color) {
+        DrawTriangle(p0, p1, p2, color);
+    };
+    const auto emit_textured_triangle = [&](Vector2 p0, float tu0, float tv0, Vector2 p1, float tu1, float tv1,
+                                            Vector2 p2, float tu2, float tv2) {
+        rlTexCoord2f(tu0, tv0);
+        rlVertex2f(p0.x, p0.y);
+        rlTexCoord2f(tu1, tv1);
+        rlVertex2f(p1.x, p1.y);
+        rlTexCoord2f(tu2, tv2);
+        rlVertex2f(p2.x, p2.y);
+    };
+
+    int trail_frame_count = 0;
+    float trail_fps_unused = 0.0f;
+    const bool has_trail_frame_stats =
+        sprite_metadata.GetAnimationStats(animation_key, "default", trail_frame_count, trail_fps_unused) &&
+        trail_frame_count > 0;
+
+    std::vector<Vector2> trail_normals;
+    trail_normals.reserve(samples.size());
+    for (size_t sample_index = 0; sample_index < samples.size(); ++sample_index) {
+        Vector2 normal = {-ComputeTrailDirection(samples, sample_index).y, ComputeTrailDirection(samples, sample_index).x};
+        if (!trail_normals.empty() && Vector2DotProduct(normal, trail_normals.back()) < 0.0f) {
+            normal = Vector2Negate(normal);
+        }
+        trail_normals.push_back(normal);
+    }
+
+    for (size_t j = 1; j < samples.size(); ++j) {
+        const SampleT& a = samples[j - 1];
+        const SampleT& b = samples[j];
+        const float width_a = sample_width(a);
+        const float width_b = sample_width(b);
+        if (width_a <= 0.01f && width_b <= 0.01f) {
+            continue;
+        }
+
+        const Vector2 v0 = Vector2Add(a.world, Vector2Scale(trail_normals[j - 1], width_a));
+        const Vector2 v1 = Vector2Subtract(a.world, Vector2Scale(trail_normals[j - 1], width_a));
+        const Vector2 v2 = Vector2Subtract(b.world, Vector2Scale(trail_normals[j], width_b));
+        const Vector2 v3 = Vector2Add(b.world, Vector2Scale(trail_normals[j], width_b));
+
+        if (debug_trail_geometry) {
+            emit_debug_triangle(v3, v2, v1, debug_color);
+            emit_debug_triangle(v3, v1, v0, debug_color);
+            DrawLineEx(v0, v1, 1.0f, debug_color);
+            DrawLineEx(v1, v2, 1.0f, debug_color);
+            DrawLineEx(v2, v3, 1.0f, debug_color);
+            DrawLineEx(v3, v0, 1.0f, debug_color);
+            continue;
+        }
+
+        float segment_u0 = u0;
+        float segment_v_top = v_top;
+        float segment_u1 = u1;
+        float segment_v_bottom = v_bottom;
+        if (animation_mode == Constants::TrailAnimationMode::PerSegmentAnimated ||
+            animation_mode == Constants::TrailAnimationMode::WidthDriven) {
+            Rectangle segment_src = {};
+            if (animation_mode == Constants::TrailAnimationMode::PerSegmentAnimated) {
+                segment_src = InsetSourceRect(sprite_metadata.GetFrame(animation_key, "default", b.age_seconds),
+                                              Constants::kAtlasSampleInsetPixels);
+            } else if (has_trail_frame_stats) {
+                const float average_width_ratio =
+                    std::clamp((width_a + width_b) / (2.0f * max_half_width), 0.0f, 1.0f);
+                const float progress = 1.0f - average_width_ratio;
+                const int frame_index = std::clamp(static_cast<int>(progress * static_cast<float>(trail_frame_count)), 0,
+                                                   trail_frame_count - 1);
+                segment_src = InsetSourceRect(sprite_metadata.GetFrameByIndex(animation_key, "default", frame_index),
+                                              Constants::kAtlasSampleInsetPixels);
+            } else {
+                segment_src = InsetSourceRect(sprite_metadata.GetFrame(animation_key, "default", 0.0f),
+                                              Constants::kAtlasSampleInsetPixels);
+            }
+            segment_u0 = segment_src.x / static_cast<float>(texture.width);
+            segment_v_top = segment_src.y / static_cast<float>(texture.height);
+            segment_u1 = (segment_src.x + segment_src.width) / static_cast<float>(texture.width);
+            segment_v_bottom = (segment_src.y + segment_src.height) / static_cast<float>(texture.height);
+        }
+
+        rlColor4ub(255, 255, 255, 255);
+        emit_textured_triangle(v3, segment_u0, segment_v_top, v2, segment_u0, segment_v_bottom, v1, segment_u1,
+                               segment_v_bottom);
+        emit_textured_triangle(v3, segment_u0, segment_v_top, v1, segment_u1, segment_v_bottom, v0, segment_u1,
+                               segment_v_top);
+    }
+
+    if (!debug_trail_geometry) {
+        rlEnd();
+        rlSetTexture(0);
+    }
+    rlEnableBackfaceCulling();
+}
+
 struct StatusEffectUiSpec {
     const char* animation = nullptr;
     bool is_buff = true;
@@ -4340,6 +4577,7 @@ void GameApp::UpdateMatch(float dt) {
             }
         }
         ConsumeRemoteFireVisualEvents();
+        UpdateProjectileTrails(dt);
         UpdateGrapplingHooks(dt);
         UpdateFireSpirits(dt);
         UpdateFireWaveSegments(dt);
@@ -5710,10 +5948,13 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     previous_projectile_velocities.reserve(state_.projectiles.size());
     std::unordered_map<int, std::string> previous_projectile_animation_keys;
     previous_projectile_animation_keys.reserve(state_.projectiles.size());
+    std::unordered_map<int, Projectile> previous_projectiles_by_id;
+    previous_projectiles_by_id.reserve(state_.projectiles.size());
     for (const auto& projectile : state_.projectiles) {
         previous_projectile_positions[projectile.id] = projectile.pos;
         previous_projectile_velocities[projectile.id] = projectile.vel;
         previous_projectile_animation_keys[projectile.id] = projectile.animation_key;
+        previous_projectiles_by_id.emplace(projectile.id, projectile);
     }
     std::unordered_map<int, FireSpirit> previous_fire_spirits_by_id;
     previous_fire_spirits_by_id.reserve(state_.fire_spirits.size());
@@ -5966,6 +6207,14 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         projectile.emitter_emit_every_frames = projectile_snapshot.emitter_emit_every_frames;
         projectile.emitter_frame_counter = projectile_snapshot.emitter_frame_counter;
         projectile.alive = projectile_snapshot.alive;
+        const auto previous_it = previous_projectiles_by_id.find(projectile.id);
+        if (previous_it != previous_projectiles_by_id.end() &&
+            previous_it->second.animation_key == projectile.animation_key) {
+            projectile.trail_samples = previous_it->second.trail_samples;
+            projectile.trail_distance_accumulator = previous_it->second.trail_distance_accumulator;
+            projectile.last_trail_sample_world = previous_it->second.last_trail_sample_world;
+            projectile.has_last_trail_sample_world = previous_it->second.has_last_trail_sample_world;
+        }
         state_.projectiles.push_back(projectile);
     }
     last_snapshot_simulation_time_seconds_ = snapshot.simulation_time_seconds;
@@ -6952,6 +7201,7 @@ void GameApp::SimulateHostGameplay(float dt) {
     }
 
     UpdateProjectiles(dt);
+    UpdateProjectileTrails(dt);
     UpdateGrapplingHooks(dt);
     UpdateExplosions(dt);
     UpdateMapObjects(dt);
@@ -9201,14 +9451,15 @@ void GameApp::UpdateFireWaveSegments(float /*dt*/) {
 
     if (!network_manager_.IsHost()) {
         for (auto it = remote_fire_wave_start_visuals_.begin(); it != remote_fire_wave_start_visuals_.end();) {
-            const bool has_active_segment = std::any_of(
-                state_.fire_wave_segments.begin(), state_.fire_wave_segments.end(),
-                [&](const FireWaveSegment& segment) {
-                    return segment.alive && segment.source_spirit_id == it->first;
-                });
-            const float end_time_seconds = it->second.message.start_time_seconds + it->second.message.duration_seconds;
-            if (!has_active_segment &&
-                GetRemoteFireWaveVisualSimulationTime(it->first, simulation_time_seconds) > end_time_seconds + 0.001f) {
+            float visual_duration_seconds = std::max(0.001f, it->second.message.duration_seconds);
+            int frame_count = 0;
+            float fps = 1.0f;
+            if (sprite_metadata_128x128_.GetAnimationStats("fire_wave", "default", frame_count, fps) && frame_count > 0) {
+                visual_duration_seconds = static_cast<float>(frame_count) / std::max(0.001f, fps);
+            }
+            const float visual_end_time_seconds = it->second.message.start_time_seconds + visual_duration_seconds;
+            if (GetRemoteFireWaveVisualSimulationTime(it->first, simulation_time_seconds) >=
+                visual_end_time_seconds - 0.0001f) {
                 it = remote_fire_wave_start_visuals_.erase(it);
             } else {
                 ++it;
@@ -9292,14 +9543,14 @@ Vector2 GameApp::EvaluateFireSpiritRenderWorld(const FireSpirit& spirit, float s
 }
 
 void GameApp::UpdateFireSpiritTrail(FireSpirit& spirit, float dt, float simulation_time_seconds) {
-    (void)dt;
     if (!spirit.alive || spirit.state == FireSpiritState::Idle) {
-        spirit.trail_samples.clear();
-        spirit.trail_distance_accumulator = 0.0f;
+        AgeTrailSamples(spirit.trail_samples, dt, Constants::kFireSpiritTrailLifetimeSeconds);
+        ClearTrailState(spirit.trail_samples, spirit.trail_distance_accumulator, spirit.last_trail_sample_world,
+                        spirit.has_last_trail_sample_world);
         spirit.spark_distance_accumulator = 0.0f;
-        spirit.has_last_trail_sample_world = false;
         return;
     }
+    AgeTrailSamples(spirit.trail_samples, dt, Constants::kFireSpiritTrailLifetimeSeconds);
     if (spirit.state != FireSpiritState::Projectile) {
         return;
     }
@@ -9308,54 +9559,46 @@ void GameApp::UpdateFireSpiritTrail(FireSpirit& spirit, float dt, float simulati
     if (!network_manager_.IsHost()) {
         render_world = GetRenderFireSpiritPosition(spirit.id, render_world);
     }
-    if (!spirit.has_last_trail_sample_world) {
-        spirit.last_trail_sample_world = render_world;
-        spirit.has_last_trail_sample_world = true;
-        spirit.trail_samples.push_back({render_world, 0.0f});
-        return;
-    }
-
-    const Vector2 delta = Vector2Subtract(render_world, spirit.last_trail_sample_world);
+    const bool had_last_sample_world = spirit.has_last_trail_sample_world;
+    const Vector2 previous_sample_world = spirit.last_trail_sample_world;
+    const Vector2 delta = had_last_sample_world ? Vector2Subtract(render_world, spirit.last_trail_sample_world)
+                                                : Vector2{0.0f, 0.0f};
     const float distance = Vector2Length(delta);
+    const Vector2 travel_dir = distance > 0.001f ? Vector2Scale(delta, 1.0f / distance) : Vector2{1.0f, 0.0f};
+    if (distance > 0.001f) {
+        spirit.spark_distance_accumulator += distance;
+    }
+    UpdateRibbonTrailSamples(spirit.trail_samples, spirit.trail_distance_accumulator, spirit.last_trail_sample_world,
+                             spirit.has_last_trail_sample_world, render_world,
+                             had_last_sample_world ? travel_dir : Vector2{0.0f, 0.0f},
+                             Constants::kFireSpiritTrailBasePointSpacing,
+                             Constants::kFireSpiritTrailCurvatureSensitivity, Constants::kFireSpiritTrailMaxSamples);
     if (distance <= 0.001f) {
         return;
-    }
-    spirit.trail_distance_accumulator += distance;
-    spirit.spark_distance_accumulator += distance;
-    const Vector2 travel_dir = Vector2Normalize(delta);
-
-    float spacing = Constants::kFireSpiritTrailBasePointSpacing;
-    if (spirit.trail_samples.size() >= 2) {
-        const Vector2 prev_delta = Vector2Subtract(spirit.trail_samples.back().world,
-                                                   spirit.trail_samples[spirit.trail_samples.size() - 2].world);
-        if (Vector2LengthSqr(prev_delta) > 0.0001f) {
-            const Vector2 prev_dir = Vector2Normalize(prev_delta);
-            const Vector2 dir = Vector2Normalize(delta);
-            const float angle = std::acos(std::clamp(Vector2DotProduct(prev_dir, dir), -1.0f, 1.0f));
-            const float angle_ratio = angle / PI;
-            spacing /= (1.0f + angle_ratio * Constants::kFireSpiritTrailCurvatureSensitivity);
-        }
-    }
-    spacing = std::max(2.0f, spacing);
-
-    while (spirit.trail_distance_accumulator >= spacing) {
-        spirit.trail_distance_accumulator -= spacing;
-        const float t = 1.0f - (spirit.trail_distance_accumulator / distance);
-        const Vector2 sample_world = Vector2Lerp(spirit.last_trail_sample_world, render_world, std::clamp(t, 0.0f, 1.0f));
-        spirit.trail_samples.push_back({sample_world, 0.0f});
-        if (static_cast<int>(spirit.trail_samples.size()) > Constants::kFireSpiritTrailMaxSamples) {
-            spirit.trail_samples.erase(spirit.trail_samples.begin());
-        }
     }
     const float spark_spacing = std::max(0.001f, Constants::kFireSpiritSparkSpacing);
     while (spirit.spark_distance_accumulator >= spark_spacing) {
         spirit.spark_distance_accumulator -= spark_spacing;
         const float t = 1.0f - (spirit.spark_distance_accumulator / distance);
-        const Vector2 spark_world =
-            Vector2Lerp(spirit.last_trail_sample_world, render_world, std::clamp(t, 0.0f, 1.0f));
+        const Vector2 spark_world = Vector2Lerp(previous_sample_world, render_world, std::clamp(t, 0.0f, 1.0f));
         SpawnFireSpiritSparkParticle(spark_world, travel_dir);
     }
-    spirit.last_trail_sample_world = render_world;
+}
+
+void GameApp::UpdateProjectileTrails(float dt) {
+    for (auto& projectile : state_.projectiles) {
+        AgeTrailSamples(projectile.trail_samples, dt, Constants::kFireBoltTrailLifetimeSeconds);
+
+        if (!projectile.alive || !IsRegularFireBolt(projectile)) {
+            ClearTrailState(projectile.trail_samples, projectile.trail_distance_accumulator,
+                            projectile.last_trail_sample_world, projectile.has_last_trail_sample_world);
+            continue;
+        }
+        UpdateRibbonTrailSamples(projectile.trail_samples, projectile.trail_distance_accumulator,
+                                 projectile.last_trail_sample_world, projectile.has_last_trail_sample_world,
+                                 projectile.pos, projectile.vel, Constants::kFireBoltTrailBasePointSpacing,
+                                 Constants::kFireBoltTrailCurvatureSensitivity, Constants::kFireBoltTrailMaxSamples);
+    }
 }
 
 void GameApp::SpawnDamagePopup(Vector2 world_pos, int amount, bool is_heal) {
@@ -12683,86 +12926,6 @@ void GameApp::RenderFireSpiritTrailGeometry(bool debug_trail_geometry) {
     }
 
     const Texture2D texture = sprite_metadata_.GetTexture();
-    const auto shared_trail_frame_time = [&]() {
-        switch (Constants::kFireSpiritTrailAnimationMode) {
-            case Constants::TrailAnimationMode::Static:
-            case Constants::TrailAnimationMode::WidthDriven:
-                return 0.0f;
-            case Constants::TrailAnimationMode::PerSegmentAnimated:
-            case Constants::TrailAnimationMode::GlobalAnimated:
-            default:
-                return render_time_seconds_;
-        }
-    }();
-    Rectangle src = {};
-    float u0 = 0.0f;
-    float v_top = 0.0f;
-    float u1 = 0.0f;
-    float v_bottom = 0.0f;
-    if (!debug_trail_geometry) {
-        if (!sprite_metadata_.HasAnimation("fire_trail")) {
-            return;
-        }
-        src = sprite_metadata_.GetFrame("fire_trail", "default", shared_trail_frame_time);
-        u0 = src.x / static_cast<float>(texture.width);
-        v_top = src.y / static_cast<float>(texture.height);
-        u1 = (src.x + src.width) / static_cast<float>(texture.width);
-        v_bottom = (src.y + src.height) / static_cast<float>(texture.height);
-        rlDisableBackfaceCulling();
-        rlSetTexture(texture.id);
-        rlBegin(RL_TRIANGLES);
-    } else {
-        rlDisableBackfaceCulling();
-    }
-    const auto emit_debug_triangle = [&](Vector2 p0, Vector2 p1, Vector2 p2, Color color) {
-        DrawTriangle(p0, p1, p2, color);
-    };
-    const auto emit_textured_triangle = [&](Vector2 p0, float tu0, float tv0, Vector2 p1, float tu1, float tv1,
-                                            Vector2 p2, float tu2, float tv2) {
-        rlTexCoord2f(tu0, tv0);
-        rlVertex2f(p0.x, p0.y);
-        rlTexCoord2f(tu1, tv1);
-        rlVertex2f(p1.x, p1.y);
-        rlTexCoord2f(tu2, tv2);
-        rlVertex2f(p2.x, p2.y);
-    };
-    const auto sample_width = [&](const FireSpiritTrailSample& sample) {
-        return Constants::kFireSpiritTrailHalfWidth *
-               std::clamp(1.0f - sample.age_seconds / Constants::kFireSpiritTrailLifetimeSeconds, 0.0f, 1.0f);
-    };
-    int trail_frame_count = 0;
-    float trail_fps_unused = 0.0f;
-    const bool has_trail_frame_stats =
-        sprite_metadata_.GetAnimationStats("fire_trail", "default", trail_frame_count, trail_fps_unused) &&
-        trail_frame_count > 0;
-    const auto compute_trail_direction = [&](const FireSpirit& spirit, size_t sample_index) {
-        const Vector2 sample_world = spirit.trail_samples[sample_index].world;
-        Vector2 tangent = {0.0f, 0.0f};
-        if (sample_index > 0) {
-            const Vector2 prev = Vector2Subtract(sample_world, spirit.trail_samples[sample_index - 1].world);
-            if (Vector2LengthSqr(prev) > 0.0001f) {
-                tangent = Vector2Add(tangent, Vector2Normalize(prev));
-            }
-        }
-        if (sample_index + 1 < spirit.trail_samples.size()) {
-            const Vector2 next = Vector2Subtract(spirit.trail_samples[sample_index + 1].world, sample_world);
-            if (Vector2LengthSqr(next) > 0.0001f) {
-                tangent = Vector2Add(tangent, Vector2Normalize(next));
-            }
-        }
-        if (Vector2LengthSqr(tangent) <= 0.0001f) {
-            if (sample_index > 0) {
-                tangent = Vector2Subtract(sample_world, spirit.trail_samples[sample_index - 1].world);
-            } else if (sample_index + 1 < spirit.trail_samples.size()) {
-                tangent = Vector2Subtract(spirit.trail_samples[sample_index + 1].world, sample_world);
-            }
-        }
-        if (Vector2LengthSqr(tangent) <= 0.0001f) {
-            return Vector2{1.0f, 0.0f};
-        }
-        return Vector2Normalize(tangent);
-    };
-
     for (const FireSpirit& spirit : state_.fire_spirits) {
         const bool render_dead_trail =
             Constants::kFireSpiritTrailEnableDeadLinger && spirit.state == FireSpiritState::Dead &&
@@ -12771,79 +12934,16 @@ void GameApp::RenderFireSpiritTrailGeometry(bool debug_trail_geometry) {
             (spirit.state != FireSpiritState::Projectile && !render_dead_trail)) {
             continue;
         }
-
-        std::vector<Vector2> trail_normals;
-        trail_normals.reserve(spirit.trail_samples.size());
-        for (size_t sample_index = 0; sample_index < spirit.trail_samples.size(); ++sample_index) {
-            const Vector2 tangent = compute_trail_direction(spirit, sample_index);
-            Vector2 normal = {-tangent.y, tangent.x};
-            if (!trail_normals.empty() && Vector2DotProduct(normal, trail_normals.back()) < 0.0f) {
-                normal = Vector2Negate(normal);
-            }
-            trail_normals.push_back(normal);
-        }
-
-        for (size_t j = 1; j < spirit.trail_samples.size(); ++j) {
-            const FireSpiritTrailSample& a = spirit.trail_samples[j - 1];
-            const FireSpiritTrailSample& b = spirit.trail_samples[j];
-            float width_a = sample_width(a);
-            float width_b = sample_width(b);
-            if (width_a <= 0.01f && width_b <= 0.01f) {
-                continue;
-            }
-
-            const Vector2 v0 = Vector2Add(a.world, Vector2Scale(trail_normals[j - 1], width_a));
-            const Vector2 v1 = Vector2Subtract(a.world, Vector2Scale(trail_normals[j - 1], width_a));
-            const Vector2 v2 = Vector2Subtract(b.world, Vector2Scale(trail_normals[j], width_b));
-            const Vector2 v3 = Vector2Add(b.world, Vector2Scale(trail_normals[j], width_b));
-
-            if (debug_trail_geometry) {
-                const Color fill = (spirit.owner_team == 1) ? Color{255, 96, 48, 255} : Color{255, 220, 80, 255};
-                const Color outline = fill;
-                emit_debug_triangle(v3, v2, v1, fill);
-                emit_debug_triangle(v3, v1, v0, fill);
-                DrawLineEx(v0, v1, 1.0f, outline);
-                DrawLineEx(v1, v2, 1.0f, outline);
-                DrawLineEx(v2, v3, 1.0f, outline);
-                DrawLineEx(v3, v0, 1.0f, outline);
-            } else {
-                float segment_u0 = u0;
-                float segment_v_top = v_top;
-                float segment_u1 = u1;
-                float segment_v_bottom = v_bottom;
-                if (Constants::kFireSpiritTrailAnimationMode == Constants::TrailAnimationMode::PerSegmentAnimated ||
-                    Constants::kFireSpiritTrailAnimationMode == Constants::TrailAnimationMode::WidthDriven) {
-                    Rectangle segment_src = {};
-                    if (Constants::kFireSpiritTrailAnimationMode == Constants::TrailAnimationMode::PerSegmentAnimated) {
-                        segment_src = sprite_metadata_.GetFrame("fire_trail", "default", b.age_seconds);
-                    } else if (has_trail_frame_stats) {
-                        const float average_width_ratio =
-                            std::clamp((width_a + width_b) / (2.0f * Constants::kFireSpiritTrailHalfWidth), 0.0f, 1.0f);
-                        const float progress = 1.0f - average_width_ratio;
-                        const int frame_index = std::clamp(
-                            static_cast<int>(progress * static_cast<float>(trail_frame_count)), 0, trail_frame_count - 1);
-                        segment_src = sprite_metadata_.GetFrameByIndex("fire_trail", "default", frame_index);
-                    } else {
-                        segment_src = sprite_metadata_.GetFrame("fire_trail", "default", 0.0f);
-                    }
-                    segment_u0 = segment_src.x / static_cast<float>(texture.width);
-                    segment_v_top = segment_src.y / static_cast<float>(texture.height);
-                    segment_u1 = (segment_src.x + segment_src.width) / static_cast<float>(texture.width);
-                    segment_v_bottom = (segment_src.y + segment_src.height) / static_cast<float>(texture.height);
-                }
-                rlColor4ub(255, 255, 255, 255);
-                emit_textured_triangle(v3, segment_u0, segment_v_top, v2, segment_u0, segment_v_bottom, v1,
-                                       segment_u1, segment_v_bottom);
-                emit_textured_triangle(v3, segment_u0, segment_v_top, v1, segment_u1, segment_v_bottom, v0,
-                                       segment_u1, segment_v_top);
-            }
-        }
+        const Color fill = (spirit.owner_team == 1) ? Color{255, 96, 48, 255} : Color{255, 220, 80, 255};
+        RenderAnimatedTrailRibbon(
+            spirit.trail_samples, "fire_trail", sprite_metadata_, texture, render_time_seconds_,
+            Constants::kFireSpiritTrailAnimationMode, Constants::kFireSpiritTrailHalfWidth,
+            [](const FireSpiritTrailSample& sample) {
+                return Constants::kFireSpiritTrailHalfWidth *
+                       std::clamp(1.0f - sample.age_seconds / Constants::kFireSpiritTrailLifetimeSeconds, 0.0f, 1.0f);
+            },
+            debug_trail_geometry, fill);
     }
-    if (!debug_trail_geometry) {
-        rlEnd();
-        rlSetTexture(0);
-    }
-    rlEnableBackfaceCulling();
 }
 
 void GameApp::RenderFireSpiritTrailTarget() {
@@ -14055,9 +14155,20 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             items.push_back({RenderKind::FireWaveSegment, center.y, i});
         }
     } else {
+        float visual_duration_seconds = 0.0f;
+        int frame_count = 0;
+        float fps = 1.0f;
+        if (sprite_metadata_128x128_.GetAnimationStats("fire_wave", "default", frame_count, fps) && frame_count > 0) {
+            visual_duration_seconds = static_cast<float>(frame_count) / std::max(0.001f, fps);
+        }
         for (const auto& [source_spirit_id, visual] : remote_fire_wave_start_visuals_) {
             const float simulation_time_seconds =
                 GetRemoteFireWaveVisualSimulationTime(source_spirit_id, fire_wave_sim_time);
+            const float animation_time_seconds =
+                std::max(0.0f, simulation_time_seconds - visual.message.start_time_seconds);
+            if (visual_duration_seconds > 0.0f && animation_time_seconds >= visual_duration_seconds) {
+                continue;
+            }
             for (int segment_index = 0; segment_index < Constants::kFireWaveSegmentCount; ++segment_index) {
                 FireWaveSegment segment;
                 segment.origin_world = {visual.message.origin_world_x, visual.message.origin_world_y};
@@ -14628,6 +14739,18 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             }
             case RenderKind::Projectile: {
                 const Projectile& projectile = state_.projectiles[item.index];
+                if (has_texture && IsRegularFireBolt(projectile) && projectile.trail_samples.size() >= 2 &&
+                    sprite_metadata_.HasAnimation("trail_firebolt")) {
+                    RenderAnimatedTrailRibbon(
+                        projectile.trail_samples, "trail_firebolt", sprite_metadata_, texture, render_time_seconds_,
+                        Constants::kFireBoltTrailAnimationMode, Constants::kFireBoltTrailHalfWidth,
+                        [](const ProjectileTrailSample& sample) {
+                            return Constants::kFireBoltTrailHalfWidth *
+                                   std::clamp(1.0f - sample.age_seconds / Constants::kFireBoltTrailLifetimeSeconds,
+                                              0.0f, 1.0f);
+                        },
+                        show_network_debug_panel_, Color{255, 140, 48, 255});
+                }
                 const bool use_large_static = projectile.animation_key == "fire_storm_static_large";
                 const SpriteMetadataLoader* projectile_metadata =
                     use_large_static ? (has_large_texture ? &sprite_metadata_96x96_ : nullptr)

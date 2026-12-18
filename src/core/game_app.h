@@ -147,6 +147,7 @@ class GameApp {
     void UpdateEmbersTileModifiers(float dt);
     void UpdatePlayerStatusEffects(Player& player, float dt);
     void UpdateProjectiles(float dt);
+    void UpdateProjectileTrails(float dt);
     void UpdateExplosions(float dt);
     void UpdateLightningEffects(float dt);
     void UpdateGrapplingHooks(float dt);
