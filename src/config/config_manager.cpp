@@ -1,5 +1,6 @@
 #include "config/config_manager.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -36,6 +37,13 @@ bool ConfigManager::Load(UserSettings& settings) const {
     settings.window_height = json.value("window_height", settings.window_height);
     settings.fullscreen = json.value("fullscreen", settings.fullscreen);
     settings.show_network_debug_panel = json.value("show_network_debug_panel", settings.show_network_debug_panel);
+    settings.master_volume = std::clamp(json.value("master_volume", settings.master_volume), 0.0f, 1.0f);
+    settings.music_volume = std::clamp(json.value("music_volume", settings.music_volume), 0.0f, 1.0f);
+    settings.sfx_volume = std::clamp(json.value("sfx_volume", settings.sfx_volume), 0.0f, 1.0f);
+    settings.target_fps = std::clamp(json.value("target_fps", settings.target_fps), 30, 240);
+    settings.show_fps = json.value("show_fps", settings.show_network_debug_panel);
+    settings.show_collision_shapes = json.value("show_collision_shapes", settings.show_collision_shapes);
+    settings.show_trail_geometry = json.value("show_trail_geometry", settings.show_trail_geometry);
     settings.auto_pick_replace_equipment =
         json.value("auto_pick_replace_equipment", settings.auto_pick_replace_equipment);
     settings.hide_own_influence_zones = json.value("hide_own_influence_zones", settings.hide_own_influence_zones);
@@ -63,6 +71,13 @@ bool ConfigManager::Save(const UserSettings& settings) const {
     json["window_height"] = settings.window_height;
     json["fullscreen"] = settings.fullscreen;
     json["show_network_debug_panel"] = settings.show_network_debug_panel;
+    json["master_volume"] = settings.master_volume;
+    json["music_volume"] = settings.music_volume;
+    json["sfx_volume"] = settings.sfx_volume;
+    json["target_fps"] = settings.target_fps;
+    json["show_fps"] = settings.show_fps;
+    json["show_collision_shapes"] = settings.show_collision_shapes;
+    json["show_trail_geometry"] = settings.show_trail_geometry;
     json["auto_pick_replace_equipment"] = settings.auto_pick_replace_equipment;
     json["hide_own_influence_zones"] = settings.hide_own_influence_zones;
     json["enable_influence_zone_system"] = settings.enable_influence_zone_system;

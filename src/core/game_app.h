@@ -685,7 +685,6 @@ class GameApp {
     Vector2 modular_tree_anchor_pixels_ = {0.0f, 0.0f};
     bool has_modular_tree_anchor_pixels_ = false;
     bool force_windowed_launch_ = false;
-    bool initial_fullscreen_setting_ = true;
     bool request_app_exit_ = false;
     bool show_network_debug_panel_ = true;
     bool network_debug_panel_minimized_ = false;
@@ -693,7 +692,15 @@ class GameApp {
     enum class InGameMenuPage {
         Home,
         Settings,
+        Audio,
+        Video,
+        Gameplay,
+        Controls,
+        Debug,
     };
+    void BackFromGameMenu();
+    int rebinding_action_ = -1;
+    int dragging_volume_ = -1;
     InGameMenuPage in_game_menu_page_ = InGameMenuPage::Home;
     enum class InventoryUiMode {
         Closed,
@@ -702,6 +709,7 @@ class GameApp {
     };
     InventoryUiMode local_inventory_ui_mode_ = InventoryUiMode::Closed;
     bool pending_open_initial_loadout_ui_ = false;
+    bool last_sent_inventory_open_ = false;
 
     bool pending_primary_pressed_ = false;
     bool pending_grappling_pressed_ = false;
@@ -897,6 +905,11 @@ class GameApp {
     int influence_build_generation_ = 0;
 
     bool audio_device_ready_ = false;
+    struct EffectVolume {
+        Sound sound;
+        float base_volume;
+    };
+    std::vector<EffectVolume> effect_volumes_;
     LoadedSfx sfx_fireball_created_;
     LoadedSfx sfx_melee_attack_;
     LoadedSfx sfx_create_rune_;

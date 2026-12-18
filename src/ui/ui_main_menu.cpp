@@ -17,29 +17,6 @@ enum class MainMenuPage {
     Controls,
 };
 
-struct ActionRow {
-    const char* label;
-    int ControlsBindings::*member;
-};
-
-constexpr std::array<ActionRow, 15> kActionRows = {{
-    {"Move Left", &ControlsBindings::move_left},
-    {"Move Right", &ControlsBindings::move_right},
-    {"Move Up", &ControlsBindings::move_up},
-    {"Move Down", &ControlsBindings::move_down},
-    {"Primary Action", &ControlsBindings::primary_action},
-    {"Grappling Hook", &ControlsBindings::grappling_hook_action},
-    {"Rune Slot 1", &ControlsBindings::select_rune_slot_1},
-    {"Rune Slot 2", &ControlsBindings::select_rune_slot_2},
-    {"Rune Slot 3", &ControlsBindings::select_rune_slot_3},
-    {"Rune Slot 4", &ControlsBindings::select_rune_slot_4},
-    {"Item Slot 1", &ControlsBindings::activate_item_slot_1},
-    {"Item Slot 2", &ControlsBindings::activate_item_slot_2},
-    {"Item Slot 3", &ControlsBindings::activate_item_slot_3},
-    {"Item Slot 4", &ControlsBindings::activate_item_slot_4},
-    {"Inventory Toggle", &ControlsBindings::toggle_inventory_mode},
-}};
-
 }  // namespace
 
 MainMenuUiResult DrawMainMenu(char* player_name_buffer, int player_name_buffer_size, char* join_ip_buffer,
@@ -95,6 +72,7 @@ MainMenuUiResult DrawMainMenu(char* player_name_buffer, int player_name_buffer_s
             page = MainMenuPage::Settings;
             draft_bindings = current_bindings;
             draft_show_network_debug_panel = show_network_debug_panel;
+            draft_auto_pick_replace_equipment = auto_pick_replace_equipment;
             draft_hide_own_influence_zones = hide_own_influence_zones;
             draft_enable_influence_zone_system = enable_influence_zone_system;
             rebinding_action = -1;

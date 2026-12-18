@@ -7,7 +7,7 @@ namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 5;
+constexpr uint16_t kVersion = 6;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
@@ -184,7 +184,7 @@ std::vector<uint8_t> EncodeClientActionPacket(const ClientActionMessage& message
     payload.WriteBool(message.grappling_pressed);
     payload.WriteI32(message.request_rune_type);
     payload.WriteString(message.request_item_id);
-    payload.WriteBool(message.toggle_inventory_mode);
+    payload.WriteBool(message.inventory_open);
     payload.WriteBool(message.has_inventory_layout_sync);
     payload.WriteI32(message.selected_rune_slot);
     payload.WriteU16(static_cast<uint16_t>(std::min<size_t>(message.rune_slots.size(), 65535)));
@@ -220,7 +220,7 @@ std::optional<ClientActionMessage> DecodeClientActionPayload(const uint8_t* payl
     if (!reader.ReadI32(out.player_id) || !reader.ReadI32(out.seq) || !reader.ReadI32(out.last_received_snapshot_id) ||
         !reader.ReadBool(out.primary_pressed) || !reader.ReadBool(out.grappling_pressed) ||
         !reader.ReadI32(out.request_rune_type) || !reader.ReadString(out.request_item_id) ||
-        !reader.ReadBool(out.toggle_inventory_mode) || !reader.ReadBool(out.has_inventory_layout_sync) ||
+        !reader.ReadBool(out.inventory_open) || !reader.ReadBool(out.has_inventory_layout_sync) ||
         !reader.ReadI32(out.selected_rune_slot)) {
         return std::nullopt;
     }

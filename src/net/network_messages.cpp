@@ -73,7 +73,7 @@ nlohmann::json ToJson(const ClientActionMessage& message) {
         {"grappling_pressed", message.grappling_pressed},
         {"request_rune_type", message.request_rune_type},
         {"request_item_id", message.request_item_id},
-        {"toggle_inventory_mode", message.toggle_inventory_mode},
+        {"inventory_open", message.inventory_open},
         {"has_inventory_layout_sync", message.has_inventory_layout_sync},
         {"selected_rune_slot", message.selected_rune_slot},
         {"rune_slots", message.rune_slots},
@@ -97,7 +97,7 @@ std::optional<ClientActionMessage> ClientActionFromJson(const nlohmann::json& js
     out.grappling_pressed = json.value("grappling_pressed", false);
     out.request_rune_type = json.value("request_rune_type", -1);
     out.request_item_id = json.value("request_item_id", std::string{});
-    out.toggle_inventory_mode = json.value("toggle_inventory_mode", false);
+    out.inventory_open = json.value("inventory_open", false);
     out.has_inventory_layout_sync = json.value("has_inventory_layout_sync", false);
     out.selected_rune_slot = json.value("selected_rune_slot", 0);
     out.rune_slots = json.value("rune_slots", std::vector<int>{});

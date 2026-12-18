@@ -1767,7 +1767,6 @@ bool GameApp::Initialize() {
     lobby_shrink_start_seconds_ = settings_.lobby_shrink_start_seconds;
     lobby_min_arena_radius_tiles_ = settings_.lobby_min_arena_radius_tiles;
     show_network_debug_panel_ = settings_.show_network_debug_panel;
-    initial_fullscreen_setting_ = settings_.fullscreen;
     controls_manager_.Load(controls_bindings_);
     controls_manager_.Save(controls_bindings_);
 
@@ -1776,8 +1775,8 @@ bool GameApp::Initialize() {
 
     InitWindow(settings_.window_width, settings_.window_height, "Rune Arena");
     SetExitKey(KEY_NULL);
-    SetTargetFPS(144);
-    const bool launch_fullscreen = !force_windowed_launch_;
+    SetTargetFPS(settings_.target_fps);
+    const bool launch_fullscreen = settings_.fullscreen && !force_windowed_launch_;
     if (launch_fullscreen && !IsWindowFullscreen()) {
         ToggleFullscreen();
     }
@@ -1942,6 +1941,11 @@ void GameApp::Run() {
 }
 
 void GameApp::CaptureFrameInputEdges() {
+    if (app_screen_ == AppScreen::InMatch && in_game_menu_open_) {
+        grappling_preview_armed_ = false;
+        pending_escape_pressed_ = pending_escape_pressed_ || IsKeyPressed(KEY_ESCAPE);
+        return;
+    }
     pending_primary_pressed_ = pending_primary_pressed_ || IsBindingPressed(controls_bindings_.primary_action);
     const bool grappling_pressed = IsBindingPressed(controls_bindings_.grappling_hook_action);
     const bool grappling_released = IsBindingReleased(controls_bindings_.grappling_hook_action);
@@ -1999,9 +2003,7 @@ void GameApp::Shutdown() {
     }
     settings_.window_width = GetScreenWidth();
     settings_.window_height = GetScreenHeight();
-    if (force_windowed_launch_) {
-        settings_.fullscreen = initial_fullscreen_setting_;
-    } else {
+    if (!force_windowed_launch_) {
         settings_.fullscreen = IsWindowFullscreen();
     }
     settings_.lobby_shrink_tiles_per_second = lobby_shrink_tiles_per_second_;
@@ -2998,6 +3000,7 @@ void GameApp::LoadAudioAssets() {
         return;
     }
 
+    SetMasterVolume(settings_.master_volume);
     auto load_sfx = [&](LoadedSfx& clip, const char* path, float volume) {
         const std::string resolved = ResolveRuntimePath(path);
         if (!FileExists(resolved.c_str())) {
@@ -3007,20 +3010,13 @@ void GameApp::LoadAudioAssets() {
         clip.sound = LoadSound(resolved.c_str());
         clip.loaded = IsLoadedSound(clip.sound);
         if (clip.loaded) {
-            SetSoundVolume(clip.sound, volume);
+            effect_volumes_.push_back({clip.sound, volume});
+            SetSoundVolume(clip.sound, volume * settings_.sfx_volume);
         }
     };
     auto load_sfx_with_fallback = [&](LoadedSfx& clip, const char* primary_path, const char* fallback_path, float volume) {
         const std::string resolved_primary = ResolveRuntimePath(primary_path);
-        if (FileExists(resolved_primary.c_str())) {
-            clip.sound = LoadSound(resolved_primary.c_str());
-            clip.loaded = IsLoadedSound(clip.sound);
-            if (clip.loaded) {
-                SetSoundVolume(clip.sound, volume);
-            }
-            return;
-        }
-        load_sfx(clip, fallback_path, volume);
+        load_sfx(clip, FileExists(resolved_primary.c_str()) ? primary_path : fallback_path, volume);
     };
 
     load_sfx(sfx_fireball_created_, Constants::kSfxFireballCreatedPath, Constants::kSfxVolumeFireballCreated);
@@ -3140,7 +3136,7 @@ void GameApp::LoadAudioAssets() {
         bgm_forest_day_ = LoadMusicStream(bgm_path.c_str());
         has_bgm_forest_day_ = IsLoadedMusic(bgm_forest_day_);
         if (has_bgm_forest_day_) {
-            SetMusicVolume(bgm_forest_day_, Constants::kBgmVolume);
+            SetMusicVolume(bgm_forest_day_, Constants::kBgmVolume * settings_.music_volume);
         }
     }
 
@@ -3149,7 +3145,7 @@ void GameApp::LoadAudioAssets() {
         bgm_outside_game_ = LoadMusicStream(outside_game_bgm_path.c_str());
         has_bgm_outside_game_ = IsLoadedMusic(bgm_outside_game_);
         if (has_bgm_outside_game_) {
-            SetMusicVolume(bgm_outside_game_, Constants::kBgmVolume);
+            SetMusicVolume(bgm_outside_game_, Constants::kBgmVolume * settings_.music_volume);
         }
     }
 }
@@ -3159,6 +3155,7 @@ void GameApp::UnloadAudioAssets() {
         return;
     }
 
+    effect_volumes_.clear();
     auto unload_sfx = [](LoadedSfx& clip) {
         if (!clip.loaded) {
             return;
@@ -3286,7 +3283,7 @@ void GameApp::UpdateAudioFrame() {
             if (!IsMusicStreamPlaying(bgm_forest_day_)) {
                 PlayMusicStream(bgm_forest_day_);
             }
-            SetMusicVolume(bgm_forest_day_, Constants::kBgmVolume);
+            SetMusicVolume(bgm_forest_day_, Constants::kBgmVolume * settings_.music_volume);
             UpdateMusicStream(bgm_forest_day_);
         } else if (IsMusicStreamPlaying(bgm_forest_day_)) {
             StopMusicStream(bgm_forest_day_);
@@ -3300,7 +3297,7 @@ void GameApp::UpdateAudioFrame() {
             if (!IsMusicStreamPlaying(bgm_outside_game_)) {
                 PlayMusicStream(bgm_outside_game_);
             }
-            SetMusicVolume(bgm_outside_game_, Constants::kBgmVolume);
+            SetMusicVolume(bgm_outside_game_, Constants::kBgmVolume * settings_.music_volume);
             UpdateMusicStream(bgm_outside_game_);
         } else if (IsMusicStreamPlaying(bgm_outside_game_)) {
             StopMusicStream(bgm_outside_game_);
@@ -3339,7 +3336,7 @@ void GameApp::UpdateAudioFrame() {
         }
     }
 
-    SetMusicVolume(fire_storm_ambient_, Constants::kFireStormAmbientVolume * fire_storm_ambient_gain_);
+    SetMusicVolume(fire_storm_ambient_, settings_.sfx_volume * Constants::kFireStormAmbientVolume * fire_storm_ambient_gain_);
 
     if (fire_storm_ambient_gain_ <= 0.001f) {
         if (IsMusicStreamPlaying(fire_storm_ambient_)) {
@@ -3484,11 +3481,11 @@ void GameApp::UpdateChargingLoopAudio() {
         const float secondary_mix = crossfade_t;
         if (has_charging_loop_instances_[static_cast<size_t>(charging_loop_primary_index_)]) {
             SetSoundVolume(charging_loop_instances_[static_cast<size_t>(charging_loop_primary_index_)],
-                           Constants::kChargingLoopVolume * charging_loop_gain_ * primary_mix);
+                           settings_.sfx_volume * Constants::kChargingLoopVolume * charging_loop_gain_ * primary_mix);
         }
         if (has_charging_loop_instances_[static_cast<size_t>(charging_loop_secondary_index_)]) {
             SetSoundVolume(charging_loop_instances_[static_cast<size_t>(charging_loop_secondary_index_)],
-                           Constants::kChargingLoopVolume * charging_loop_gain_ * secondary_mix);
+                           settings_.sfx_volume * Constants::kChargingLoopVolume * charging_loop_gain_ * secondary_mix);
         }
         if (crossfade_t >= 0.999f) {
             stop_instance(charging_loop_primary_index_);
@@ -3499,7 +3496,7 @@ void GameApp::UpdateChargingLoopAudio() {
     } else {
         if (has_charging_loop_instances_[static_cast<size_t>(charging_loop_primary_index_)]) {
             SetSoundVolume(charging_loop_instances_[static_cast<size_t>(charging_loop_primary_index_)],
-                           Constants::kChargingLoopVolume * charging_loop_gain_);
+                           settings_.sfx_volume * Constants::kChargingLoopVolume * charging_loop_gain_);
         }
         if (has_charging_loop_instances_[static_cast<size_t>(charging_loop_secondary_index_)]) {
             SetSoundVolume(charging_loop_instances_[static_cast<size_t>(charging_loop_secondary_index_)], 0.0f);
@@ -3604,11 +3601,11 @@ void GameApp::UpdateEmbersLoopAudio() {
         const float secondary_mix = crossfade_t;
         if (has_embers_loop_instances_[static_cast<size_t>(embers_loop_primary_index_)]) {
             SetSoundVolume(embers_loop_instances_[static_cast<size_t>(embers_loop_primary_index_)],
-                           Constants::kEmbersLoopVolume * embers_loop_gain_ * primary_mix);
+                           settings_.sfx_volume * Constants::kEmbersLoopVolume * embers_loop_gain_ * primary_mix);
         }
         if (has_embers_loop_instances_[static_cast<size_t>(embers_loop_secondary_index_)]) {
             SetSoundVolume(embers_loop_instances_[static_cast<size_t>(embers_loop_secondary_index_)],
-                           Constants::kEmbersLoopVolume * embers_loop_gain_ * secondary_mix);
+                           settings_.sfx_volume * Constants::kEmbersLoopVolume * embers_loop_gain_ * secondary_mix);
         }
         if (crossfade_t >= 0.999f) {
             stop_instance(embers_loop_primary_index_);
@@ -3619,7 +3616,7 @@ void GameApp::UpdateEmbersLoopAudio() {
     } else {
         if (has_embers_loop_instances_[static_cast<size_t>(embers_loop_primary_index_)]) {
             SetSoundVolume(embers_loop_instances_[static_cast<size_t>(embers_loop_primary_index_)],
-                           Constants::kEmbersLoopVolume * embers_loop_gain_);
+                           settings_.sfx_volume * Constants::kEmbersLoopVolume * embers_loop_gain_);
         }
         if (has_embers_loop_instances_[static_cast<size_t>(embers_loop_secondary_index_)]) {
             SetSoundVolume(embers_loop_instances_[static_cast<size_t>(embers_loop_secondary_index_)], 0.0f);
@@ -4349,6 +4346,7 @@ bool GameApp::FinalizeClientTransferredMap() {
     pending_local_inventory_sync_dirty_ = false;
     local_inventory_ui_mode_ = InventoryUiMode::Closed;
     pending_open_initial_loadout_ui_ = true;
+    last_sent_inventory_open_ = false;
     in_game_menu_open_ = false;
     in_game_menu_page_ = InGameMenuPage::Home;
     render_player_positions_.clear();
@@ -4490,14 +4488,19 @@ void GameApp::UpdateMatch(float dt) {
     DrainIncomingConsoleMessages();
     UpdateConsoleMessages(dt);
     UpdateChatInput();
-    if (pending_open_initial_loadout_ui_ && state_.local_player_id >= 0) {
+    // A joining client gets its ID before the first snapshot creates its player.
+    if (pending_open_initial_loadout_ui_ && FindPlayerById(state_.local_player_id) != nullptr) {
         OpenLocalInventoryUiForCurrentContext();
         pending_open_initial_loadout_ui_ = false;
     }
 
     if (escape_pressed_this_update_ && !chat_input_active_) {
-        if (Player* local_player = FindPlayerById(state_.local_player_id);
-            local_player != nullptr && local_player->inventory_mode) {
+        pending_open_initial_loadout_ui_ = false;
+        pending_toggle_inventory_mode_ = false;
+        if (in_game_menu_open_) {
+            BackFromGameMenu();
+        } else if (Player* local_player = FindPlayerById(state_.local_player_id);
+                   local_player != nullptr && local_player->inventory_mode) {
             CloseLocalInventoryUi();
         } else if (Player* local_player = FindPlayerById(state_.local_player_id);
                    local_player != nullptr && local_player->rune_placing_mode) {
@@ -4505,14 +4508,10 @@ void GameApp::UpdateMatch(float dt) {
             if (local_player->action_state == PlayerActionState::RunePlacing) {
                 local_player->action_state = PlayerActionState::Idle;
             }
-        } else if (in_game_menu_open_) {
-            if (in_game_menu_page_ == InGameMenuPage::Settings) {
-                in_game_menu_page_ = InGameMenuPage::Home;
-            } else {
-                in_game_menu_open_ = false;
-            }
         } else {
             CloseLocalInventoryUi();
+            rebinding_action_ = -1;
+            dragging_volume_ = -1;
             in_game_menu_open_ = true;
             in_game_menu_page_ = InGameMenuPage::Home;
         }
@@ -4551,9 +4550,13 @@ void GameApp::UpdateMatch(float dt) {
         move_message.aim_y = local_input.aim_y;
         network_manager_.SendClientMove(move_message);
 
+        // Automatic opening and Escape bypass the toggle binding. Send the resulting
+        // state on the reliable action channel, including on otherwise idle ticks.
+        const Player* local_player = FindPlayerById(state_.local_player_id);
+        const bool inventory_open = local_player && local_player->inventory_mode;
         if (local_input.primary_pressed || local_input.grappling_pressed ||
             local_input.request_rune_type != static_cast<int>(RuneType::None) || !local_input.request_item_id.empty() ||
-            local_input.toggle_inventory_mode || pending_local_inventory_sync_dirty_ || pending_world_drop_request_) {
+            inventory_open != last_sent_inventory_open_ || pending_local_inventory_sync_dirty_ || pending_world_drop_request_) {
             ClientActionMessage action_message;
             action_message.player_id = local_input.player_id;
             action_message.seq = local_input.seq;
@@ -4561,7 +4564,7 @@ void GameApp::UpdateMatch(float dt) {
             action_message.grappling_pressed = local_input.grappling_pressed;
             action_message.request_rune_type = local_input.request_rune_type;
             action_message.request_item_id = local_input.request_item_id;
-            action_message.toggle_inventory_mode = local_input.toggle_inventory_mode;
+            action_message.inventory_open = inventory_open;
             if (pending_local_inventory_sync_dirty_ && pending_local_inventory_sync_.has_value()) {
                 const Player& pending = *pending_local_inventory_sync_;
                 action_message.has_inventory_layout_sync = true;
@@ -4587,6 +4590,7 @@ void GameApp::UpdateMatch(float dt) {
                 pending_world_drop_slot_index_ = -1;
             }
             network_manager_.SendClientAction(action_message);
+            last_sent_inventory_open_ = inventory_open;
         }
 
         const auto snapshot = network_manager_.ConsumeLatestSnapshot();
@@ -7181,7 +7185,11 @@ void GameApp::SimulateHostGameplay(float dt) {
         input.grappling_pressed = input.grappling_pressed || action.grappling_pressed;
         if (action.request_rune_type != static_cast<int>(RuneType::None)) input.request_rune_type = action.request_rune_type;
         if (!action.request_item_id.empty()) input.request_item_id = action.request_item_id;
-        input.toggle_inventory_mode = input.toggle_inventory_mode || action.toggle_inventory_mode;
+        // Several reliable actions can arrive in one tick. The last state wins.
+        if (Player* player = FindPlayerById(action.player_id); player && player->id != state_.local_player_id) {
+            player->inventory_mode = action.inventory_open;
+            if (player->inventory_mode) player->rune_placing_mode = false;
+        }
         if (action.has_inventory_layout_sync) {
             if (Player* player = FindPlayerById(action.player_id); player != nullptr) {
                 ApplyInventoryLayoutSync(*player, action);
@@ -7258,30 +7266,14 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
     player.last_input_tick = intent.tick;
     const bool is_stunned = HasStatusEffect(player, StatusEffectType::Stunned);
     const bool is_pulled = IsPlayerBeingPulled(player.id);
-    bool inventory_editing = player.inventory_mode;
-
-    if (!is_stunned && !is_pulled && intent.toggle_inventory_mode) {
-        player.inventory_mode = !player.inventory_mode;
-        if (!player.inventory_mode) {
-            CancelInventoryDrag(player, true);
-            if (player.id == state_.local_player_id) {
-                local_inventory_ui_mode_ = InventoryUiMode::Closed;
-            }
+    if (player.id == state_.local_player_id && !is_stunned && !is_pulled && intent.toggle_inventory_mode) {
+        if (player.inventory_mode) {
+            CloseLocalInventoryUi();
         } else {
-            player.rune_placing_mode = false;
-            if (player.action_state == PlayerActionState::RunePlacing) {
-                player.action_state = PlayerActionState::Idle;
-            }
-            if (player.id == state_.local_player_id) {
-                const CastleState* allied_castle = GetAlliedCastleForPlayer(player);
-                local_inventory_ui_mode_ =
-                    (allied_castle != nullptr && IsPlayerWithinCastleRange(player, *allied_castle))
-                        ? InventoryUiMode::CastleLoadout
-                        : InventoryUiMode::Inventory;
-            }
+            OpenLocalInventoryUiForCurrentContext();
         }
-        inventory_editing = player.inventory_mode;
     }
+    const bool inventory_editing = player.inventory_mode;
     if (!is_stunned && !is_pulled && !inventory_editing && intent.request_rune_type != static_cast<int>(RuneType::None)) {
         const RuneType rune_type = static_cast<RuneType>(intent.request_rune_type);
         if (IsRuneAvailableToPlayer(player, rune_type)) {
@@ -13021,7 +13013,7 @@ void GameApp::RenderFireSpiritTrailTarget() {
     BeginTextureMode(fire_spirit_trail_target_);
     ClearBackground(BLANK);
     BeginMode2D(camera_);
-    RenderFireSpiritTrailGeometry(show_network_debug_panel_);
+    RenderFireSpiritTrailGeometry(settings_.show_trail_geometry);
     EndMode2D();
     EndTextureMode();
 
@@ -14793,7 +14785,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                                    std::clamp(1.0f - sample.age_seconds / Constants::kFireBoltTrailLifetimeSeconds,
                                               0.0f, 1.0f);
                         },
-                        show_network_debug_panel_, Color{255, 140, 48, 255});
+                        settings_.show_trail_geometry, Color{255, 140, 48, 255});
                 }
                 const bool use_large_static = projectile.animation_key == "fire_storm_static_large";
                 const SpriteMetadataLoader* projectile_metadata =
@@ -15097,7 +15089,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
     if (pass == DepthSortedRenderPass::OverInfluenceOverlay && has_texture) {
         const float fire_spirit_sim_time = GetFireSpiritSimTimeSeconds();
         if (!Constants::kFireSpiritTrailEnableLowResRender) {
-            RenderFireSpiritTrailGeometry(show_network_debug_panel_);
+            RenderFireSpiritTrailGeometry(settings_.show_trail_geometry);
         }
         for (const auto& spirit : state_.fire_spirits) {
             if (!spirit.alive) {
@@ -15801,7 +15793,7 @@ void GameApp::RenderPlayerOverheadUi(const Player& player, Vector2 draw_pos) {
 }
 
 void GameApp::RenderDebugCollisionOverlay() {
-    if (!show_network_debug_panel_) {
+    if (!settings_.show_collision_shapes) {
         return;
     }
 
@@ -16633,7 +16625,7 @@ void GameApp::RenderBottomHud() {
 }
 
 void GameApp::RenderFpsCounter() {
-    if (!show_network_debug_panel_) {
+    if (!settings_.show_fps) {
         return;
     }
 
@@ -16651,74 +16643,6 @@ void GameApp::RenderFpsCounter() {
     DrawRectangleRec(panel, Color{20, 24, 30, 220});
     DrawRectangleLinesEx(panel, 1.0f, Color{70, 82, 104, 255});
     DrawText(text.c_str(), static_cast<int>(x + 8.0f), static_cast<int>(y + 6.0f), font_size, RAYWHITE);
-}
-
-void GameApp::RenderInGameMenu() {
-    if (app_screen_ != AppScreen::InMatch || !in_game_menu_open_) {
-        return;
-    }
-
-    DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{0, 0, 0, 145});
-
-    const float width = 320.0f;
-    const float height = 260.0f;
-    const float x = (static_cast<float>(GetScreenWidth()) - width) * 0.5f;
-    const float y = (static_cast<float>(GetScreenHeight()) - height) * 0.5f;
-    const Rectangle panel = {x, y, width, height};
-    DrawRectangleRec(panel, Color{25, 28, 34, 245});
-    DrawRectangleLinesEx(panel, 1.0f, Color{68, 75, 88, 255});
-
-    if (in_game_menu_page_ == InGameMenuPage::Home) {
-        DrawText("Game Menu", static_cast<int>(x + 20.0f), static_cast<int>(y + 18.0f), 28, RAYWHITE);
-
-        if (GuiButton({x + 50.0f, y + 70.0f, 220.0f, 40.0f}, "Return To Game")) {
-            in_game_menu_open_ = false;
-        }
-        if (GuiButton({x + 50.0f, y + 124.0f, 220.0f, 40.0f}, "Settings")) {
-            in_game_menu_page_ = InGameMenuPage::Settings;
-        }
-        if (GuiButton({x + 50.0f, y + 178.0f, 220.0f, 40.0f}, "Leave Game")) {
-            ReturnToMainMenu();
-        }
-        return;
-    }
-
-    DrawText("Settings", static_cast<int>(x + 20.0f), static_cast<int>(y + 18.0f), 28, RAYWHITE);
-    bool updated_debug_panel = show_network_debug_panel_;
-    GuiCheckBox({x + 20.0f, y + 82.0f, 24.0f, 24.0f}, "Show Network Debug Panel", &updated_debug_panel);
-    if (updated_debug_panel != show_network_debug_panel_) {
-        show_network_debug_panel_ = updated_debug_panel;
-        settings_.show_network_debug_panel = show_network_debug_panel_;
-        config_manager_.Save(settings_);
-    }
-    bool updated_hide_own_influence_zones = settings_.hide_own_influence_zones;
-    bool updated_auto_pick_replace_equipment = settings_.auto_pick_replace_equipment;
-    GuiCheckBox({x + 20.0f, y + 116.0f, 24.0f, 24.0f}, "Auto Replace Equipped Weapons",
-                &updated_auto_pick_replace_equipment);
-    if (updated_auto_pick_replace_equipment != settings_.auto_pick_replace_equipment) {
-        settings_.auto_pick_replace_equipment = updated_auto_pick_replace_equipment;
-        config_manager_.Save(settings_);
-    }
-    GuiCheckBox({x + 20.0f, y + 150.0f, 24.0f, 24.0f}, "Hide Own Influence Zones", &updated_hide_own_influence_zones);
-    if (updated_hide_own_influence_zones != settings_.hide_own_influence_zones) {
-        settings_.hide_own_influence_zones = updated_hide_own_influence_zones;
-        config_manager_.Save(settings_);
-    }
-    bool updated_enable_influence_zone_system = settings_.enable_influence_zone_system;
-    GuiCheckBox({x + 20.0f, y + 184.0f, 24.0f, 24.0f}, "Enable Influence Zone System",
-                &updated_enable_influence_zone_system);
-    if (updated_enable_influence_zone_system != settings_.enable_influence_zone_system) {
-        settings_.enable_influence_zone_system = updated_enable_influence_zone_system;
-        if (settings_.enable_influence_zone_system) {
-            RebuildInfluenceZones();
-        } else {
-            ClearInfluenceZoneVisuals();
-        }
-        config_manager_.Save(settings_);
-    }
-    if (GuiButton({x + 20.0f, y + height - 52.0f, 120.0f, 32.0f}, "Back")) {
-        in_game_menu_page_ = InGameMenuPage::Home;
-    }
 }
 
 void GameApp::RenderNetworkDebugPanel() {

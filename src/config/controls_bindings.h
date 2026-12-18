@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string>
 
@@ -22,6 +23,29 @@ struct ControlsBindings {
     int activate_item_slot_4 = KEY_EIGHT;
     int toggle_inventory_mode = KEY_TAB;
 };
+
+struct ActionRow {
+    const char* label;
+    int ControlsBindings::*member;
+};
+
+inline constexpr std::array<ActionRow, 15> kActionRows = {{
+    {"Move Left", &ControlsBindings::move_left},
+    {"Move Right", &ControlsBindings::move_right},
+    {"Move Up", &ControlsBindings::move_up},
+    {"Move Down", &ControlsBindings::move_down},
+    {"Primary Action", &ControlsBindings::primary_action},
+    {"Grappling Hook", &ControlsBindings::grappling_hook_action},
+    {"Rune Slot 1", &ControlsBindings::select_rune_slot_1},
+    {"Rune Slot 2", &ControlsBindings::select_rune_slot_2},
+    {"Rune Slot 3", &ControlsBindings::select_rune_slot_3},
+    {"Rune Slot 4", &ControlsBindings::select_rune_slot_4},
+    {"Item Slot 1", &ControlsBindings::activate_item_slot_1},
+    {"Item Slot 2", &ControlsBindings::activate_item_slot_2},
+    {"Item Slot 3", &ControlsBindings::activate_item_slot_3},
+    {"Item Slot 4", &ControlsBindings::activate_item_slot_4},
+    {"Inventory Toggle", &ControlsBindings::toggle_inventory_mode},
+}};
 
 int EncodeMouseBinding(int mouse_button);
 bool IsMouseBinding(int binding_code);

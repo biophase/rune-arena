@@ -44,7 +44,7 @@ struct ClientActionMessage {
     bool grappling_pressed = false;
     int request_rune_type = -1;
     std::string request_item_id;
-    bool toggle_inventory_mode = false;
+    bool inventory_open = false;
     bool has_inventory_layout_sync = false;
     int selected_rune_slot = 0;
     std::vector<int> rune_slots;

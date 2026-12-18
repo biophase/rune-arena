@@ -10,6 +10,13 @@ struct UserSettings {
     int window_width = 1280;
     int window_height = 720;
     bool fullscreen = true;
+    float master_volume = 1.0f;
+    float music_volume = 1.0f;
+    float sfx_volume = 1.0f;
+    int target_fps = 144;
+    bool show_fps = true;
+    bool show_collision_shapes = false;
+    bool show_trail_geometry = false;
     bool show_network_debug_panel = true;
     bool auto_pick_replace_equipment = true;
     bool hide_own_influence_zones = false;
