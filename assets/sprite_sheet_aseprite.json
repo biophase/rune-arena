@@ -2869,7 +2869,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 100
+    "duration": 200
    },
    "sprite_sheet 359.aseprite": {
     "frame": { "x": 96, "y": 2848, "w": 32, "h": 32 },
@@ -2917,7 +2917,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 200
+    "duration": 100
    },
    "sprite_sheet 365.aseprite": {
     "frame": { "x": 32, "y": 2912, "w": 32, "h": 32 },
@@ -3077,7 +3077,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 100
+    "duration": 150
    },
    "sprite_sheet 385.aseprite": {
     "frame": { "x": 32, "y": 3072, "w": 32, "h": 32 },
@@ -3117,7 +3117,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 150
+    "duration": 100
    },
    "sprite_sheet 390.aseprite": {
     "frame": { "x": 64, "y": 3104, "w": 32, "h": 32 },
@@ -3149,7 +3149,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 100
+    "duration": 20
    },
    "sprite_sheet 394.aseprite": {
     "frame": { "x": 64, "y": 3136, "w": 32, "h": 32 },
@@ -3213,7 +3213,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 20
+    "duration": 100
    },
    "sprite_sheet 402.aseprite": {
     "frame": { "x": 64, "y": 3200, "w": 32, "h": 32 },
@@ -3221,7 +3221,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 100
+    "duration": 1
    },
    "sprite_sheet 403.aseprite": {
     "frame": { "x": 96, "y": 3200, "w": 32, "h": 32 },
@@ -3229,7 +3229,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 1
+    "duration": 100
    },
    "sprite_sheet 404.aseprite": {
     "frame": { "x": 0, "y": 3232, "w": 32, "h": 32 },
@@ -3949,7 +3949,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 100
+    "duration": 500
    },
    "sprite_sheet 494.aseprite": {
     "frame": { "x": 64, "y": 3936, "w": 32, "h": 32 },
@@ -4045,7 +4045,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 500
+    "duration": 100
    },
    "sprite_sheet 506.aseprite": {
     "frame": { "x": 64, "y": 4032, "w": 32, "h": 32 },
@@ -4389,7 +4389,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 100
+    "duration": 500
    },
    "sprite_sheet 549.aseprite": {
     "frame": { "x": 32, "y": 4384, "w": 32, "h": 32 },
@@ -4421,7 +4421,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
-    "duration": 500
+    "duration": 100
    },
    "sprite_sheet 553.aseprite": {
     "frame": { "x": 32, "y": 4416, "w": 32, "h": 32 },
@@ -4462,6 +4462,150 @@
     "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
     "sourceSize": { "w": 32, "h": 32 },
     "duration": 100
+   },
+   "sprite_sheet 558.aseprite": {
+    "frame": { "x": 64, "y": 4448, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 100
+   },
+   "sprite_sheet 559.aseprite": {
+    "frame": { "x": 96, "y": 4448, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 560.aseprite": {
+    "frame": { "x": 0, "y": 4480, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 561.aseprite": {
+    "frame": { "x": 32, "y": 4480, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 562.aseprite": {
+    "frame": { "x": 64, "y": 4480, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 563.aseprite": {
+    "frame": { "x": 96, "y": 4480, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 564.aseprite": {
+    "frame": { "x": 0, "y": 4512, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 565.aseprite": {
+    "frame": { "x": 32, "y": 4512, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 566.aseprite": {
+    "frame": { "x": 64, "y": 4512, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 567.aseprite": {
+    "frame": { "x": 96, "y": 4512, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 568.aseprite": {
+    "frame": { "x": 0, "y": 4544, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 569.aseprite": {
+    "frame": { "x": 32, "y": 4544, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 570.aseprite": {
+    "frame": { "x": 64, "y": 4544, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 571.aseprite": {
+    "frame": { "x": 96, "y": 4544, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 572.aseprite": {
+    "frame": { "x": 0, "y": 4576, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 573.aseprite": {
+    "frame": { "x": 32, "y": 4576, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 574.aseprite": {
+    "frame": { "x": 64, "y": 4576, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
+   },
+   "sprite_sheet 575.aseprite": {
+    "frame": { "x": 96, "y": 4576, "w": 32, "h": 32 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 32 },
+    "sourceSize": { "w": 32, "h": 32 },
+    "duration": 60
    }
  },
  "meta": {
@@ -4469,7 +4613,7 @@
   "version": "1.3.17-arm64",
   "image": "sprite_sheet.png",
   "format": "RGBA8888",
-  "size": { "w": 128, "h": 4480 },
+  "size": { "w": 128, "h": 4608 },
   "scale": "1",
   "frameTags": [
    { "name": "fire_rune_idle", "from": 20, "to": 23, "direction": "forward", "color": "#000000ff" },
@@ -4510,76 +4654,78 @@
    { "name": "grappling_hook_sender", "from": 233, "to": 234, "direction": "forward", "color": "#000000ff" },
    { "name": "grappling_hook_head", "from": 235, "to": 236, "direction": "forward", "color": "#000000ff" },
    { "name": "grappling_hook_latched", "from": 237, "to": 238, "direction": "forward", "color": "#000000ff" },
-   { "name": "earth_rune_idle", "from": 240, "to": 243, "direction": "forward", "color": "#000000ff" },
-   { "name": "roots_born", "from": 244, "to": 248, "direction": "pingpong", "color": "#000000ff" },
-   { "name": "roots_born_front", "from": 249, "to": 253, "direction": "forward", "color": "#000000ff" },
-   { "name": "roots_idle_front", "from": 254, "to": 254, "direction": "forward", "color": "#000000ff" },
-   { "name": "roots_born_back", "from": 255, "to": 259, "direction": "forward", "color": "#000000ff" },
-   { "name": "roots_idle_back", "from": 260, "to": 260, "direction": "forward", "color": "#000000ff" },
-   { "name": "earth_rune_slam", "from": 261, "to": 270, "direction": "forward", "color": "#000000ff" },
-   { "name": "earth_rune_rooted_idle", "from": 271, "to": 271, "direction": "forward", "color": "#000000ff" },
-   { "name": "earth_rune_rooted_death", "from": 272, "to": 276, "direction": "forward", "color": "#000000ff" },
-   { "name": "mana_potion", "from": 277, "to": 282, "direction": "forward", "color": "#000000ff" },
-   { "name": "potion_shadow", "from": 283, "to": 283, "direction": "forward", "color": "#000000ff" },
-   { "name": "mana_regen_effect_top", "from": 284, "to": 292, "direction": "forward", "color": "#000000ff" },
-   { "name": "mana_regen_effect_bot", "from": 293, "to": 301, "direction": "forward", "color": "#000000ff" },
-   { "name": "stunned_effect", "from": 302, "to": 313, "direction": "forward", "color": "#000000ff" },
-   { "name": "zone_fill", "from": 314, "to": 345, "direction": "forward", "color": "#000000ff" },
-   { "name": "sword_item_drop", "from": 346, "to": 346, "direction": "forward", "color": "#000000ff" },
-   { "name": "ghook_item_drop", "from": 347, "to": 347, "direction": "forward", "color": "#000000ff" },
-   { "name": "shadow_general", "from": 348, "to": 348, "direction": "forward", "color": "#000000ff" },
-   { "name": "particle_hit_general", "from": 349, "to": 353, "direction": "forward", "color": "#000000ff" },
-   { "name": "training_dummy", "from": 355, "to": 355, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_0", "from": 358, "to": 358, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_1", "from": 359, "to": 361, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_2", "from": 362, "to": 364, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_3", "from": 365, "to": 367, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_4", "from": 368, "to": 370, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_5", "from": 371, "to": 371, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_6", "from": 372, "to": 372, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_7", "from": 373, "to": 373, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_8", "from": 374, "to": 374, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_9", "from": 375, "to": 375, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_10", "from": 376, "to": 376, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_11", "from": 377, "to": 377, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_12", "from": 378, "to": 378, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_13", "from": 379, "to": 379, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_14", "from": 380, "to": 380, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_foam_15", "from": 381, "to": 381, "direction": "forward", "color": "#000000ff" },
-   { "name": "hammer_drop_item", "from": 383, "to": 383, "direction": "forward", "color": "#000000ff" },
-   { "name": "volatile_cast_effect", "from": 385, "to": 389, "direction": "forward", "color": "#000000ff" },
-   { "name": "ice_shard_projectile_idle", "from": 392, "to": 392, "direction": "forward", "color": "#000000ff" },
-   { "name": "ice_shard_projectile_death", "from": 394, "to": 401, "direction": "forward", "color": "#000000ff" },
-   { "name": "snow_particle_idle", "from": 403, "to": 403, "direction": "forward", "color": "#000000ff" },
-   { "name": "snow_particle_born", "from": 405, "to": 408, "direction": "forward", "color": "#000000ff" },
-   { "name": "snow_particle_death", "from": 410, "to": 413, "direction": "forward", "color": "#000000ff" },
-   { "name": "fire_rune_background", "from": 415, "to": 415, "direction": "forward", "color": "#000000ff" },
-   { "name": "spark_particle_born", "from": 417, "to": 419, "direction": "forward", "color": "#000000ff" },
-   { "name": "spark_particle_idle", "from": 421, "to": 421, "direction": "forward", "color": "#000000ff" },
-   { "name": "spark_particle_death", "from": 423, "to": 428, "direction": "forward", "color": "#000000ff" },
-   { "name": "storm_particle_born", "from": 430, "to": 431, "direction": "forward", "color": "#000000ff" },
-   { "name": "storm_particle_idle", "from": 433, "to": 437, "direction": "forward", "color": "#000000ff" },
-   { "name": "storm_particle_death", "from": 439, "to": 440, "direction": "forward", "color": "#000000ff" },
-   { "name": "catalyst_overhead_indicator", "from": 442, "to": 442, "direction": "forward", "color": "#000000ff" },
-   { "name": "altar_target_advanced", "from": 444, "to": 444, "direction": "forward", "color": "#000000ff" },
-   { "name": "altar_slot_advanced", "from": 445, "to": 445, "direction": "forward", "color": "#000000ff" },
-   { "name": "charging_lightning_idle", "from": 447, "to": 456, "direction": "forward", "color": "#000000ff" },
-   { "name": "charging_lightning_death", "from": 458, "to": 461, "direction": "forward", "color": "#000000ff" },
-   { "name": "charging_lightning_born", "from": 463, "to": 465, "direction": "forward", "color": "#000000ff" },
-   { "name": "terrain_tiles-vs-grass", "from": 467, "to": 482, "direction": "forward", "color": "#000000ff" },
-   { "name": "flowers_1", "from": 484, "to": 484, "direction": "forward", "color": "#000000ff" },
-   { "name": "flowers_2", "from": 485, "to": 485, "direction": "forward", "color": "#000000ff" },
-   { "name": "flowers_3", "from": 486, "to": 486, "direction": "forward", "color": "#000000ff" },
-   { "name": "flowers_4", "from": 487, "to": 487, "direction": "forward", "color": "#000000ff" },
-   { "name": "stones_1", "from": 488, "to": 488, "direction": "forward", "color": "#000000ff" },
-   { "name": "stones_2", "from": 489, "to": 489, "direction": "forward", "color": "#000000ff" },
-   { "name": "stones_3", "from": 490, "to": 490, "direction": "forward", "color": "#000000ff" },
-   { "name": "lilly_pad_idle", "from": 494, "to": 504, "direction": "pingpong", "color": "#000000ff" },
-   { "name": "fire_spirit_idle", "from": 506, "to": 511, "direction": "forward", "color": "#000000ff" },
-   { "name": "fire_spirit_projectile", "from": 513, "to": 518, "direction": "forward", "color": "#000000ff" },
-   { "name": "fire_trail", "from": 520, "to": 547, "direction": "forward", "color": "#000000ff" },
-   { "name": "embers_idle", "from": 549, "to": 550, "direction": "forward", "color": "#000000ff" },
-   { "name": "trail_firebolt", "from": 553, "to": 557, "direction": "forward", "color": "#000000ff" }
+   { "name": "earth_rune_idle", "from": 240, "to": 242, "direction": "forward", "color": "#000000ff" },
+   { "name": "roots_born", "from": 243, "to": 247, "direction": "pingpong", "color": "#000000ff" },
+   { "name": "roots_born_front", "from": 248, "to": 252, "direction": "forward", "color": "#000000ff" },
+   { "name": "roots_idle_front", "from": 253, "to": 253, "direction": "forward", "color": "#000000ff" },
+   { "name": "roots_born_back", "from": 254, "to": 258, "direction": "forward", "color": "#000000ff" },
+   { "name": "roots_idle_back", "from": 259, "to": 259, "direction": "forward", "color": "#000000ff" },
+   { "name": "earth_rune_slam", "from": 260, "to": 269, "direction": "forward", "color": "#000000ff" },
+   { "name": "earth_rune_rooted_idle", "from": 270, "to": 270, "direction": "forward", "color": "#000000ff" },
+   { "name": "earth_rune_rooted_death", "from": 271, "to": 275, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_potion", "from": 276, "to": 281, "direction": "forward", "color": "#000000ff" },
+   { "name": "potion_shadow", "from": 282, "to": 282, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_regen_effect_top", "from": 283, "to": 291, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_regen_effect_bot", "from": 292, "to": 300, "direction": "forward", "color": "#000000ff" },
+   { "name": "stunned_effect", "from": 301, "to": 312, "direction": "forward", "color": "#000000ff" },
+   { "name": "zone_fill", "from": 313, "to": 344, "direction": "forward", "color": "#000000ff" },
+   { "name": "sword_item_drop", "from": 345, "to": 345, "direction": "forward", "color": "#000000ff" },
+   { "name": "ghook_item_drop", "from": 346, "to": 346, "direction": "forward", "color": "#000000ff" },
+   { "name": "shadow_general", "from": 347, "to": 347, "direction": "forward", "color": "#000000ff" },
+   { "name": "particle_hit_general", "from": 348, "to": 352, "direction": "forward", "color": "#000000ff" },
+   { "name": "training_dummy", "from": 354, "to": 354, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_0", "from": 357, "to": 357, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_1", "from": 358, "to": 360, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_2", "from": 361, "to": 363, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_3", "from": 364, "to": 366, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_4", "from": 367, "to": 369, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_5", "from": 370, "to": 370, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_6", "from": 371, "to": 371, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_7", "from": 372, "to": 372, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_8", "from": 373, "to": 373, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_9", "from": 374, "to": 374, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_10", "from": 375, "to": 375, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_11", "from": 376, "to": 376, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_12", "from": 377, "to": 377, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_13", "from": 378, "to": 378, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_14", "from": 379, "to": 379, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_foam_15", "from": 380, "to": 380, "direction": "forward", "color": "#000000ff" },
+   { "name": "hammer_drop_item", "from": 382, "to": 382, "direction": "forward", "color": "#000000ff" },
+   { "name": "volatile_cast_effect", "from": 384, "to": 388, "direction": "forward", "color": "#000000ff" },
+   { "name": "ice_shard_projectile_idle", "from": 391, "to": 391, "direction": "forward", "color": "#000000ff" },
+   { "name": "ice_shard_projectile_death", "from": 393, "to": 400, "direction": "forward", "color": "#000000ff" },
+   { "name": "snow_particle_idle", "from": 402, "to": 402, "direction": "forward", "color": "#000000ff" },
+   { "name": "snow_particle_born", "from": 404, "to": 407, "direction": "forward", "color": "#000000ff" },
+   { "name": "snow_particle_death", "from": 409, "to": 412, "direction": "forward", "color": "#000000ff" },
+   { "name": "fire_rune_background", "from": 414, "to": 414, "direction": "forward", "color": "#000000ff" },
+   { "name": "spark_particle_born", "from": 416, "to": 418, "direction": "forward", "color": "#000000ff" },
+   { "name": "spark_particle_idle", "from": 420, "to": 420, "direction": "forward", "color": "#000000ff" },
+   { "name": "spark_particle_death", "from": 422, "to": 427, "direction": "forward", "color": "#000000ff" },
+   { "name": "storm_particle_born", "from": 429, "to": 430, "direction": "forward", "color": "#000000ff" },
+   { "name": "storm_particle_idle", "from": 432, "to": 436, "direction": "forward", "color": "#000000ff" },
+   { "name": "storm_particle_death", "from": 438, "to": 439, "direction": "forward", "color": "#000000ff" },
+   { "name": "catalyst_overhead_indicator", "from": 441, "to": 441, "direction": "forward", "color": "#000000ff" },
+   { "name": "altar_target_advanced", "from": 443, "to": 443, "direction": "forward", "color": "#000000ff" },
+   { "name": "altar_slot_advanced", "from": 444, "to": 444, "direction": "forward", "color": "#000000ff" },
+   { "name": "charging_lightning_idle", "from": 446, "to": 455, "direction": "forward", "color": "#000000ff" },
+   { "name": "charging_lightning_death", "from": 457, "to": 460, "direction": "forward", "color": "#000000ff" },
+   { "name": "charging_lightning_born", "from": 462, "to": 464, "direction": "forward", "color": "#000000ff" },
+   { "name": "terrain_tiles-vs-grass", "from": 466, "to": 481, "direction": "forward", "color": "#000000ff" },
+   { "name": "flowers_1", "from": 483, "to": 483, "direction": "forward", "color": "#000000ff" },
+   { "name": "flowers_2", "from": 484, "to": 484, "direction": "forward", "color": "#000000ff" },
+   { "name": "flowers_3", "from": 485, "to": 485, "direction": "forward", "color": "#000000ff" },
+   { "name": "flowers_4", "from": 486, "to": 486, "direction": "forward", "color": "#000000ff" },
+   { "name": "stones_1", "from": 487, "to": 487, "direction": "forward", "color": "#000000ff" },
+   { "name": "stones_2", "from": 488, "to": 488, "direction": "forward", "color": "#000000ff" },
+   { "name": "stones_3", "from": 489, "to": 489, "direction": "forward", "color": "#000000ff" },
+   { "name": "lilly_pad_idle", "from": 493, "to": 503, "direction": "pingpong", "color": "#000000ff" },
+   { "name": "fire_spirit_idle", "from": 505, "to": 510, "direction": "forward", "color": "#000000ff" },
+   { "name": "fire_spirit_projectile", "from": 512, "to": 517, "direction": "forward", "color": "#000000ff" },
+   { "name": "fire_trail", "from": 519, "to": 546, "direction": "forward", "color": "#000000ff" },
+   { "name": "embers_idle", "from": 548, "to": 549, "direction": "forward", "color": "#000000ff" },
+   { "name": "trail_firebolt", "from": 552, "to": 556, "direction": "forward", "color": "#000000ff" },
+   { "name": "earth_projectile", "from": 559, "to": 566, "direction": "forward", "color": "#000000ff" },
+   { "name": "hotEarth_projectile", "from": 568, "to": 575, "direction": "forward", "color": "#000000ff" }
   ],
   "layers": [
    { "name": "glow/shadow", "opacity": 36, "blendMode": "normal" },
