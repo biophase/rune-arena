@@ -1,7 +1,7 @@
 { "frames": [
    {
     "filename": "wizzard_128x128 0.aseprite",
-    "frame": { "x": 1408, "y": 640, "w": 128, "h": 128 },
+    "frame": { "x": 1536, "y": 640, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -172,7 +172,7 @@
    },
    {
     "filename": "wizzard_128x128 19.aseprite",
-    "frame": { "x": 1408, "y": 640, "w": 128, "h": 128 },
+    "frame": { "x": 1536, "y": 640, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -622,7 +622,7 @@
    },
    {
     "filename": "wizzard_128x128 69.aseprite",
-    "frame": { "x": 1408, "y": 640, "w": 128, "h": 128 },
+    "frame": { "x": 1536, "y": 640, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -694,7 +694,7 @@
    },
    {
     "filename": "wizzard_128x128 77.aseprite",
-    "frame": { "x": 1408, "y": 640, "w": 128, "h": 128 },
+    "frame": { "x": 1536, "y": 640, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1081,7 +1081,7 @@
    },
    {
     "filename": "wizzard_128x128 120.aseprite",
-    "frame": { "x": 1408, "y": 640, "w": 128, "h": 128 },
+    "frame": { "x": 1536, "y": 640, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1288,7 +1288,7 @@
    },
    {
     "filename": "wizzard_128x128 143.aseprite",
-    "frame": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "frame": { "x": 1408, "y": 640, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1297,7 +1297,7 @@
    },
    {
     "filename": "wizzard_128x128 144.aseprite",
-    "frame": { "x": 1536, "y": 640, "w": 128, "h": 128 },
+    "frame": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1504,7 +1504,7 @@
    },
    {
     "filename": "wizzard_128x128 167.aseprite",
-    "frame": { "x": 640, "y": 896, "w": 128, "h": 128 },
+    "frame": { "x": 768, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1513,15 +1513,6 @@
    },
    {
     "filename": "wizzard_128x128 168.aseprite",
-    "frame": { "x": 768, "y": 896, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 169.aseprite",
     "frame": { "x": 896, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1530,34 +1521,34 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 170.aseprite",
+    "filename": "wizzard_128x128 169.aseprite",
     "frame": { "x": 1024, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 250
+    "duration": 100
    },
    {
-    "filename": "wizzard_128x128 171.aseprite",
+    "filename": "wizzard_128x128 170.aseprite",
     "frame": { "x": 1152, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
+    "duration": 125
    },
    {
-    "filename": "wizzard_128x128 172.aseprite",
+    "filename": "wizzard_128x128 171.aseprite",
     "frame": { "x": 1280, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
+    "duration": 125
    },
    {
-    "filename": "wizzard_128x128 173.aseprite",
+    "filename": "wizzard_128x128 172.aseprite",
     "frame": { "x": 1408, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1566,16 +1557,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 174.aseprite",
-    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 175.aseprite",
+    "filename": "wizzard_128x128 173.aseprite",
     "frame": { "x": 1536, "y": 896, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1584,7 +1566,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 176.aseprite",
+    "filename": "wizzard_128x128 174.aseprite",
     "frame": { "x": 0, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1593,7 +1575,16 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 177.aseprite",
+    "filename": "wizzard_128x128 175.aseprite",
+    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 176.aseprite",
     "frame": { "x": 128, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1602,7 +1593,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 178.aseprite",
+    "filename": "wizzard_128x128 177.aseprite",
     "frame": { "x": 256, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1611,7 +1602,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 179.aseprite",
+    "filename": "wizzard_128x128 178.aseprite",
     "frame": { "x": 384, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1620,16 +1611,16 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 180.aseprite",
+    "filename": "wizzard_128x128 179.aseprite",
     "frame": { "x": 512, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 200
+    "duration": 100
    },
    {
-    "filename": "wizzard_128x128 181.aseprite",
+    "filename": "wizzard_128x128 180.aseprite",
     "frame": { "x": 640, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1638,8 +1629,17 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 182.aseprite",
+    "filename": "wizzard_128x128 181.aseprite",
     "frame": { "x": 768, "y": 1024, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 200
+   },
+   {
+    "filename": "wizzard_128x128 182.aseprite",
+    "frame": { "x": 896, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1648,16 +1648,16 @@
    },
    {
     "filename": "wizzard_128x128 183.aseprite",
-    "frame": { "x": 896, "y": 1024, "w": 128, "h": 128 },
+    "frame": { "x": 1024, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 125
+    "duration": 100
    },
    {
     "filename": "wizzard_128x128 184.aseprite",
-    "frame": { "x": 1024, "y": 1024, "w": 128, "h": 128 },
+    "frame": { "x": 1152, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1666,24 +1666,15 @@
    },
    {
     "filename": "wizzard_128x128 185.aseprite",
-    "frame": { "x": 1152, "y": 1024, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 186.aseprite",
     "frame": { "x": 1280, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
+    "duration": 125
    },
    {
-    "filename": "wizzard_128x128 187.aseprite",
+    "filename": "wizzard_128x128 186.aseprite",
     "frame": { "x": 1408, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1692,25 +1683,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 188.aseprite",
-    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 189.aseprite",
-    "frame": { "x": 384, "y": 512, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 190.aseprite",
+    "filename": "wizzard_128x128 187.aseprite",
     "frame": { "x": 1536, "y": 1024, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1719,7 +1692,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 191.aseprite",
+    "filename": "wizzard_128x128 188.aseprite",
     "frame": { "x": 0, "y": 1152, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1728,97 +1701,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 192.aseprite",
-    "frame": { "x": 128, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 193.aseprite",
-    "frame": { "x": 256, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 194.aseprite",
-    "frame": { "x": 384, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 200
-   },
-   {
-    "filename": "wizzard_128x128 195.aseprite",
-    "frame": { "x": 512, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 196.aseprite",
-    "frame": { "x": 640, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 197.aseprite",
-    "frame": { "x": 768, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 125
-   },
-   {
-    "filename": "wizzard_128x128 198.aseprite",
-    "frame": { "x": 896, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 125
-   },
-   {
-    "filename": "wizzard_128x128 199.aseprite",
-    "frame": { "x": 1024, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 200.aseprite",
-    "frame": { "x": 1152, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 201.aseprite",
-    "frame": { "x": 1280, "y": 1152, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 202.aseprite",
+    "filename": "wizzard_128x128 189.aseprite",
     "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1827,7 +1710,106 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 203.aseprite",
+    "filename": "wizzard_128x128 190.aseprite",
+    "frame": { "x": 384, "y": 512, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 191.aseprite",
+    "frame": { "x": 128, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 192.aseprite",
+    "frame": { "x": 256, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 193.aseprite",
+    "frame": { "x": 384, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 194.aseprite",
+    "frame": { "x": 512, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 195.aseprite",
+    "frame": { "x": 640, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 200
+   },
+   {
+    "filename": "wizzard_128x128 196.aseprite",
+    "frame": { "x": 768, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 197.aseprite",
+    "frame": { "x": 896, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 198.aseprite",
+    "frame": { "x": 1024, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 125
+   },
+   {
+    "filename": "wizzard_128x128 199.aseprite",
+    "frame": { "x": 1152, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 125
+   },
+   {
+    "filename": "wizzard_128x128 200.aseprite",
+    "frame": { "x": 1280, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 201.aseprite",
     "frame": { "x": 1408, "y": 1152, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1836,8 +1818,26 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 204.aseprite",
+    "filename": "wizzard_128x128 202.aseprite",
     "frame": { "x": 1536, "y": 1152, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 203.aseprite",
+    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 204.aseprite",
+    "frame": { "x": 896, "y": 0, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1878,7 +1878,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 200
+    "duration": 100
    },
    {
     "filename": "wizzard_128x128 209.aseprite",
@@ -1887,7 +1887,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
+    "duration": 200
    },
    {
     "filename": "wizzard_128x128 210.aseprite",
@@ -1905,7 +1905,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 125
+    "duration": 100
    },
    {
     "filename": "wizzard_128x128 212.aseprite",
@@ -1923,7 +1923,7 @@
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
+    "duration": 125
    },
    {
     "filename": "wizzard_128x128 214.aseprite",
@@ -1945,15 +1945,6 @@
    },
    {
     "filename": "wizzard_128x128 216.aseprite",
-    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
-    "rotated": false,
-    "trimmed": false,
-    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
-    "sourceSize": { "w": 128, "h": 128 },
-    "duration": 100
-   },
-   {
-    "filename": "wizzard_128x128 217.aseprite",
     "frame": { "x": 1408, "y": 1280, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -1962,8 +1953,17 @@
     "duration": 100
    },
    {
+    "filename": "wizzard_128x128 217.aseprite",
+    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
     "filename": "wizzard_128x128 218.aseprite",
-    "frame": { "x": 1536, "y": 1280, "w": 128, "h": 128 },
+    "frame": { "x": 128, "y": 128, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1972,7 +1972,7 @@
    },
    {
     "filename": "wizzard_128x128 219.aseprite",
-    "frame": { "x": 0, "y": 1408, "w": 128, "h": 128 },
+    "frame": { "x": 1536, "y": 1280, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1981,7 +1981,7 @@
    },
    {
     "filename": "wizzard_128x128 220.aseprite",
-    "frame": { "x": 128, "y": 1408, "w": 128, "h": 128 },
+    "frame": { "x": 0, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1990,7 +1990,7 @@
    },
    {
     "filename": "wizzard_128x128 221.aseprite",
-    "frame": { "x": 256, "y": 1408, "w": 128, "h": 128 },
+    "frame": { "x": 128, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -1999,6 +1999,15 @@
    },
    {
     "filename": "wizzard_128x128 222.aseprite",
+    "frame": { "x": 256, "y": 1408, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 223.aseprite",
     "frame": { "x": 384, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -2007,7 +2016,7 @@
     "duration": 200
    },
    {
-    "filename": "wizzard_128x128 223.aseprite",
+    "filename": "wizzard_128x128 224.aseprite",
     "frame": { "x": 512, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -2016,7 +2025,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 224.aseprite",
+    "filename": "wizzard_128x128 225.aseprite",
     "frame": { "x": 640, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -2025,16 +2034,16 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 225.aseprite",
+    "filename": "wizzard_128x128 226.aseprite",
     "frame": { "x": 768, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
     "sourceSize": { "w": 128, "h": 128 },
-    "duration": 250
+    "duration": 125
    },
    {
-    "filename": "wizzard_128x128 226.aseprite",
+    "filename": "wizzard_128x128 227.aseprite",
     "frame": { "x": 896, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -2043,7 +2052,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 227.aseprite",
+    "filename": "wizzard_128x128 228.aseprite",
     "frame": { "x": 1024, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -2052,7 +2061,7 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 228.aseprite",
+    "filename": "wizzard_128x128 229.aseprite",
     "frame": { "x": 1152, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
@@ -2061,8 +2070,17 @@
     "duration": 100
    },
    {
-    "filename": "wizzard_128x128 229.aseprite",
-    "frame": { "x": 640, "y": 128, "w": 128, "h": 128 },
+    "filename": "wizzard_128x128 230.aseprite",
+    "frame": { "x": 1280, "y": 1408, "w": 128, "h": 128 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
+    "sourceSize": { "w": 128, "h": 128 },
+    "duration": 100
+   },
+   {
+    "filename": "wizzard_128x128 231.aseprite",
+    "frame": { "x": 1408, "y": 1408, "w": 128, "h": 128 },
     "rotated": false,
     "trimmed": false,
     "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 128 },
@@ -2106,11 +2124,11 @@
    { "name": "wiz_hammer_attack_nw", "from": 120, "to": 132, "direction": "forward", "color": "#000000ff" },
    { "name": "wiz_hammer_attack_ne", "from": 134, "to": 146, "direction": "forward", "color": "#000000ff" },
    { "name": "wiz_hammer_attack_w", "from": 148, "to": 160, "direction": "forward", "color": "#000000ff" },
-   { "name": "wiz_hammer_attack_n", "from": 162, "to": 173, "direction": "forward", "color": "#000000ff" },
-   { "name": "wiz_hammer_attack_s", "from": 175, "to": 187, "direction": "forward", "color": "#000000ff" },
-   { "name": "wiz_hammer_attack_se", "from": 189, "to": 201, "direction": "forward", "color": "#000000ff" },
-   { "name": "wiz_hammer_attack_e", "from": 203, "to": 215, "direction": "forward", "color": "#000000ff" },
-   { "name": "wiz_hammer_attack_sw", "from": 217, "to": 228, "direction": "forward", "color": "#000000ff" }
+   { "name": "wiz_hammer_attack_n", "from": 162, "to": 174, "direction": "forward", "color": "#000000ff" },
+   { "name": "wiz_hammer_attack_s", "from": 176, "to": 188, "direction": "forward", "color": "#000000ff" },
+   { "name": "wiz_hammer_attack_se", "from": 190, "to": 202, "direction": "forward", "color": "#000000ff" },
+   { "name": "wiz_hammer_attack_e", "from": 204, "to": 216, "direction": "forward", "color": "#000000ff" },
+   { "name": "wiz_hammer_attack_sw", "from": 218, "to": 230, "direction": "forward", "color": "#000000ff" }
   ]
  }
 }
