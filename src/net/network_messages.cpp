@@ -277,6 +277,9 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"pos_y", Quantize2(player.pos_y)},
             {"vel_x", Quantize2(player.vel_x)},
             {"vel_y", Quantize2(player.vel_y)},
+            {"knockback_ticks", player.knockback_ticks},
+            {"knockback_x", player.knockback_x},
+            {"knockback_y", player.knockback_y},
             {"aim_dir_x", Quantize2(player.aim_dir_x)},
             {"aim_dir_y", Quantize2(player.aim_dir_y)},
             {"hp", player.hp},
@@ -631,6 +634,9 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             player.pos_y = item.value("pos_y", 0.0f);
             player.vel_x = item.value("vel_x", 0.0f);
             player.vel_y = item.value("vel_y", 0.0f);
+            player.knockback_ticks = item.value("knockback_ticks", uint8_t{0});
+            player.knockback_x = item.value("knockback_x", 0.0f);
+            player.knockback_y = item.value("knockback_y", 0.0f);
             player.aim_dir_x = item.value("aim_dir_x", 1.0f);
             player.aim_dir_y = item.value("aim_dir_y", 0.0f);
             player.hp = item.value("hp", 100);

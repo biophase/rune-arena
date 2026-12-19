@@ -7,7 +7,7 @@ difficulty or team to cycle it. Auto balances around human players and fixed tea
 choices. Pair **vanguard** with **duelist** for a trained Castle Charge team, or
 try **tactician** with **pyromancer** for more area control and fire spells.
 Return to the lobby and click **Start Match**. A solo host can start with bots.
-Everyone connecting to the host needs the same build (network protocol 9).
+Everyone connecting to the host needs the same build (network protocol 10).
 
 Every interactive match opens with ten seconds to choose runes at your castle.
 Chat counts down from 10 to 1. Players and bots stay at spawn until the castle
@@ -17,7 +17,7 @@ right (top first for vertically aligned castles). Headless matches skip the coun
 
 With an empty primary weapon slot, use the primary attack outside rune placement
 to cast **Magic Wave**. It costs no mana, deals 5 damage and pushes enemies up to
-one tile. It reaches 8 pixels farther than a sword and recharges in 1.5 seconds.
+one tile over about 0.17 seconds, slowing to a stop. It reaches 8 pixels farther than a sword and recharges in 1.5 seconds.
 A sword or hammer replaces the wave. A grappling hook leaves it available.
 
 Vases roll their loot tables without reserving equipment for the match. On death,

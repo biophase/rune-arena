@@ -17,6 +17,8 @@ struct Player {
 
     Vector2 pos = {0.0f, 0.0f};
     Vector2 vel = {0.0f, 0.0f};
+    Vector2 knockback_remaining = {};
+    int knockback_ticks = 0;
     Vector2 aim_dir = {1.0f, 0.0f};
 
     FacingDirection facing = FacingDirection::Right;

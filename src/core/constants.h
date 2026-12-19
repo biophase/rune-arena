@@ -50,6 +50,7 @@ constexpr float kPlayerHitboxHeight = 15.0f;
 constexpr float kPlayerHitboxOffsetY = 7.0f;
 constexpr float kTerrainCollisionOffsetX = 0.0f;
 constexpr float kTerrainCollisionOffsetY = -12.0f;
+constexpr int kKnockbackTicks = 10;
 constexpr float kPlayerAcceleration = 300.0f;
 constexpr float kPlayerFriction = 3.5f;
 constexpr float kPlayerMaxSpeed = 100.0f;
@@ -64,10 +65,15 @@ constexpr float kStaticFireBoltUpgradePauseSeconds = 0.15f;
 constexpr float kStaticFireBoltSpeedMultiplier = 1.8f;
 constexpr float kProjectileSpeed = 420.0f;
 constexpr int kProjectileDamage = 34;
-constexpr float kFireBoltTrailBasePointSpacing = 32.0f;
+constexpr float kFireBoltVisualScale = 0.8f;
+constexpr float kFireBoltTrailAnimationSpeed = 0.5f;
+constexpr float kFireBoltTrailBasePointSpacing = 32.0f * kFireBoltVisualScale;
 constexpr float kFireBoltTrailCurvatureSensitivity = 1.0f;
-constexpr float kFireBoltTrailHalfWidth = 16.0f;
-constexpr float kFireBoltTrailLifetimeSeconds = 0.32f;
+// Both 32px frames have about 18px of visible flame. Match their draw sizes at the head.
+constexpr float kProjectileSpriteSizePerRadius = 8.0f;
+constexpr float kFireBoltTrailHalfWidth =
+    kFireBoltCollisionRadius * kFireBoltScale * kProjectileSpriteSizePerRadius * kFireBoltVisualScale * 0.5f;
+constexpr float kFireBoltTrailLifetimeSeconds = 0.32f * kFireBoltVisualScale;
 constexpr TrailAnimationMode kFireBoltTrailAnimationMode = TrailAnimationMode::WidthDriven;
 constexpr int kFireBoltTrailMaxSamples = 24;
 constexpr float kFireBoltExplosionRadius = 20.0f;
@@ -362,6 +368,8 @@ constexpr const char* kModularPlayerHammerMetadataPath =
     "assets/128x128_modular/exports/wizzard_128x128-hammer.json";
 constexpr const char* kModularPlayerGhookMetadataPath =
     "assets/128x128_modular/exports/wizzard_128x128-ghook.json";
+constexpr const char* kModularPlayerWaveFxMetadataPath =
+    "assets/128x128_modular/exports/wizzard_128x128-fx_alt.json";
 constexpr const char* kModularPlayerFxMetadataPath = "assets/128x128_modular/exports/wizzard_128x128-fx.json";
 constexpr const char* kModularTreeCanopyBackgroundMetadataPath =
     "assets/128x128_tree_modular/exports/128x128_tree_modular-canopy_background.json";

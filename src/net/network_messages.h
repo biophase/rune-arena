@@ -85,6 +85,9 @@ struct ConsoleMessage {
 };
 
 struct PlayerSnapshot {
+    uint8_t knockback_ticks = 0;
+    float knockback_x = 0.0f;
+    float knockback_y = 0.0f;
     int id = -1;
     int team = 0;
     float pos_x = 0.0f;

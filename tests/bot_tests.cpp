@@ -132,6 +132,13 @@ void TestCastlePanels() {
 
 void TestFireBoltTrail() {
     constexpr float spacing = Constants::kFireBoltTrailBasePointSpacing;
+    const std::vector<ProjectileTrailSample> launch{{{-spacing, 0}, 0}, {{0, 0}, 0}};
+    const TrailRibbonView initial{launch, Vector2{}, spacing};
+    CHECK(initial.size() == 2);
+    CHECK(FireBoltTrailHalfWidth(initial[0], 0) == 0);
+    CHECK(FireBoltTrailHalfWidth(initial[1], 1) == Constants::kFireBoltTrailHalfWidth);
+    CHECK(FireBoltTrailHalfWidth({{}, Constants::kFireBoltTrailLifetimeSeconds / 2}, 1) ==
+          Constants::kFireBoltTrailHalfWidth / 2);
     const std::vector<ProjectileTrailSample> history{{{0, 0}, 0.1f}, {{spacing, 0}, 0.05f}};
     for (int i = 0; i < 32; ++i) {
         const float fraction = i / 32.0f;
@@ -139,10 +146,11 @@ void TestFireBoltTrail() {
         const TrailRibbonView ribbon{history, head, spacing};
         CHECK(ribbon.size() == (i == 0 ? 2 : 3));
         CHECK(ribbon[ribbon.size() - 1].world.x == head.x);
+        CHECK(FireBoltTrailHalfWidth(ribbon[0], 0) == 0);
         CHECK(ribbon.SegmentFraction(1) == 1.0f);
         if (i > 0) {
             CHECK(ribbon[2].age_seconds == 0);
-            CHECK(ribbon.SegmentFraction(2) == fraction);
+            CHECK(std::abs(ribbon.SegmentFraction(2) - fraction) < 1e-6f);
         }
     }
     CHECK(history.size() == 2 && history.back().age_seconds == 0.05f);
@@ -387,9 +395,13 @@ void TestHostControl() {
     contributor.kills = 4;
     contributor.deaths = 2;
     contributor.assists = 3;
+    contributor.knockback_ticks = 7;
+    contributor.knockback_remaining = {-12.5f, 4.25f};
     snapshot.players.push_back(SnapshotTranslation::BuildPlayerSnapshot(contributor));
     const auto json = ServerSnapshotFromJson(ToJson(snapshot));
     CHECK(json && json->players.at(0).castle_energy == contributor.castle_energy);
+    CHECK(json->players.at(0).knockback_ticks == 7 && json->players.at(0).knockback_x == -12.5f &&
+          json->players.at(0).knockback_y == 4.25f);
     CHECK(json->players.at(0).deaths == 2 && json->players.at(0).assists == 3);
     snapshot.snapshot_id = 3;
     snapshot.match_finished = true;
@@ -402,12 +414,41 @@ void TestHostControl() {
     Player remote;
     SnapshotTranslation::ApplyPlayerSnapshot(&remote, final->players.at(0), "Bot");
     CHECK(remote.castle_energy == contributor.castle_energy);
+    CHECK(remote.knockback_ticks == 7 && remote.knockback_remaining.x == -12.5f && remote.knockback_remaining.y == 4.25f);
     CHECK(remote.kills == 4 && remote.deaths == 2 && remote.assists == 3);
 }
 }  // namespace
 
 // Exercise the real host decisions and collision checks with controlled drops and opponents.
 struct BotScenarioTests {
+    static void CheckFireBoltTrailSpeed() {
+        GameApp app(false, true);
+        auto& bolt = app.state_.projectiles.emplace_back();
+        bolt.vel = {Constants::kProjectileSpeed, 0};
+        app.UpdateProjectileTrails(0);
+        constexpr float distance = 28.0f;
+        constexpr float dt = distance / Constants::kProjectileSpeed;
+        for (int step = 1; step <= 2; ++step) {
+            bolt.pos.x = step * distance;
+            app.UpdateProjectileTrails(dt);
+            CHECK(bolt.trail_samples.size() == (step == 1 ? 2u : 3u));
+            const auto& start = bolt.trail_samples[1];
+            CHECK(std::abs(bolt.pos.x - start.world.x - step * distance * 0.5f) < 1e-5f);
+            CHECK(std::abs(start.age_seconds - step * dt * 0.5f) < 1e-6f);
+        }
+        bolt.pos.x += 3.0f;
+        const auto impact = bolt.pos;
+        app.FinishFireBoltTrail(bolt);
+        app.state_.projectiles.clear();
+        const auto& trails = app.state_.fire_bolt_impact_trails;
+        CHECK(trails.size() == 1 && trails.front().samples.size() == 3);
+        app.UpdateProjectileTrails(Constants::kFireBoltTrailLifetimeSeconds * 0.5f);
+        CHECK(trails.size() == 1 && trails.front().remaining == 0.5f);
+        CHECK(trails.front().impact.x == impact.x && trails.front().impact.y == impact.y);
+        app.UpdateProjectileTrails(Constants::kFireBoltTrailLifetimeSeconds * 0.5f);
+        CHECK(trails.empty());
+    }
+
     static void CheckWeaponDrops() {
         GameApp app(false, true);
         app.InitializeHeadlessAssets();
@@ -439,6 +480,68 @@ struct BotScenarioTests {
         for (const auto& player : state.players) {
             CHECK(player.alive && app.GetPrimaryAttack(player)->id == "magic_wave");
         }
+    }
+
+    static void CheckKnockbackPrediction() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 10;
+        state.map.tiles.assign(100, TileType::Grass);
+        state.local_player_id = 1;
+        state.match.match_running = true;
+        Player host;
+        host.id = 1;
+        host.pos = {96, 96};
+        state.players.push_back(host);
+        host.knockback_ticks = Constants::kKnockbackTicks;
+        host.knockback_remaining = {32, 0};
+        std::vector<PlayerSnapshot> history;
+        for (int i = 0; i <= 30; ++i) {
+            host.last_processed_move_seq = i;
+            history.push_back(SnapshotTranslation::BuildPlayerSnapshot(host));
+            app.AdvanceKnockback(host);
+        }
+        // Delayed and irregular snapshots, including a gap through the middle of the push.
+        float drawn = 96;
+        for (int i = 1; i <= 30; ++i) {
+            ClientInputMessage input;
+            input.seq = i;
+            input.local_dt = float(Constants::kFixedDt);
+            app.ApplyClientLocalInputPreview(input, input.local_dt);
+            if (i == 3 || i == 5 || i == 9 || i == 10 || i == 14 || i == 19) {
+                ServerSnapshotMessage snapshot;
+                snapshot.match_running = true;
+                snapshot.simulation_time_seconds = (i - 3) * input.local_dt;
+                snapshot.players.push_back(history[i - 3]);
+                app.ApplySnapshotToClientState(snapshot);
+            }
+            if (i >= 3) {
+                CHECK(std::abs(state.players[0].pos.x - history[i].pos_x) < 0.001f);
+                CHECK(state.players[0].knockback_ticks == history[i].knockback_ticks);
+            }
+            app.UpdateClientVisualSmoothing(input.local_dt);
+            const float next = app.GetRenderPlayerPosition(1).x;
+            CHECK(next >= drawn - 0.001f && next - drawn < 9.0f);
+            drawn = next;
+        }
+        CHECK(std::abs(drawn - 128) < 0.001f);
+
+        // A spectator can receive two updates together. The interpolation history
+        // should preserve the two simulation ticks between their positions.
+        state.local_player_id = 2;
+        for (int tick : {0, 2}) {
+            ServerSnapshotMessage snapshot;
+            snapshot.match_running = true;
+            snapshot.simulation_time_seconds = 1.0f + tick * float(Constants::kFixedDt);
+            snapshot.players.push_back(history[tick]);
+            app.ApplySnapshotToClientState(snapshot);
+        }
+        const auto& samples = app.remote_position_samples_.at(1);
+        CHECK(samples.size() == 2);
+        CHECK(samples[1].time_seconds - samples[0].time_seconds >= 2 * Constants::kFixedDt - 0.0001);
+        app.UpdateClientVisualSmoothing(float(Constants::kFixedDt));
+        CHECK(app.GetRenderPlayerPosition(1).x == samples.front().pos.x);
     }
 
     static void CheckMagicWave() {
@@ -480,7 +583,18 @@ struct BotScenarioTests {
         const auto* sword = app.GetPrimaryAttack(caster);
         CHECK(sword && sword->range < wave->range && sword->cooldown_seconds < wave->cooldown_seconds);
         app.HandleMeleeHit(caster);
-        CHECK(enemy.hp == Constants::kMaxHp - 5 && enemy.pos.x == 177);
+        CHECK(enemy.hp == Constants::kMaxHp - 5 && enemy.pos.x == 145);
+        CHECK(enemy.knockback_ticks == Constants::kKnockbackTicks);
+        float previous_step = 7.0f;
+        for (int tick = 0; tick < Constants::kKnockbackTicks; ++tick) {
+            const float x = enemy.pos.x;
+            app.AdvanceKnockback(enemy);
+            const float step = enemy.pos.x - x;
+            CHECK(step > 0 && step < previous_step);
+            previous_step = step;
+        }
+        app.AdvanceKnockback(enemy);
+        CHECK(std::abs(enemy.pos.x - 177) < 0.001f && enemy.knockback_ticks == 0);
         CHECK(ally.hp == Constants::kMaxHp && ally.pos.x == 145);
         CHECK(distant.hp == Constants::kMaxHp && distant.pos.x == 152);
         enemy.pos.x = 145;
@@ -502,7 +616,12 @@ struct BotScenarioTests {
         swing();
         app.HandleMeleeHit(caster);
         CHECK(enemy.hp == Constants::kMaxHp - 5);
+        for (int tick = 0; tick < Constants::kKnockbackTicks; ++tick) app.AdvanceKnockback(enemy);
         CHECK(enemy.pos.x > 145 && enemy.pos.x <= 160 - Constants::kPlayerHitboxWidth / 2);
+        enemy.knockback_ticks = 5;
+        enemy.knockback_remaining = {4, 0};
+        app.HandlePlayerDeath(enemy, -1, false);
+        CHECK(enemy.knockback_ticks == 0 && enemy.knockback_remaining.x == 0);
     }
 
     static void CheckSprayLaneCoverage() {
@@ -593,8 +712,10 @@ struct BotScenarioTests {
     }
 
     static void Run() {
+        CheckFireBoltTrailSpeed();
         CheckWeaponDrops();
         CheckMagicWave();
+        CheckKnockbackPrediction();
         CheckMapVaseDrops();
         CheckSprayLaneCoverage();
         CheckSprayAnimations();

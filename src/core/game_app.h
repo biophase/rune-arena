@@ -170,6 +170,7 @@ class GameApp {
     void UpdateHotEarthSprays(float dt);
     void UpdateProjectiles(float dt);
     void UpdateProjectileTrails(float dt);
+    void FinishFireBoltTrail(Projectile& projectile);
     void UpdateExplosions(float dt);
     void UpdateLightningEffects(float dt);
     void UpdateGrapplingHooks(float dt);
@@ -182,6 +183,7 @@ class GameApp {
     void ResolvePlayerVsIceWalls(Player& player);
     void ResolvePlayerVsIceWallsLocal(Player& player);
     void PushPlayersOutOfIceWall(const GridCoord& cell);
+    void AdvanceKnockback(Player& player);
     void HandleMeleeHit(Player& attacker);
     void HandleEventsHost();
     void UpdateProjectileEmitters();
@@ -346,7 +348,8 @@ class GameApp {
     void RenderOverheadResourceBar(const Rectangle& bar, float value, float max_value, Color fill_color) const;
     void RenderMeleeAttacks();
     void RenderGrapplingHooks();
-    void RenderProjectiles();
+    void RenderProjectile(const Projectile& projectile);
+    void RenderFireBoltImpactTrail(const FireBoltImpactTrail& trail);
     void RenderParticles();
     void RenderDamagePopups();
     void RenderRunePlacementOverlay();
@@ -610,6 +613,7 @@ class GameApp {
     std::unordered_map<int, RemoteFireSpiritLaunchVisual> remote_fire_spirit_launch_visuals_;
     std::unordered_map<int, RemoteFireWaveStartVisual> remote_fire_wave_start_visuals_;
     std::deque<ClientInputMessage> pending_local_prediction_inputs_;
+    Vector2 local_knockback_render_offset_ = {};
 
     int local_input_tick_ = 0;
     int local_input_seq_ = 0;
@@ -808,6 +812,10 @@ class GameApp {
     bool has_map_bounds_fade_shader_ = false;
     Shader influence_zone_overlay_shader_ = {};
     bool has_influence_zone_overlay_shader_ = false;
+    Shader firebolt_trail_shader_ = {};
+    int firebolt_rect_loc_ = -1;
+    int firebolt_frame_loc_ = -1;
+    int firebolt_fade_axis_loc_ = -1;
     Shader damage_flash_shader_ = {};
     bool has_damage_flash_shader_ = false;
     Shader tree_composite_shader_ = {};

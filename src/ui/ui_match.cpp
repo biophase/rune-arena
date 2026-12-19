@@ -175,7 +175,7 @@ void DrawMatchHud(const GameState& state) {
     const Rectangle left_panel = {12.0f, 10.0f, panel_width, 62.0f};
     const Rectangle right_panel = {screen_w - panel_width - 12.0f, 10.0f, panel_width, 62.0f};
     const bool castle_mode = state.match.mode_type == MatchModeType::CastleCharge;
-    const Rectangle center_panel = {static_cast<float>(screen_w / 2 - 96), 10.0f, 192.0f, 46.0f};
+    const Rectangle center_panel = {static_cast<float>(screen_w / 2 - 96), 10.0f, 192.0f, left_panel.height};
 
     auto draw_castle_panel = [&](const Rectangle& rect, const CastleState* castle, bool right_align) {
         DrawRectangleRec(rect, Color{0, 0, 0, 148});
@@ -219,16 +219,19 @@ void DrawMatchHud(const GameState& state) {
     DrawRectangleRec(center_panel, Color{0, 0, 0, 148});
     DrawRectangleLinesEx(center_panel, 1.0f, Color{72, 82, 96, 255});
     const int total_seconds = std::max(0, static_cast<int>(std::ceil(state.match.time_remaining)));
-    const char* clock = state.match.mode_type == MatchModeType::BestOfKills
-        ? TextFormat("Best Of: %d", state.match.best_of_target_kills)
+    const bool best_of = state.match.mode_type == MatchModeType::BestOfKills;
+    const char* clock = best_of
+        ? TextFormat("First to %d", state.match.best_of_target_kills)
         : TextFormat("Time: %d:%02d", total_seconds / 60, total_seconds % 60);
-    DrawText(clock, (screen_w - MeasureText(clock, 18)) / 2, static_cast<int>(center_panel.y + 8.0f), 18, RAYWHITE);
+    DrawText(clock, (screen_w - MeasureText(clock, 18)) / 2, static_cast<int>(center_panel.y + 5.0f), 18, RAYWHITE);
+    const char* mode = castle_mode ? "Castle Charge" : best_of ? "Best Of" : "Most Kills";
+    DrawText(mode, (screen_w - MeasureText(mode, 16)) / 2, static_cast<int>(center_panel.y + 24.0f), 16, kMuted);
     const auto kills = [&](int team) {
         return team == Constants::kTeamRed ? state.match.red_team_kills : state.match.blue_team_kills;
     };
     const char* objective = castle_mode ? "First to castle Lv 5" :
         TextFormat("%s %d  %s %d", TeamDisplayName(left_team), kills(left_team), TeamDisplayName(right_team), kills(right_team));
-    DrawText(objective, (screen_w - MeasureText(objective, 14)) / 2, static_cast<int>(center_panel.y + 26.0f), 14,
+    DrawText(objective, (screen_w - MeasureText(objective, 14)) / 2, static_cast<int>(center_panel.y + 43.0f), 14,
              RAYWHITE);
 }
 

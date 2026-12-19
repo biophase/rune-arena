@@ -495,7 +495,7 @@ constexpr int kInfluenceDistanceSamplesPerTile = 2;
 constexpr float kInfluenceDistanceOuterTailPx = 6.0f;
 constexpr float kInfluenceDistanceInnerTailPx = 22.0f;
 constexpr int kStaticRenderChunkSizeTiles = 16;
-// Only the east slash has a complete horizontal arc without extra weapon pixels.
+constexpr const char* kWaveFxLayer = "fx_alt";
 constexpr const char* kWaveFxTag = "wiz_sword_attack_e";
 constexpr const char* kWizardDeathTag = "wiz_death";
 constexpr int kConsoleMaxVisibleLines = 5;
@@ -921,7 +921,7 @@ void RenderAnimatedTrailRibbon(const TrailRibbonView<SampleT>& samples, const ch
                                const SpriteMetadataLoader& sprite_metadata, const Texture2D& texture,
                                float render_time_seconds, Constants::TrailAnimationMode animation_mode,
                                float max_half_width, WidthFn&& sample_width, bool debug_trail_geometry = false,
-                               Color debug_color = WHITE) {
+                               Color debug_color = WHITE, unsigned char opacity = 255, bool taper_head = false) {
     if (samples.size() < 2 || !sprite_metadata.HasAnimation(animation_key)) {
         return;
     }
@@ -987,8 +987,8 @@ void RenderAnimatedTrailRibbon(const TrailRibbonView<SampleT>& samples, const ch
         if (Vector2DotProduct(normal_a, normal_b) < 0.0f) normal_b = Vector2Negate(normal_b);
         const SampleT& a = samples[j - 1];
         const SampleT& b = samples[j];
-        const float width_a = sample_width(a);
-        const float width_b = sample_width(b);
+        const float width_a = sample_width(a, j - 1);
+        const float width_b = sample_width(b, j);
         if (width_a <= 0.01f && width_b <= 0.01f) {
             continue;
         }
@@ -1039,7 +1039,45 @@ void RenderAnimatedTrailRibbon(const TrailRibbonView<SampleT>& samples, const ch
         // Reveal only the part of the flame traversed since the last fixed point.
         // The texture stays anchored at the older vertex as the tip moves.
         segment_u0 += (segment_u1 - segment_u0) * (1.0f - samples.SegmentFraction(j));
-        rlColor4ub(255, 255, 255, 255);
+        rlColor4ub(255, 255, 255, opacity);
+        // The projectile normally covers the open end. After impact, close it
+        // across a fixed distance, even when the last segment is very short.
+        const auto tip_scale = [&](Vector2 p) {
+            if (!taper_head) return 1.0f;
+            return std::min(1.0f, Vector2Distance(p, samples[samples.size() - 1].world) / max_half_width);
+        };
+        const float head_scale = tip_scale(b.world);
+        if (width_a == 0.0f || head_scale < 1.0f) {
+            // Subdivide pointed ends to avoid losing half the texture on a collapsed quad.
+            constexpr int sections = 4;
+            Vector2 top = Vector2Lerp(b.world, v3, head_scale);
+            Vector2 bottom = Vector2Lerp(b.world, v2, head_scale);
+            float u = segment_u0;
+            for (int step = 1; step <= sections; ++step) {
+                const float t = static_cast<float>(step) / sections;
+                const Vector2 center = Vector2Lerp(b.world, a.world, t);
+                const float scale = tip_scale(center);
+                const Vector2 next_top = Vector2Lerp(center, Vector2Lerp(v3, v0, t), scale);
+                const Vector2 next_bottom = Vector2Lerp(center, Vector2Lerp(v2, v1, t), scale);
+                const float next_u = segment_u0 + (segment_u1 - segment_u0) * t;
+                const float mid = (segment_v_top + segment_v_bottom) * 0.5f;
+                if (step == 1 && head_scale == 0.0f) {
+                    emit_textured_triangle(top, u, mid, next_bottom, next_u, segment_v_bottom,
+                                           next_top, next_u, segment_v_top);
+                } else if (step == sections && width_a == 0.0f) {
+                    emit_textured_triangle(top, u, segment_v_top, bottom, u, segment_v_bottom, a.world, next_u, mid);
+                } else {
+                    emit_textured_triangle(top, u, segment_v_top, bottom, u, segment_v_bottom,
+                                           next_bottom, next_u, segment_v_bottom);
+                    emit_textured_triangle(top, u, segment_v_top, next_bottom, next_u, segment_v_bottom,
+                                           next_top, next_u, segment_v_top);
+                }
+                top = next_top;
+                bottom = next_bottom;
+                u = next_u;
+            }
+            continue;
+        }
         emit_textured_triangle(v3, segment_u0, segment_v_top, v2, segment_u0, segment_v_bottom, v1, segment_u1,
                                segment_v_bottom);
         emit_textured_triangle(v3, segment_u0, segment_v_top, v1, segment_u1, segment_v_bottom, v0, segment_u1,
@@ -1212,6 +1250,12 @@ Rectangle SnapRect(Rectangle rect) {
     return rect;
 }
 
+Rectangle ProjectileSpriteBounds(const Projectile& projectile) {
+    const float visual_scale = IsRegularFireBolt(projectile) ? Constants::kFireBoltVisualScale : 1.0f;
+    const float size = projectile.radius * Constants::kProjectileSpriteSizePerRadius * visual_scale;
+    return SnapRect({projectile.pos.x - size * 0.5f, projectile.pos.y - size * 0.5f, size, size});
+}
+
 void DrawProjectileSprite(const Projectile& projectile, const SpriteMetadataLoader& metadata,
                           Texture2D texture, Rectangle src, bool large_static) {
     const bool shard = IsIceShardProjectile(projectile);
@@ -1228,9 +1272,7 @@ void DrawProjectileSprite(const Projectile& projectile, const SpriteMetadataLoad
                                      ? projectile.resume_vel : projectile.vel;
         DrawTexturePro(texture, src, SnapRect(dst), {dst.width * 0.5f, dst.height * 0.5f}, AimToDegrees(velocity), tint);
     } else {
-        const float size = projectile.radius * 8.0f;
-        const Rectangle dst = {projectile.pos.x - size * 0.5f, projectile.pos.y - size * 0.5f, size, size};
-        DrawTexturePro(texture, src, SnapRect(dst), {0, 0}, 0.0f, tint);
+        DrawTexturePro(texture, src, ProjectileSpriteBounds(projectile), {0, 0}, 0.0f, tint);
     }
 }
 
@@ -1719,6 +1761,10 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     if (FileExists(resolved_modular_player_fx_path.c_str())) {
         modular_player_asset_.LoadLayer("fx", resolved_modular_player_fx_path);
     }
+    ModularLayerLoadOptions wave_options;
+    wave_options.skip_empty_tags = true;
+    modular_player_asset_.LoadLayer(kWaveFxLayer, ResolveRuntimePath(Constants::kModularPlayerWaveFxMetadataPath),
+                                    wave_options);
     modular_tree_asset_.LoadLayer("canopy_background", resolved_modular_tree_canopy_background_path_);
     modular_tree_asset_.LoadLayer("trunk", resolved_modular_tree_trunk_path_);
     modular_tree_asset_.LoadLayer("canopy_foreground", resolved_modular_tree_canopy_foreground_path_);
@@ -1923,6 +1969,14 @@ void GameApp::Shutdown() {
 
 void GameApp::LoadRenderShaders() {
     UnloadRenderShaders();
+    const auto trail_vs = ResolveRuntimePath("assets/shaders/firebolt_trail.vs");
+    const auto trail_fs = ResolveRuntimePath("assets/shaders/firebolt_trail.fs");
+    if (FileExists(trail_vs.c_str()) && FileExists(trail_fs.c_str())) {
+        firebolt_trail_shader_ = LoadShader(trail_vs.c_str(), trail_fs.c_str());
+        firebolt_rect_loc_ = GetShaderLocation(firebolt_trail_shader_, "uBoltRect");
+        firebolt_frame_loc_ = GetShaderLocation(firebolt_trail_shader_, "uBoltFrame");
+        firebolt_fade_axis_loc_ = GetShaderLocation(firebolt_trail_shader_, "uFadeAxis");
+    }
     if (FileExists(resolved_occluder_reveal_shader_path_.c_str())) {
         occluder_reveal_shader_ = LoadShader(nullptr, resolved_occluder_reveal_shader_path_.c_str());
         has_occluder_reveal_shader_ = (occluder_reveal_shader_.id != 0);
@@ -2101,6 +2155,9 @@ void GameApp::LoadRenderShaders() {
 }
 
 void GameApp::UnloadRenderShaders() {
+    if (firebolt_trail_shader_.id != 0) UnloadShader(firebolt_trail_shader_);
+    firebolt_trail_shader_ = {};
+    firebolt_rect_loc_ = firebolt_frame_loc_ = firebolt_fade_axis_loc_ = -1;
     if (has_occluder_reveal_shader_) {
         UnloadShader(occluder_reveal_shader_);
     }
@@ -4188,6 +4245,7 @@ bool GameApp::FinalizeClientTransferredMap() {
     render_fire_spirit_positions_.clear();
     render_fire_wave_center_positions_.clear();
     pending_local_prediction_inputs_.clear();
+    local_knockback_render_offset_ = {};
     pending_client_map_transfer_.reset();
     expected_match_transfer_id_ = 0;
     expected_match_map_key_.clear();
@@ -4555,7 +4613,6 @@ void GameApp::ConsumeRemoteFireVisualEvents() {
 }
 
 void GameApp::UpdateClientVisualSmoothing(float dt) {
-    (void)dt;
     if (state_.players.empty()) {
         render_player_positions_.clear();
         render_grappling_hook_head_positions_.clear();
@@ -4581,7 +4638,12 @@ void GameApp::UpdateClientVisualSmoothing(float dt) {
     const double target_time = GetTime() - static_cast<double>(Constants::kRemoteInterpolationDelaySeconds);
     for (const auto& player : state_.players) {
         if (player.id == state_.local_player_id) {
-            updated_positions[player.id] = player.pos;
+            if (!player.alive || Vector2LengthSqr(local_knockback_render_offset_) < 0.01f) {
+                local_knockback_render_offset_ = {};
+            } else {
+                local_knockback_render_offset_ = Vector2Scale(local_knockback_render_offset_, std::exp(-20.0f * dt));
+            }
+            updated_positions[player.id] = Vector2Add(player.pos, local_knockback_render_offset_);
             continue;
         }
 
@@ -4596,8 +4658,9 @@ void GameApp::UpdateClientVisualSmoothing(float dt) {
             samples.pop_front();
         }
 
-        if (samples.size() >= 2 && samples.front().time_seconds <= target_time &&
-            samples[1].time_seconds >= target_time) {
+        if (target_time <= samples.front().time_seconds) {
+            updated_positions[player.id] = samples.front().pos;
+        } else if (samples.size() >= 2 && samples[1].time_seconds >= target_time) {
             const double t0 = samples.front().time_seconds;
             const double t1 = samples[1].time_seconds;
             const float alpha =
@@ -4852,6 +4915,7 @@ void GameApp::ApplyClientLocalInputPreview(const ClientInputMessage& input, floa
     CollisionWorld::ResolvePlayerVsWorldLocal(state_.map, *local_player, !is_pulled);
     ResolvePlayerVsMapObjects(*local_player);
     ResolvePlayerVsIceWallsLocal(*local_player);
+    AdvanceKnockback(*local_player);
 
     if (is_stunned || is_pulled || inventory_editing) {
         local_player->action_state = PlayerActionState::Idle;
@@ -5161,6 +5225,7 @@ void GameApp::StartAsHost() {
     render_player_positions_.clear();
     remote_position_samples_.clear();
     pending_local_prediction_inputs_.clear();
+    local_knockback_render_offset_ = {};
     player_attached_animations_.clear();
     storm_arc_visuals_.clear();
     fire_storm_cast_impact_played_.clear();
@@ -5214,6 +5279,7 @@ void GameApp::StartAsClient(const std::string& ip, int port) {
     render_player_positions_.clear();
     remote_position_samples_.clear();
     pending_local_prediction_inputs_.clear();
+    local_knockback_render_offset_ = {};
     lobby_broadcast_accumulator_ = 0.0;
     snapshot_accumulator_ = 0.0;
     connect_attempt_start_seconds_ = GetTime();
@@ -5249,6 +5315,7 @@ void GameApp::ReturnToMainMenu() {
     render_player_positions_.clear();
     remote_position_samples_.clear();
     pending_local_prediction_inputs_.clear();
+    local_knockback_render_offset_ = {};
     player_attached_animations_.clear();
     console_entries_.clear();
     chat_input_active_ = false;
@@ -5359,6 +5426,7 @@ bool GameApp::BeginHostSimulation(uint32_t seed) {
     state_.runes.clear();
     state_.hot_earth_sprays.clear();
     state_.projectiles.clear();
+    state_.fire_bolt_impact_trails.clear();
     state_.fire_spirits.clear();
     state_.explosions.clear();
     state_.lightning_effects.clear();
@@ -5375,6 +5443,7 @@ bool GameApp::BeginHostSimulation(uint32_t seed) {
     render_player_positions_.clear();
     remote_position_samples_.clear();
     pending_local_prediction_inputs_.clear();
+    local_knockback_render_offset_ = {};
     player_attached_animations_.clear();
     fire_wave_damage_ledgers_.clear();
     fire_wave_ember_activation_ledgers_.clear();
@@ -5798,6 +5867,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         int hp = 0;
         bool alive = false;
         PlayerActionState action_state = PlayerActionState::Idle;
+        bool was_knocked_back = false;
     };
     altars_.clear();
 
@@ -5813,7 +5883,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     previous_player_item_counts.reserve(state_.players.size());
     for (const auto& player : state_.players) {
         previous_hp[player.id] = player.hp;
-        previous_player_state[player.id] = {player.hp, player.alive, player.action_state};
+        previous_player_state[player.id] = {player.hp, player.alive, player.action_state, player.knockback_ticks > 0};
         previous_player_frozen_remaining[player.id] = 0.0f;
         for (const auto& status : player.status_effects) {
             if (status.type == StatusEffectType::Frozen && status.remaining_seconds > 0.0f) {
@@ -5975,7 +6045,17 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
             if (previous != previous_player_state.end() && previous->second.alive != player.alive) {
                 samples.clear();
             }
-            samples.push_back(RemotePositionSample{now_seconds, player.pos});
+            // Packet arrival jitter can compress several push steps into a single frame.
+            // Preserve host spacing within the interpolation buffer, including the final step.
+            double sample_time = now_seconds;
+            const double elapsed = snapshot.simulation_time_seconds - last_snapshot_simulation_time_seconds_;
+            if (!samples.empty() && elapsed > 0 && (player.knockback_ticks > 0 ||
+                (previous != previous_player_state.end() && previous->second.was_knocked_back))) {
+                const double margin = Constants::kRemoteInterpolationDelaySeconds * 0.5;
+                sample_time = std::clamp(samples.back().time_seconds + elapsed, now_seconds - margin, now_seconds + margin);
+            }
+            if (!samples.empty()) sample_time = std::max(sample_time, samples.back().time_seconds);
+            samples.push_back(RemotePositionSample{sample_time, player.pos});
             while (samples.size() > 32) {
                 samples.pop_front();
             }
@@ -6394,6 +6474,8 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 SpawnEarthProjectileOverlay(projectile_pos, previous_projectile_velocities.at(projectile_id));
                 continue;
             }
+            // Use the same last known position as the client's explosion.
+            FinishFireBoltTrail(previous_projectiles_by_id.at(projectile_id));
             const bool was_static = previous_animation_it != previous_projectile_animation_keys.end() &&
                                     previous_animation_it->second == "fire_storm_static_large";
             Particle explosion_vfx;
@@ -6783,6 +6865,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         if (local_player && (!local_player->alive || (has_previous_local && !previous_local_ui_state.alive))) {
             // Keep the host's death or spawn position. Pre-death inputs no longer apply.
             pending_local_prediction_inputs_.clear();
+            local_knockback_render_offset_ = {};
         } else if (local_player != nullptr) {
             while (!pending_local_prediction_inputs_.empty() &&
                    pending_local_prediction_inputs_.front().seq <= local_player->last_processed_move_seq) {
@@ -6821,6 +6904,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 CollisionWorld::ResolvePlayerVsWorldLocal(state_.map, replay, !replay_is_pulled);
                 ResolvePlayerVsMapObjects(replay);
                 ResolvePlayerVsIceWallsLocal(replay);
+                AdvanceKnockback(replay);
             }
 
             const Vector2 base_pos = has_previous_local ? previous_local_pos : local_player->pos;
@@ -6836,7 +6920,18 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
             const float telemetry_threshold =
                 grappling_active ? Constants::kPredictionCorrectionTelemetryThresholdGrapplingPx
                                  : Constants::kPredictionCorrectionTelemetryThresholdPx;
-            if (error > hard_snap_threshold) {
+            // Replaying input advances the push too. Keep the predicted position and
+            // remaining push in phase, then ease any late correction on screen.
+            const bool pushing = local_player->knockback_ticks > 0 || previous_local_ui_state.knockback_ticks > 0;
+            local_player->knockback_ticks = replay.knockback_ticks;
+            local_player->knockback_remaining = replay.knockback_remaining;
+            if (pushing || error > hard_snap_threshold) {
+                if (pushing && error <= 2.0f * hard_snap_threshold) {
+                    local_knockback_render_offset_ = Vector2Add(local_knockback_render_offset_,
+                                                               Vector2Subtract(base_pos, replay.pos));
+                } else {
+                    local_knockback_render_offset_ = {};
+                }
                 local_player->pos = replay.pos;
                 local_player->vel = replay.vel;
             } else {
@@ -7085,10 +7180,10 @@ void GameApp::SimulateHostGameplay(float dt) {
     bot_director_.Tick(*this, dt);
     for (auto& player : state_.players) {
         auto input_it = latest_remote_inputs_.find(player.id);
-        if (input_it == latest_remote_inputs_.end()) {
-            continue;
+        if (input_it != latest_remote_inputs_.end()) {
+            SimulatePlayerFromInput(player, input_it->second, dt);
         }
-        SimulatePlayerFromInput(player, input_it->second, dt);
+        AdvanceKnockback(player);
     }
 
     for (auto& [_, input] : latest_remote_inputs_) {
@@ -9555,14 +9650,37 @@ void GameApp::UpdateFireSpiritTrail(FireSpirit& spirit, float dt, float simulati
     }
 }
 
-void GameApp::UpdateProjectileTrails(float dt) {
-    for (auto& projectile : state_.projectiles) {
-        AgeTrailSamples(projectile.trail_samples, dt, Constants::kFireBoltTrailLifetimeSeconds);
+void GameApp::FinishFireBoltTrail(Projectile& projectile) {
+    if (!IsRegularFireBolt(projectile) || projectile.trail_samples.empty()) return;
+    state_.fire_bolt_impact_trails.push_back({projectile.pos, std::move(projectile.trail_samples)});
+}
 
+void GameApp::UpdateProjectileTrails(float dt) {
+    auto& trails = state_.fire_bolt_impact_trails;
+    for (auto& trail : trails) {
+        trail.remaining -= dt / Constants::kFireBoltTrailLifetimeSeconds;
+    }
+    trails.erase(std::remove_if(trails.begin(), trails.end(),
+                                [](const auto& trail) { return trail.remaining <= 0.0f; }),
+                 trails.end());
+
+    for (auto& projectile : state_.projectiles) {
         if (!projectile.alive || !IsRegularFireBolt(projectile)) {
             ClearTrailState(projectile.trail_samples, projectile.trail_distance_accumulator,
                             projectile.last_trail_sample_world, projectile.has_last_trail_sample_world);
             continue;
+        }
+        // The flame scrolls as the bolt pulls away from each sample. Carry the samples
+        // partway with it and slow their aging equally to preserve the taper and length.
+        constexpr float speed = Constants::kFireBoltTrailAnimationSpeed;
+        AgeTrailSamples(projectile.trail_samples, dt * speed, Constants::kFireBoltTrailLifetimeSeconds);
+        if (projectile.has_last_trail_sample_world) {
+            const Vector2 delta = Vector2Subtract(projectile.pos, projectile.last_trail_sample_world);
+            const Vector2 drift = Vector2Scale(delta, 1.0f - speed);
+            for (auto& sample : projectile.trail_samples) {
+                sample.world = Vector2Add(sample.world, drift);
+            }
+            projectile.last_trail_sample_world = Vector2Add(projectile.last_trail_sample_world, drift);
         }
         UpdateRibbonTrailSamples(projectile.trail_samples, projectile.trail_distance_accumulator,
                                  projectile.last_trail_sample_world, projectile.has_last_trail_sample_world,
@@ -9661,6 +9779,8 @@ void GameApp::HandlePlayerDeath(Player& victim, int killer_player_id, bool count
     victim.outside_zone_damage_accumulator = 0.0f;
     victim.action_state = PlayerActionState::Idle;
     victim.vel = {0.0f, 0.0f};
+    victim.knockback_remaining = {};
+    victim.knockback_ticks = 0;
     victim.status_effects.clear();
     event_queue_.Push(PlayerDiedEvent{victim.id, killer_player_id});
     PlaySfxIfVisible(sfx_player_death_.sound, sfx_player_death_.loaded, victim.pos);
@@ -10567,6 +10687,7 @@ void GameApp::UpdateProjectiles(float dt) {
             } else if (IsEarthSprayShot(projectile.animation_key)) {
                 SpawnEarthProjectileOverlay(projectile.pos, projectile.vel);
             } else {
+                if (!headless_) FinishFireBoltTrail(projectile);
                 SpawnProjectileExplosion(projectile, excluded_target_id);
             }
             projectile.alive = false;
@@ -11790,6 +11911,25 @@ void GameApp::ResolvePlayerCollisions() {
     }
 }
 
+// Shared by the fixed host tick, local prediction and unacknowledged input replay.
+// Remaining distance follows t², so each step is shorter and the last uses the exact remainder.
+void GameApp::AdvanceKnockback(Player& player) {
+    if (!player.alive || player.knockback_ticks <= 0) return;
+    const float ticks = static_cast<float>(player.knockback_ticks--);
+    const Vector2 delta = Vector2Scale(player.knockback_remaining, (2.0f * ticks - 1.0f) / (ticks * ticks));
+    player.knockback_remaining = Vector2Subtract(player.knockback_remaining, delta);
+
+    // Keep fast pushes and overlapping waves from tunneling through obstacles.
+    const int steps = std::max(1, static_cast<int>(std::ceil(Vector2Length(delta) / 4.0f)));
+    const Vector2 step = Vector2Scale(delta, 1.0f / steps);
+    for (int i = 0; i < steps; ++i) {
+        player.pos = Vector2Add(player.pos, step);
+        CollisionWorld::ResolvePlayerVsWorldLocal(state_.map, player, true);
+        ResolvePlayerVsMapObjects(player);
+        ResolvePlayerVsIceWallsLocal(player);
+    }
+}
+
 void GameApp::HandleMeleeHit(Player& attacker) {
     const AttackProfile* attack_profile = equipment_registry_.FindAttack(attacker.melee_profile_id);
     if (attack_profile == nullptr || attack_profile->kind != EquipmentActionKind::Melee) {
@@ -11828,15 +11968,9 @@ void GameApp::HandleMeleeHit(Player& attacker) {
         if (hit && target.alive && attack_profile->knockback_pixels > 0.0f) {
             Vector2 away = Vector2Normalize(Vector2Subtract(target.pos, attacker.pos));
             if (Vector2LengthSqr(away) < 0.0001f) away = {std::cos(rotation), std::sin(rotation)};
-            // Small steps keep the push from tunneling through thin obstacles.
-            const int steps = static_cast<int>(std::ceil(attack_profile->knockback_pixels / 4.0f));
-            const Vector2 step = Vector2Scale(away, attack_profile->knockback_pixels / steps);
-            for (int i = 0; i < steps; ++i) {
-                target.pos = Vector2Add(target.pos, step);
-                CollisionWorld::ResolvePlayerVsWorldLocal(state_.map, target, true);
-                ResolvePlayerVsMapObjects(target);
-                ResolvePlayerVsIceWallsLocal(target);
-            }
+            target.knockback_remaining = Vector2Add(target.knockback_remaining,
+                                                    Vector2Scale(away, attack_profile->knockback_pixels));
+            target.knockback_ticks = Constants::kKnockbackTicks;
         }
         attacker.melee_hit_target_ids.push_back(target.id);
     }
@@ -12971,7 +13105,7 @@ void GameApp::RenderFireSpiritTrailGeometry(bool debug_trail_geometry) {
         RenderAnimatedTrailRibbon(
             TrailRibbonView{spirit.trail_samples}, "fire_trail", sprite_metadata_, texture, render_time_seconds_,
             Constants::kFireSpiritTrailAnimationMode, Constants::kFireSpiritTrailHalfWidth,
-            [](const FireSpiritTrailSample& sample) {
+            [](const FireSpiritTrailSample& sample, size_t) {
                 return Constants::kFireSpiritTrailHalfWidth *
                        std::clamp(1.0f - sample.age_seconds / Constants::kFireSpiritTrailLifetimeSeconds, 0.0f, 1.0f);
             },
@@ -13786,6 +13920,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
         LightningSegment,
         GrapplingHookSegment,
         Projectile,
+        FireBoltImpactTrail,
         FireWaveSegment,
         FireSpiritIdle,
         FireSpiritTrail,
@@ -13828,6 +13963,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             case RenderKind::GrapplingHookSegment:
                 return 9;
             case RenderKind::Projectile:
+            case RenderKind::FireBoltImpactTrail:
                 return 10;
             case RenderKind::FireWaveSegment:
                 return 11;
@@ -14148,6 +14284,10 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             continue;
         }
         items.push_back({RenderKind::Projectile, state_.projectiles[i].pos.y, i});
+    }
+    for (size_t i = 0; i < state_.fire_bolt_impact_trails.size(); ++i) {
+        const auto impact = state_.fire_bolt_impact_trails[i].impact;
+        if (point_visible(impact)) items.push_back({RenderKind::FireBoltImpactTrail, impact.y, i});
     }
 
     const float fire_wave_sim_time = GetFireSpiritSimTimeSeconds();
@@ -14747,39 +14887,12 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 DrawTexturePro(texture, src, dst, {0.0f, anchor_y}, rotation, WHITE);
                 break;
             }
-            case RenderKind::Projectile: {
-                const Projectile& projectile = state_.projectiles[item.index];
-                if (has_texture && IsRegularFireBolt(projectile)) {
-                    RenderAnimatedTrailRibbon(
-                        TrailRibbonView{projectile.trail_samples, projectile.pos, Constants::kFireBoltTrailBasePointSpacing},
-                        "trail_firebolt", sprite_metadata_, texture, render_time_seconds_,
-                        Constants::kFireBoltTrailAnimationMode, Constants::kFireBoltTrailHalfWidth,
-                        [](const ProjectileTrailSample& sample) {
-                            return Constants::kFireBoltTrailHalfWidth *
-                                   std::clamp(1.0f - sample.age_seconds / Constants::kFireBoltTrailLifetimeSeconds,
-                                              0.0f, 1.0f);
-                        },
-                        settings_.show_trail_geometry, Color{255, 140, 48, 255});
-                }
-                const bool use_large_static = projectile.animation_key == "fire_storm_static_large";
-                const SpriteMetadataLoader* projectile_metadata =
-                    use_large_static ? (has_large_texture ? &sprite_metadata_96x96_ : nullptr)
-                                     : (has_texture ? &sprite_metadata_ : nullptr);
-                const Texture2D* projectile_texture =
-                    use_large_static ? (has_large_texture ? &large_texture : nullptr) : (has_texture ? &texture : nullptr);
-                if (projectile_metadata != nullptr && projectile_texture != nullptr &&
-                    projectile_metadata->HasAnimation(projectile.animation_key)) {
-                    const Rectangle src = InsetSourceRect(
-                        projectile_metadata->GetFrame(projectile.animation_key, "default", render_time_seconds_),
-                        Constants::kAtlasSampleInsetPixels);
-                    DrawProjectileSprite(projectile, *projectile_metadata, *projectile_texture, src, use_large_static);
-                } else {
-                    DrawCircleV(projectile.pos, projectile.radius,
-                                projectile.owner_team == Constants::kTeamRed ? Color{255, 92, 48, 255}
-                                                                             : Color{80, 180, 255, 255});
-                }
+            case RenderKind::Projectile:
+                RenderProjectile(state_.projectiles[item.index]);
                 break;
-            }
+            case RenderKind::FireBoltImpactTrail:
+                RenderFireBoltImpactTrail(state_.fire_bolt_impact_trails[item.index]);
+                break;
             case RenderKind::FireWaveSegment: {
                 if (!has_huge_texture || !sprite_metadata_128x128_.HasAnimation("fire_wave")) {
                     break;
@@ -15808,35 +15921,75 @@ void GameApp::RenderMeleeAttacks() {
     }
 }
 
-void GameApp::RenderProjectiles() {
-    const bool has_texture = sprite_metadata_.IsLoaded();
-    const Texture2D texture = sprite_metadata_.GetTexture();
-    const bool has_large_texture = sprite_metadata_96x96_.IsLoaded();
-    const Texture2D large_texture = sprite_metadata_96x96_.GetTexture();
+void GameApp::RenderFireBoltImpactTrail(const FireBoltImpactTrail& trail) {
+    if (!sprite_metadata_.IsLoaded()) return;
+    const TrailRibbonView ribbon{trail.samples, trail.impact, Constants::kFireBoltTrailBasePointSpacing};
+    // Contract around the impact without changing the ribbon UVs or selecting new frames.
+    const float scale = trail.remaining * (2.0f - trail.remaining);
+    rlPushMatrix();
+    rlTranslatef(trail.impact.x, trail.impact.y, 0);
+    rlScalef(scale, scale, 1);
+    rlTranslatef(-trail.impact.x, -trail.impact.y, 0);
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD,
+                              RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+    RenderAnimatedTrailRibbon(ribbon, "trail_firebolt", sprite_metadata_, sprite_metadata_.GetTexture(),
+                              render_time_seconds_, Constants::kFireBoltTrailAnimationMode,
+                              Constants::kFireBoltTrailHalfWidth, FireBoltTrailHalfWidth,
+                              settings_.show_trail_geometry, Color{255, 140, 48, 255},
+                              static_cast<unsigned char>(255 * scale), true);
+    EndBlendMode();
+    rlPopMatrix();
+}
 
-    for (const auto& projectile : state_.projectiles) {
-        if (!projectile.alive) {
-            continue;
-        }
-
-        const bool use_large_static = projectile.animation_key == "fire_storm_static_large";
-        const SpriteMetadataLoader* projectile_metadata =
-            use_large_static ? (has_large_texture ? &sprite_metadata_96x96_ : nullptr)
-                             : (has_texture ? &sprite_metadata_ : nullptr);
-        const Texture2D* projectile_texture =
-            use_large_static ? (has_large_texture ? &large_texture : nullptr) : (has_texture ? &texture : nullptr);
-        if (projectile_metadata != nullptr && projectile_texture != nullptr &&
-            projectile_metadata->HasAnimation(projectile.animation_key)) {
-            const Rectangle src = InsetSourceRect(
-                projectile_metadata->GetFrame(projectile.animation_key, "default", render_time_seconds_),
-                Constants::kAtlasSampleInsetPixels);
-            DrawProjectileSprite(projectile, *projectile_metadata, *projectile_texture, src, use_large_static);
-        } else {
-            DrawCircleV(projectile.pos, projectile.radius,
-                        projectile.owner_team == Constants::kTeamRed ? Color{255, 92, 48, 255}
-                                                                     : Color{80, 180, 255, 255});
-        }
+void GameApp::RenderProjectile(const Projectile& projectile) {
+    const bool large = IsStaticFireBolt(projectile);
+    const auto& metadata = large ? sprite_metadata_96x96_ : sprite_metadata_;
+    if (!metadata.IsLoaded() || !metadata.HasAnimation(projectile.animation_key)) {
+        DrawCircleV(projectile.pos, projectile.radius,
+                    projectile.owner_team == Constants::kTeamRed ? Color{255, 92, 48, 255} : Color{80, 180, 255, 255});
+        return;
     }
+    const auto& texture = metadata.GetTexture();
+    const Rectangle src = InsetSourceRect(metadata.GetFrame(projectile.animation_key, "default", render_time_seconds_),
+                                          Constants::kAtlasSampleInsetPixels);
+    if (!IsRegularFireBolt(projectile) || projectile.trail_samples.empty()) {
+        DrawProjectileSprite(projectile, metadata, texture, src, large);
+        return;
+    }
+
+    const TrailRibbonView ribbon{projectile.trail_samples, projectile.pos, Constants::kFireBoltTrailBasePointSpacing};
+    const auto draw_trail = [&]() {
+        RenderAnimatedTrailRibbon(ribbon, "trail_firebolt", metadata, texture, render_time_seconds_,
+                                  Constants::kFireBoltTrailAnimationMode, Constants::kFireBoltTrailHalfWidth,
+                                  FireBoltTrailHalfWidth, settings_.show_trail_geometry, Color{255, 140, 48, 255});
+    };
+    if (settings_.show_trail_geometry || firebolt_rect_loc_ < 0 || firebolt_frame_loc_ < 0 ||
+        firebolt_fade_axis_loc_ < 0 || ribbon.size() < 2) {
+        draw_trail();
+        DrawProjectileSprite(projectile, metadata, texture, src, false);
+        return;
+    }
+
+    DrawProjectileSprite(projectile, metadata, texture, src, false);
+    const Rectangle bounds = ProjectileSpriteBounds(projectile);
+    const Rectangle frame = {src.x / texture.width, src.y / texture.height,
+                             src.width / texture.width, src.height / texture.height};
+    // The opaque core spans 18 of the 32 texels in the fireball frame.
+    const float fade_length = bounds.width * (9.0f / 32.0f);
+    const Vector2 axis = Vector2Scale(ComputeTrailDirection(ribbon, ribbon.size() - 1), -1.0f / fade_length);
+    BeginShaderMode(firebolt_trail_shader_);
+    SetShaderValue(firebolt_trail_shader_, firebolt_rect_loc_, &bounds, SHADER_UNIFORM_VEC4);
+    SetShaderValue(firebolt_trail_shader_, firebolt_frame_loc_, &frame, SHADER_UNIFORM_VEC4);
+    SetShaderValue(firebolt_trail_shader_, firebolt_fade_axis_loc_, &axis, SHADER_UNIFORM_VEC2);
+    // Keep opaque world pixels opaque. Applying the RGB factors to alpha too
+    // would darken the overlap when the world texture is drawn to the screen.
+    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE_MINUS_SRC_ALPHA, RL_ONE, RL_ONE_MINUS_SRC_ALPHA, RL_FUNC_ADD,
+                              RL_FUNC_ADD);
+    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+    draw_trail();
+    EndBlendMode();
+    EndShaderMode();
 }
 
 void GameApp::RenderParticles() {
@@ -16282,10 +16435,10 @@ void GameApp::RenderBottomHud() {
             }
             const AttackProfile* attack_profile = GetPrimaryAttack(*local_player);
             if (slot_index == 0 && attack_profile && attack_profile->id == "magic_wave") {
-                const auto* fx = modular_player_asset_.GetLayerTexture("fx");
-                if (fx && modular_player_asset_.HasTag("fx", kWaveFxTag)) {
-                    const float impact = modular_player_asset_.GetTagFrameStartSeconds("fx", kWaveFxTag, 3);
-                    const Rectangle frame = modular_player_asset_.GetFrame("fx", kWaveFxTag, impact);
+                const auto* fx = modular_player_asset_.GetLayerTexture(kWaveFxLayer);
+                if (fx && modular_player_asset_.HasTag(kWaveFxLayer, kWaveFxTag)) {
+                    const float impact = modular_player_asset_.GetTagFrameStartSeconds(kWaveFxLayer, kWaveFxTag, 3);
+                    const Rectangle frame = modular_player_asset_.GetFrame(kWaveFxLayer, kWaveFxTag, impact);
                     // The slash occupies the right half of the 128 px frame.
                     const Rectangle arc = {frame.x + frame.width / 2, frame.y + frame.height / 2 - 12, 42, 42};
                     const float size = std::min(slot.width - 6 * scale, slot.height - 14 * scale);
@@ -16804,7 +16957,10 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
                 duration_seconds =
                     std::max(duration_seconds, modular_player_asset_.GetTagDurationSeconds(layer_name, attack_tag));
             }
-            duration_seconds = std::max(duration_seconds, modular_player_asset_.GetTagDurationSeconds("fx", attack_tag));
+            const float fx_duration = item == nullptr
+                ? modular_player_asset_.GetTagDurationSeconds(kWaveFxLayer, kWaveFxTag)
+                : modular_player_asset_.GetTagDurationSeconds("fx", attack_tag);
+            duration_seconds = std::max(duration_seconds, fx_duration);
         }
         duration_seconds = std::max(duration_seconds, attack_profile->active_window_seconds);
         if (duration_seconds <= 0.0f && !use_continuous_orientation) {
@@ -17236,9 +17392,9 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
     // Use the finished southwest animation and mirror it for southeast.
     const bool mirror = wave && tag == "wiz_sword_attack_se";
     const std::string body_tag = (mirror || (wave && tag == "wiz_sword_attack_s")) ? "wiz_sword_attack_sw" : tag;
-    const auto draw_layer = [&](const char* layer_name) {
+    const auto draw_layer = [&](const char* layer_name, const std::string& layer_tag, bool flip) {
         const bool is_main = std::strcmp(layer_name, "main") == 0;
-        if (!modular_player_asset_.HasTag(layer_name, body_tag)) {
+        if (!modular_player_asset_.HasTag(layer_name, layer_tag)) {
             return;
         }
         const int team_index = is_main ? player.team : -1;
@@ -17246,9 +17402,9 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
         if (texture == nullptr) {
             return;
         }
-        Rectangle src = InsetSourceRect(modular_player_asset_.GetFrame(layer_name, body_tag, modular_time),
+        Rectangle src = InsetSourceRect(modular_player_asset_.GetFrame(layer_name, layer_tag, modular_time),
                                         Constants::kAtlasSampleInsetPixels);
-        if (mirror) src.width = -src.width;
+        if (flip) src.width = -src.width;
         Rectangle dst = GetPlayerSpriteRect(draw_pos, layer_name);
         const Vector2 origin = {draw_pos.x - dst.x, draw_pos.y - dst.y};
         dst.x += origin.x;
@@ -17256,27 +17412,28 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
         DrawTexturePro(*texture, src, dst, origin, rotation, WHITE);
     };
 
-    draw_layer("main");
+    draw_layer("main", body_tag, mirror);
     if (player.alive) {
         for (const std::string& layer_name : GetEquippedModularLayers(player)) {
             if (layer_name == "main" || layer_name == "shadow" ||
                 (wave && (layer_name == "sword" || layer_name == "hammer"))) {
                 continue;
             }
-            draw_layer(layer_name.c_str());
+            draw_layer(layer_name.c_str(), body_tag, mirror);
         }
-        // The south slash FX is blank. Rotate the east arc about the melee origin
-        // for every wave direction, keeping the wizard's directional body frames.
-        const auto* fx = modular_player_asset_.GetLayerTexture("fx");
-        if (wave && fx && modular_player_asset_.HasTag("fx", kWaveFxTag)) {
-            const Rectangle src = modular_player_asset_.GetFrame("fx", kWaveFxTag, modular_time);
-            const float scale = Constants::kPlayerVisualScale * 1.125f;
-            const Rectangle dst = {draw_pos.x, draw_pos.y + Constants::kPlayerHitboxOffsetY - 4.0f,
-                                   src.width * scale, src.height * scale};
-            const Vector2 pivot = {dst.width * 0.5f, dst.height * 0.5f + 8.0f * scale};
-            DrawTexturePro(*fx, src, dst, pivot, swing->locked_target_angle_radians * RAD2DEG, WHITE);
+        if (!wave) {
+            draw_layer("fx", tag, false);
         } else {
-            draw_layer("fx");
+            // TODO: Temporary sprite override. Rotate the east FX_alt wave for every aim direction.
+            // FIXME: Use the matching directional sword tag once the remaining wave sprites are finished.
+            if (const auto* fx = modular_player_asset_.GetLayerTexture(kWaveFxLayer)) {
+                const Rectangle src = modular_player_asset_.GetFrame(kWaveFxLayer, kWaveFxTag, modular_time);
+                const float scale = Constants::kPlayerVisualScale;
+                const Rectangle dst = {draw_pos.x, draw_pos.y + Constants::kPlayerHitboxOffsetY - 4.0f,
+                                       src.width * scale, src.height * scale};
+                const Vector2 pivot = {dst.width * 0.5f, dst.height * 0.5f + 8.0f * scale};
+                DrawTexturePro(*fx, src, dst, pivot, swing->locked_target_angle_radians * RAD2DEG, WHITE);
+            }
         }
     }
 

@@ -7,7 +7,7 @@ namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 9;
+constexpr uint16_t kVersion = 10;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
@@ -423,6 +423,11 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteF32(player.pos_y);
         payload.WriteF32(player.vel_x);
         payload.WriteF32(player.vel_y);
+        payload.WriteU8(player.knockback_ticks);
+        if (player.knockback_ticks) {
+            payload.WriteF32(player.knockback_x);
+            payload.WriteF32(player.knockback_y);
+        }
         payload.WriteF32(player.aim_dir_x);
         payload.WriteF32(player.aim_dir_y);
         payload.WriteI32(player.hp);
@@ -827,6 +832,8 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         PlayerSnapshot player;
         if (!reader.ReadI32(player.id) || !reader.ReadI32(player.team) || !reader.ReadF32(player.pos_x) ||
             !reader.ReadF32(player.pos_y) || !reader.ReadF32(player.vel_x) || !reader.ReadF32(player.vel_y) ||
+            !reader.ReadU8(player.knockback_ticks) ||
+            (player.knockback_ticks && (!reader.ReadF32(player.knockback_x) || !reader.ReadF32(player.knockback_y))) ||
             !reader.ReadF32(player.aim_dir_x) || !reader.ReadF32(player.aim_dir_y) || !reader.ReadI32(player.hp) ||
             !reader.ReadI32(player.kills) || !reader.ReadI32(player.deaths) ||
             !reader.ReadI32(player.assists) || !reader.ReadF32(player.castle_energy) ||

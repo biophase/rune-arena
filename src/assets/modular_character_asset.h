@@ -27,6 +27,7 @@ struct ModularLayerAsset {
 
 struct ModularLayerLoadOptions {
     bool generate_team_variants = false;
+    bool skip_empty_tags = false;
     std::string palette_map_path;
     int team_count = 0;
     int source_team_index = 0;

@@ -75,6 +75,7 @@ struct GameState {
     std::vector<Player> players;
     std::vector<Rune> runes;
     std::vector<Projectile> projectiles;
+    std::vector<FireBoltImpactTrail> fire_bolt_impact_trails;
     std::vector<HotEarthSpray> hot_earth_sprays;
     std::vector<FireSpirit> fire_spirits;
     std::vector<FireWaveSegment> fire_wave_segments;

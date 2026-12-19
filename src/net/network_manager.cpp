@@ -25,6 +25,7 @@ void NetLog(const char* fmt, ...) {
 
 bool AreEqual(const PlayerSnapshot& a, const PlayerSnapshot& b) {
     return a.id == b.id && a.team == b.team && a.pos_x == b.pos_x && a.pos_y == b.pos_y && a.vel_x == b.vel_x &&
+           a.knockback_ticks == b.knockback_ticks && a.knockback_x == b.knockback_x && a.knockback_y == b.knockback_y &&
            a.vel_y == b.vel_y && a.aim_dir_x == b.aim_dir_x && a.aim_dir_y == b.aim_dir_y && a.hp == b.hp &&
            a.kills == b.kills && a.deaths == b.deaths && a.assists == b.assists &&
            a.castle_energy == b.castle_energy && a.alive == b.alive &&

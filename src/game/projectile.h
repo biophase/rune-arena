@@ -12,6 +12,12 @@ struct ProjectileTrailSample {
     float age_seconds = 0.0f;
 };
 
+struct FireBoltImpactTrail {
+    Vector2 impact;
+    std::vector<ProjectileTrailSample> samples;
+    float remaining = 1.0f;
+};
+
 struct Projectile {
     int id = -1;
     int owner_player_id = -1;

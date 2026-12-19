@@ -12,6 +12,9 @@ PlayerSnapshot BuildPlayerSnapshot(const Player& player) {
     snapshot.pos_y = player.pos.y;
     snapshot.vel_x = player.vel.x;
     snapshot.vel_y = player.vel.y;
+    snapshot.knockback_ticks = static_cast<uint8_t>(player.knockback_ticks);
+    snapshot.knockback_x = player.knockback_remaining.x;
+    snapshot.knockback_y = player.knockback_remaining.y;
     snapshot.aim_dir_x = player.aim_dir.x;
     snapshot.aim_dir_y = player.aim_dir.y;
     snapshot.hp = player.hp;
@@ -77,6 +80,8 @@ void ApplyPlayerSnapshot(Player* player, const PlayerSnapshot& snapshot, const s
     player->team = snapshot.team;
     player->pos = {snapshot.pos_x, snapshot.pos_y};
     player->vel = {snapshot.vel_x, snapshot.vel_y};
+    player->knockback_ticks = snapshot.knockback_ticks;
+    player->knockback_remaining = {snapshot.knockback_x, snapshot.knockback_y};
     player->aim_dir = {snapshot.aim_dir_x, snapshot.aim_dir_y};
     player->hp = snapshot.hp;
     player->kills = snapshot.kills;

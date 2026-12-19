@@ -44,7 +44,7 @@ void FireBoltSpell::Cast(GameState& state, EventQueue& event_queue) {
     if (static_variant_) {
         ConfigureLargeStaticFireBolt(projectile, false);
     }
-    projectile.emitter_enabled = true;
+    projectile.emitter_enabled = false;  // Temporarily disable smoke while keeping the flame ribbon.
     projectile.emitter_emit_every_frames = Constants::kProjectileSmokeEmitEveryFrames;
     projectile.emitter_frame_counter = 0;
     projectile.alive = true;

@@ -283,13 +283,13 @@ bool ModularCharacterAsset::LoadLayer(const std::string& layer_name, const std::
             TraceLog(LOG_ERROR, "Falling back to base texture for modular layer '%s'", layer_name.c_str());
         }
     }
-    UnloadImage(source_image);
 
     std::vector<Rectangle> frame_rects;
     std::vector<float> frame_durations_seconds;
     std::vector<ModularFrameEntry> frame_entries;
     if (!CollectFrameEntries(*frames_it, frame_entries)) {
         TraceLog(LOG_ERROR, "Invalid modular character frame list: %s", json_path.c_str());
+        UnloadImage(source_image);
         UnloadTexture(layer_asset.texture);
         return false;
     }
@@ -322,6 +322,18 @@ bool ModularCharacterAsset::LoadLayer(const std::string& layer_name, const std::
         }
     }
 
+    // Aseprite exports tags even for completely transparent directions. Preserve
+    // blank frames inside an animation so its timing matches the body layer.
+    const auto has_pixels = [&](const Rectangle& rect) {
+        const int right = std::min(source_image.width, static_cast<int>(rect.x + rect.width));
+        const int bottom = std::min(source_image.height, static_cast<int>(rect.y + rect.height));
+        for (int y = std::max(0, static_cast<int>(rect.y)); y < bottom; ++y) {
+            for (int x = std::max(0, static_cast<int>(rect.x)); x < right; ++x) {
+                if (GetImageColor(source_image, x, y).a != 0) return true;
+            }
+        }
+        return false;
+    };
     const auto frame_tags_it = meta_it->find("frameTags");
     if (frame_tags_it != meta_it->end() && frame_tags_it->is_array()) {
         for (const auto& tag_json : *frame_tags_it) {
@@ -353,12 +365,14 @@ bool ModularCharacterAsset::LoadLayer(const std::string& layer_name, const std::
                 }
             }
 
-            if (range.IsValid()) {
+            if (range.IsValid() && (!options.skip_empty_tags ||
+                                    std::any_of(range.frames.begin(), range.frames.end(), has_pixels))) {
                 layer_asset.tags.emplace(tag_name, std::move(range));
             }
         }
     }
 
+    UnloadImage(source_image);
     layer_asset.loaded = true;
 
     auto existing_it = layers_.find(layer_name);

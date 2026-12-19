@@ -6,6 +6,17 @@
 
 #include <raymath.h>
 
+#include "core/constants.h"
+#include "game/projectile.h"
+
+// The atlas frames are seamless strips. Close the open end even on the first
+// tick, when the two launch samples are the same age.
+inline float FireBoltTrailHalfWidth(const ProjectileTrailSample& sample, std::size_t index) {
+    if (index == 0) return 0.0f;
+    return Constants::kFireBoltTrailHalfWidth *
+           std::clamp(1.0f - sample.age_seconds / Constants::kFireBoltTrailLifetimeSeconds, 0.0f, 1.0f);
+}
+
 // Draw through the current projectile position without inserting a short-lived
 // point into the fixed-distance history used to sample the next frame.
 template <typename Sample>
