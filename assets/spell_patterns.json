@@ -23,6 +23,17 @@
     },
 
     "spell_patterns":{
+        "healing_field": {
+            "order_relevant": true,
+            "directions": {
+                "default": [
+                    [["E", null], [null, "w"]],
+                    [["w", null], [null, "E"]],
+                    [[null, "E"], ["w", null]],
+                    [[null, "w"], ["E", null]]
+                ]
+            }
+        },
         "hot_earth_spray": {
             "order_relevant": true,
             "directions": {

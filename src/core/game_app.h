@@ -164,6 +164,9 @@ class GameApp {
     void UpdateFireWaveSegments(float dt);
     void UpdateEmbersTileModifiers(float dt);
     void UpdatePlayerStatusEffects(Player& player, float dt);
+    bool CastHealingField(const SpellRuntimeMatch& match);
+    void UpdateHealingFields();
+    void RenderHealingPillar(const HealingPillar& pillar, float age);
     bool CastHotEarthSpray(const SpellRuntimeMatch& match);
     void EmitEarthShot(const MapObjectInstance& earth, const MapObjectInstance& fire);
     void SpawnEarthProjectileOverlay(Vector2 position, Vector2 travel_velocity);
@@ -388,6 +391,7 @@ class GameApp {
     void UpdateAudioFrame();
     void UpdateChargingLoopAudio();
     void UpdateEmbersLoopAudio();
+    void UpdateHealingFieldAudio(float dt);
     void UpdateLocalFootstepAudio();
     Vector2 GetRenderGrapplingHookHeadPosition(int hook_id, Vector2 fallback) const;
     Vector2 GetRenderFireSpiritPosition(int spirit_id, Vector2 fallback) const;
@@ -718,6 +722,8 @@ class GameApp {
     bool request_app_exit_ = false;
     bool show_network_debug_panel_ = true;
     bool network_debug_panel_minimized_ = false;
+    int hovered_world_rune_id_ = -1;
+    float world_rune_hover_seconds_ = 0;
     bool in_game_menu_open_ = false;
     enum class InGameMenuPage {
         Home,
@@ -956,6 +962,10 @@ class GameApp {
     LoadedSfx sfx_player_damaged_;
     LoadedSfx sfx_item_pickup_;
     LoadedSfx sfx_drink_potion_;
+    LoadedSfx sfx_healing_field_start_;
+    Music healing_field_loop_{};
+    bool has_healing_field_loop_ = false;
+    float healing_field_gain_ = 0.0f;
     LoadedSfx sfx_fire_spirit_launch_;
     LoadedSfx sfx_fire_storm_cast_;
     LoadedSfx sfx_fire_storm_impact_;

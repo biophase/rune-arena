@@ -7,7 +7,7 @@ namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 10;
+constexpr uint16_t kVersion = 11;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
@@ -407,6 +407,17 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
     payload.WriteBool(message.match_finished);
     payload.WriteI32(message.red_team_kills);
     payload.WriteI32(message.blue_team_kills);
+    const auto field_count = static_cast<uint16_t>(std::min<size_t>(message.healing_fields.size(), 65535));
+    payload.WriteU16(field_count);
+    for (size_t i = 0; i < field_count; ++i) {
+        const auto& cast = message.healing_fields[i];
+        payload.WriteI32(cast.id);
+        payload.WriteI32(cast.team);
+        payload.WriteF32(cast.center.x);
+        payload.WriteF32(cast.center.y);
+        payload.WriteBool(cast.descending);
+        payload.WriteF32(cast.start_seconds);
+    }
     payload.WriteU16(static_cast<uint16_t>(std::min<size_t>(message.kill_timeline.size(), 65535)));
     for (size_t i = 0; i < message.kill_timeline.size() && i < 65535; ++i) {
         payload.WriteF32(message.kill_timeline[i].elapsed_seconds);
@@ -813,6 +824,15 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         return std::nullopt;
     }
 
+    uint16_t field_count = 0;
+    if (!reader.ReadU16(field_count)) return std::nullopt;
+    for (uint16_t i = 0; i < field_count; ++i) {
+        HealingFieldCast cast;
+        if (!reader.ReadI32(cast.id) || !reader.ReadI32(cast.team) || !reader.ReadF32(cast.center.x) ||
+            !reader.ReadF32(cast.center.y) || !reader.ReadBool(cast.descending) ||
+            !reader.ReadF32(cast.start_seconds)) return std::nullopt;
+        out.healing_fields.push_back(cast);
+    }
     uint16_t kill_timeline_count = 0;
     if (!reader.ReadU16(kill_timeline_count)) return std::nullopt;
     out.kill_timeline.reserve(kill_timeline_count);

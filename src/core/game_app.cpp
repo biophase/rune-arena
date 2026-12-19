@@ -1099,7 +1099,7 @@ struct StatusEffectUiSpec {
 StatusEffectUiSpec GetStatusEffectUiSpec(StatusEffectType type) {
     switch (type) {
         case StatusEffectType::Regeneration:
-            return {"health_potion_small", true};
+            return {"heal_effect_bot", true};
         case StatusEffectType::ManaRegeneration:
             return {"mana_potion", true};
         case StatusEffectType::Stunned:
@@ -2929,6 +2929,7 @@ void GameApp::LoadAudioAssets() {
     load_sfx(sfx_player_death_, Constants::kSfxPlayerDeathPath, Constants::kSfxVolumePlayerDeath);
     load_sfx(sfx_player_damaged_, Constants::kSfxPlayerDamagedPath, Constants::kSfxVolumePlayerDamaged);
     load_sfx(sfx_item_pickup_, Constants::kSfxItemPickupPath, Constants::kSfxVolumeItemPickup);
+    load_sfx(sfx_healing_field_start_, Constants::kHealingFieldStartPath, Constants::kHealingFieldStartVolume);
     load_sfx(sfx_drink_potion_, Constants::kSfxDrinkPotionPath, Constants::kSfxVolumeDrinkPotion);
     load_sfx(sfx_fire_spirit_launch_, Constants::kSfxFireSpiritLaunchPath, Constants::kSfxVolumeFireSpiritLaunch);
     load_sfx(sfx_fire_storm_cast_, Constants::kSfxFireStormCastPath, Constants::kSfxVolumeFireStormCast);
@@ -2977,6 +2978,8 @@ void GameApp::LoadAudioAssets() {
         }
     };
 
+    load_music(healing_field_loop_, has_healing_field_loop_, Constants::kHealingFieldLoopPath);
+    healing_field_loop_.looping = true;
     load_music(fire_storm_ambient_, has_fire_storm_ambient_, Constants::kFireStormAmbientPath);
     if (has_fire_storm_ambient_) {
         SeekMusicStream(fire_storm_ambient_, Constants::kFireStormAmbientLoopStartSeconds);
@@ -3075,6 +3078,13 @@ void GameApp::UnloadAudioAssets() {
     unload_sfx(sfx_player_damaged_);
     unload_sfx(sfx_item_pickup_);
     unload_sfx(sfx_drink_potion_);
+    unload_sfx(sfx_healing_field_start_);
+    if (has_healing_field_loop_) {
+        StopMusicStream(healing_field_loop_);
+        UnloadMusicStream(healing_field_loop_);
+        has_healing_field_loop_ = false;
+        healing_field_gain_ = 0.0f;
+    }
     unload_sfx(sfx_fire_spirit_launch_);
     unload_sfx(sfx_fire_storm_cast_);
     unload_sfx(sfx_fire_storm_impact_);
@@ -3171,6 +3181,7 @@ void GameApp::UpdateAudioFrame() {
     UpdateLocalFootstepAudio();
     UpdateChargingLoopAudio();
     UpdateEmbersLoopAudio();
+    UpdateHealingFieldAudio(GetFrameTime());
     const bool should_play_outside_game_bgm = app_screen_ != AppScreen::InMatch;
     const bool should_play_in_match_bgm = app_screen_ == AppScreen::InMatch;
 
@@ -3428,6 +3439,33 @@ void GameApp::UpdateChargingLoopAudio() {
         charging_loop_crossfade_active_ = false;
         charging_loop_crossfade_elapsed_seconds_ = 0.0f;
     }
+}
+
+void GameApp::UpdateHealingFieldAudio(float dt) {
+    if (app_screen_ != AppScreen::InMatch) {
+        if (sfx_healing_field_start_.loaded && IsSoundPlaying(sfx_healing_field_start_.sound))
+            StopSound(sfx_healing_field_start_.sound);
+        if (has_healing_field_loop_ && IsMusicStreamPlaying(healing_field_loop_)) StopMusicStream(healing_field_loop_);
+        healing_field_gain_ = 0.0f;
+        return;
+    }
+    if (!has_healing_field_loop_) return;
+
+    // Share one stream across visible casts. The visual-only tail grants no healing.
+    const float now = GetFireSpiritSimTimeSeconds();
+    const auto& fields = state_.healing_fields;
+    const bool audible = std::any_of(fields.begin(), fields.end(), [&](const HealingField& field) {
+        const float age = now - field.cast.start_seconds;
+        return age >= 0 && age < HealingField::kDuration && IsWorldPointInsideCameraView(field.cast.center);
+    });
+    healing_field_gain_ = std::clamp(healing_field_gain_ + (audible ? dt / 0.4f : -dt / 0.25f), 0.0f, 1.0f);
+    if (healing_field_gain_ == 0.0f) {
+        if (IsMusicStreamPlaying(healing_field_loop_)) StopMusicStream(healing_field_loop_);
+        return;
+    }
+    SetMusicVolume(healing_field_loop_, settings_.sfx_volume * Constants::kHealingFieldLoopVolume * healing_field_gain_);
+    if (!IsMusicStreamPlaying(healing_field_loop_)) PlayMusicStream(healing_field_loop_);
+    UpdateMusicStream(healing_field_loop_);
 }
 
 void GameApp::UpdateEmbersLoopAudio() {
@@ -5424,6 +5462,7 @@ bool GameApp::BeginHostSimulation(uint32_t seed) {
 
     state_.players.clear();
     state_.runes.clear();
+    state_.healing_fields.clear();
     state_.hot_earth_sprays.clear();
     state_.projectiles.clear();
     state_.fire_bolt_impact_trails.clear();
@@ -6206,6 +6245,20 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
             projectile.has_last_trail_sample_world = previous_it->second.has_last_trail_sample_world;
         }
         state_.projectiles.push_back(projectile);
+    }
+    auto& fields = state_.healing_fields;
+    fields.erase(std::remove_if(fields.begin(), fields.end(), [&](const HealingField& field) {
+        return std::none_of(snapshot.healing_fields.begin(), snapshot.healing_fields.end(),
+                            [&](const auto& cast) { return cast.id == field.cast.id; });
+    }), fields.end());
+    for (const auto& cast : snapshot.healing_fields) {
+        if (std::none_of(fields.begin(), fields.end(), [&](const auto& field) { return field.cast.id == cast.id; })) {
+            fields.push_back({cast, {}, {}});
+            // Joining a match in progress should only bring in the ambient loop.
+            if (snapshot.simulation_time_seconds - cast.start_seconds < 0.5f) {
+                PlaySfxIfVisible(sfx_healing_field_start_.sound, sfx_healing_field_start_.loaded, cast.center);
+            }
+        }
     }
     last_snapshot_simulation_time_seconds_ = snapshot.simulation_time_seconds;
     last_snapshot_received_local_time_seconds_ = GetTime();
@@ -7012,6 +7065,7 @@ void GameApp::BroadcastHostSnapshot() {
     snapshot.base_snapshot_id = 0;
     snapshot.is_delta = false;
     snapshot.simulation_time_seconds = state_.match.elapsed_seconds;
+    for (const auto& field : state_.healing_fields) snapshot.healing_fields.push_back(field.cast);
     snapshot.time_remaining = state_.match.time_remaining;
     snapshot.zone_enabled = state_.match.zone_enabled;
     snapshot.shrink_tiles_per_second = state_.match.shrink_tiles_per_second;
@@ -7209,6 +7263,7 @@ void GameApp::SimulateHostGameplay(float dt) {
     }
 
     UpdateProjectiles(dt);
+    UpdateHealingFields();
     UpdateHotEarthSprays(dt);
     if (!headless_) UpdateProjectileTrails(dt);
     UpdateGrapplingHooks(dt);
@@ -13921,6 +13976,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
         GrapplingHookSegment,
         Projectile,
         FireBoltImpactTrail,
+        HealingPillar,
         FireWaveSegment,
         FireSpiritIdle,
         FireSpiritTrail,
@@ -13975,6 +14031,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 return 14;
             case RenderKind::FireStormArc:
                 return 15;
+            case RenderKind::HealingPillar:
             case RenderKind::Particle:
                 return 16;
             case RenderKind::HammerImpact:
@@ -14290,7 +14347,21 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
         if (point_visible(impact)) items.push_back({RenderKind::FireBoltImpactTrail, impact.y, i});
     }
 
-    const float fire_wave_sim_time = GetFireSpiritSimTimeSeconds();
+    const float effect_time_seconds = GetFireSpiritSimTimeSeconds();
+    if (pass == DepthSortedRenderPass::OverInfluenceOverlay && !state_.healing_fields.empty() &&
+        sprite_metadata_.HasAnimation("healing_field_pillar")) {
+        for (size_t i = 0; i < state_.healing_fields.size(); ++i) {
+            auto& field = state_.healing_fields[i];
+            const float age = effect_time_seconds - field.cast.start_seconds;
+            if (age < 0 || age >= HealingField::kVisualDuration || !point_visible(field.cast.center)) continue;
+            field.DrawGlow(state_.map.cell_size, age);
+            if (field.pillars.empty()) field.GeneratePillars(state_.map.cell_size);
+            for (size_t j = 0; j < field.pillars.size(); ++j) {
+                if (age >= field.pillars[j].end_age) continue;
+                items.push_back({RenderKind::HealingPillar, field.pillars[j].base.y, i, j});
+            }
+        }
+    }
     if (network_manager_.IsHost()) {
         for (size_t i = 0; i < state_.fire_wave_segments.size(); ++i) {
             const FireWaveSegment& segment = state_.fire_wave_segments[i];
@@ -14298,7 +14369,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 continue;
             }
             const Vector2 center =
-                GetRenderFireWaveCenterPosition(segment.id, GetFireWaveCenterWorld(segment, fire_wave_sim_time));
+                GetRenderFireWaveCenterPosition(segment.id, GetFireWaveCenterWorld(segment, effect_time_seconds));
             if (!point_visible(center) && !point_visible(segment.origin_world)) {
                 continue;
             }
@@ -14313,7 +14384,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
         }
         for (const auto& [source_spirit_id, visual] : remote_fire_wave_start_visuals_) {
             const float simulation_time_seconds =
-                GetRemoteFireWaveVisualSimulationTime(source_spirit_id, fire_wave_sim_time);
+                GetRemoteFireWaveVisualSimulationTime(source_spirit_id, effect_time_seconds);
             const float animation_time_seconds =
                 std::max(0.0f, simulation_time_seconds - visual.message.start_time_seconds);
             if (visual_duration_seconds > 0.0f && animation_time_seconds >= visual_duration_seconds) {
@@ -15091,6 +15162,11 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                 const float size = Constants::kFireStormStormProjectileSize;
                 Rectangle dst = {world_pos.x, world_pos.y, size, size};
                 DrawTexturePro(texture, src, SnapRect(dst), {size * 0.5f, size * 0.5f}, arc.rotation_degrees, WHITE);
+                break;
+            }
+            case RenderKind::HealingPillar: {
+                const auto& field = state_.healing_fields[item.index];
+                RenderHealingPillar(field.pillars[item.aux_index], effect_time_seconds - field.cast.start_seconds);
                 break;
             }
             case RenderKind::Particle: {
@@ -16212,13 +16288,23 @@ void GameApp::RenderBottomHud() {
             DrawCircleV(center, radius, badge_fill);
 
             if (sprite_metadata_.IsLoaded() && spec.animation != nullptr && sprite_metadata_.HasAnimation(spec.animation)) {
-                const float animation_time = render_time_seconds_;
-                const Rectangle src =
-                    InsetSourceRect(sprite_metadata_.GetFrame(spec.animation, "default", animation_time),
-                                    Constants::kAtlasSampleInsetPixels);
-                const float icon_size = icon_diameter * 1.44f;
-                Rectangle icon_dst = {center.x - icon_size * 0.5f, center.y - icon_size * 0.5f, icon_size, icon_size};
-                DrawTexturePro(sprite_metadata_.GetTexture(), src, SnapRect(icon_dst), {0, 0}, 0.0f, WHITE);
+                const Rectangle frame = sprite_metadata_.GetFrame(spec.animation, "default", render_time_seconds_);
+                if (status.type == StatusEffectType::Regeneration) {
+                    // The particle column at x=11 rises one texel per frame. Offset the
+                    // two crops by half a cycle so one cross is always fully visible.
+                    const float texel = 1.5f * scale;
+                    for (int i = 0; i < 2; ++i) {
+                        const Rectangle src{frame.x + 10, frame.y + 9 + 4 * i, 3, 7};
+                        const Rectangle dst{center.x + (4 * i - 3.5f) * texel, center.y - 3.5f * texel,
+                                            3 * texel, 7 * texel};
+                        DrawTexturePro(sprite_metadata_.GetTexture(), src, SnapRect(dst), {0, 0}, 0.0f, WHITE);
+                    }
+                } else {
+                    const Rectangle src = InsetSourceRect(frame, Constants::kAtlasSampleInsetPixels);
+                    const float icon_size = icon_diameter * 1.44f;
+                    Rectangle icon_dst = {center.x - icon_size * 0.5f, center.y - icon_size * 0.5f, icon_size, icon_size};
+                    DrawTexturePro(sprite_metadata_.GetTexture(), src, SnapRect(icon_dst), {0, 0}, 0.0f, WHITE);
+                }
             } else {
                 DrawCircleV(center, radius * 0.45f, Color{180, 184, 196, 255});
             }
@@ -16242,6 +16328,8 @@ void GameApp::RenderBottomHud() {
     const int total_slots = Constants::kHudTotalSlotCount;
     const float volatile_low_mana_pulse =
         0.25f + 0.25f * std::sin(render_time_seconds_ * (2.0f * PI * Constants::kHudVolatileLowManaBlinkHz));
+    RuneType hovered_rune = RuneType::None;
+    Rectangle tooltip_anchor{};
     bool show_inventory_edit_hint = false;
     bool drag_drop_completed = false;
     bool inventory_slot_clicked = false;
@@ -16326,6 +16414,11 @@ void GameApp::RenderBottomHud() {
 
         if (is_rune_slot) {
             const RuneType rune_type = local_player->rune_slots[slot_index];
+            if (hovered) {
+                hovered_rune = rune_type;
+                tooltip_anchor = slot;
+                tooltip_anchor.y = hud_y;
+            }
             const char* animation = GetRuneSpriteAnimationKey(rune_type);
             if (rune_type != RuneType::None && sprite_metadata_.IsLoaded() && sprite_metadata_.HasAnimation(animation)) {
                 const Rectangle src =
@@ -16490,7 +16583,7 @@ void GameApp::RenderBottomHud() {
         }
     }
 
-    if (show_inventory_edit_hint && !local_player->inventory_mode) {
+    if (show_inventory_edit_hint && !local_player->inventory_mode && hovered_rune == RuneType::None) {
         const char* hint_text = near_allied_castle ? "Press Tab for loadout" : "Press Tab to edit";
         const int hint_font_size = static_cast<int>(std::roundf(9.0f * scale));
         const int hint_padding_x = static_cast<int>(std::roundf(8.0f * scale));
@@ -16587,6 +16680,10 @@ void GameApp::RenderBottomHud() {
             const bool has_capacity = equipped || equipped_count < GetCastleLoadoutCapacity(allied_castle->level);
             const bool can_press_equip = level_unlocked && !equipped && has_capacity;
             const Rectangle row_rect = {panel_x + 10.0f, row_y + 2.0f, panel_w - 20.0f, 32.0f};
+            if (CheckCollisionPointRec(mouse, row_rect)) {
+                hovered_rune = row.rune_type;
+                tooltip_anchor = row_rect;
+            }
             if (equipped) {
                 DrawRectangleRec(row_rect, Color{58, 150, 76, 84});
                 DrawRectangleLinesEx(row_rect, 1.0f, Color{104, 208, 120, 220});
@@ -16656,6 +16753,39 @@ void GameApp::RenderBottomHud() {
             }
             row_y += 40.0f;
         }
+    }
+
+    if (in_game_menu_open_ || chat_input_active_ || local_player->ui_dragging_slot) return;
+    // Keep tooltips out of the way while aiming or sweeping across the arena.
+    const Rune* world_rune = nullptr;
+    if (!local_player->inventory_mode && !local_player->rune_placing_mode && mouse.y < hud_y &&
+        !CheckCollisionPointRec(mouse, MinimapBounds(state_.map, panel))) {
+        const auto cell = WorldToCell(GetScreenToWorld2D(mouse, camera_));
+        for (const auto& rune : state_.runes) {
+            if (rune.active && rune.cell == cell) {
+                world_rune = &rune;
+                break;
+            }
+        }
+    }
+    const int rune_id = world_rune ? world_rune->id : -1;
+    if (rune_id != hovered_world_rune_id_) {
+        hovered_world_rune_id_ = rune_id;
+        world_rune_hover_seconds_ = 0;
+    }
+    if (world_rune && (world_rune_hover_seconds_ += GetFrameTime()) >= 0.45f) {
+        hovered_rune = world_rune->rune_type;
+        const Vector2 center = GetWorldToScreen2D(CellToWorldCenter(world_rune->cell), camera_);
+        const float side = state_.map.cell_size * camera_.zoom;
+        tooltip_anchor = {center.x - side / 2, center.y - side / 2, side, side};
+    }
+    if (hovered_rune != RuneType::None) {
+        std::string hint;
+        if (show_inventory_edit_hint) {
+            hint = "Press " + BindingToString(controls_bindings_.toggle_inventory_mode) +
+                   (near_allied_castle ? " for loadout" : " to edit");
+        }
+        DrawRuneTooltip(hovered_rune, tooltip_anchor, IsInfluenceZoneSystemEnabled(), hint);
     }
 }
 
@@ -17174,6 +17304,10 @@ bool GameApp::TryEquipItem(Player& player, const std::string& item_id, const Map
 }
 
 void GameApp::RegisterSpellRuntimes() {
+    spell_runtime_registry_.Register("healing_field",
+                                     [this](const SpellRuntimeMatch& match, const SpellRuntimeContext&) {
+                                         return CastHealingField(match);
+                                     });
     spell_runtime_registry_.Register("hot_earth_spray",
                                      [this](const SpellRuntimeMatch& match, const SpellRuntimeContext&) {
                                          return CastHotEarthSpray(match);

@@ -344,20 +344,26 @@ void TestCountdownSnapshots() {
         event.payload = binary::EncodeSnapshotPacket(snapshot);
         loop->events.push_back(std::move(event));
     };
+    snapshot.healing_fields.push_back({18, 1, {64, 96}, true, 0.0f});
     send(1, 600);
     const auto json = ServerSnapshotFromJson(ToJson(snapshot));
     CHECK(json && json->start_countdown_ticks == 600);
+    CHECK(json->healing_fields.size() == 1 && json->healing_fields[0].center.y == 96);
     // A client still loading the map can receive several snapshots at once.
     send(2, 419);
     client.Poll();
     const auto waiting = client.ConsumeLatestSnapshot();
     CHECK(waiting && !waiting->match_running && waiting->start_countdown_ticks == 419);
+    CHECK(waiting->healing_fields.size() == 1 && waiting->healing_fields[0].id == 18);
+    CHECK(waiting->healing_fields[0].descending && waiting->healing_fields[0].center.x == 64);
+    snapshot.healing_fields.clear();
     snapshot.simulation_time_seconds = 0.1f;
     send(3, 0);
     client.Poll();
     const auto playing = client.ConsumeLatestSnapshot();
     CHECK(playing && playing->match_running && playing->start_countdown_ticks == 0);
     CHECK(playing->simulation_time_seconds == snapshot.simulation_time_seconds);
+    CHECK(playing->healing_fields.empty());
 }
 
 void TestHostControl() {
@@ -624,6 +630,84 @@ struct BotScenarioTests {
         CHECK(enemy.knockback_ticks == 0 && enemy.knockback_remaining.x == 0);
     }
 
+    static void CheckHealingField() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 12;
+        state.map.tiles.assign(144, TileType::Grass);
+        const auto place = [&](int dx, int dy, bool earth_last) {
+            state.runes.clear();
+            state.healing_fields.clear();
+            const GridCoord earth{5, 5}, water{5 + dx, 5 + dy};
+            state.runes.push_back({1, 0, 1, water, RuneType::Water, earth_last ? 1 : 2, true});
+            state.runes.push_back({2, 0, 1, earth, RuneType::Earth, earth_last ? 2 : 1, true});
+            app.CheckSpellPatterns({0, 1, earth_last ? earth : water, earth_last ? RuneType::Earth : RuneType::Water, 2});
+        };
+        place(2, 2, true);
+        CHECK(state.healing_fields.empty());
+        place(1, 0, true);
+        CHECK(state.healing_fields.empty());
+        for (int dx : {-1, 1}) for (int dy : {-1, 1}) {
+            place(dx, dy, false);
+            CHECK(state.healing_fields.empty());
+            place(dx, dy, true);
+            CHECK(state.healing_fields.size() == 1);
+            CHECK(!state.runes[0].active && !state.runes[1].active);
+            const auto& field = state.healing_fields.front();
+            const auto c = field.cast.center;
+            CHECK(c.x == 176 + dx * 16 && c.y == 176 + dy * 16);
+            CHECK(field.Contains({c.x + dx * 38, c.y + dy * 38}, 32));
+            CHECK(!field.Contains({c.x + dx * 39, c.y + dy * 39}, 32));
+            CHECK(field.Contains({c.x + dx * 11, c.y - dy * 11}, 32));
+            CHECK(!field.Contains({c.x + dx * 12, c.y - dy * 12}, 32));
+        }
+        auto& field = state.healing_fields.front();
+        CHECK(field.pillars.empty());
+        field.GeneratePillars(32);
+        CHECK(!field.pillars.empty());
+        for (const auto& pillar : field.pillars) CHECK(field.Contains(pillar.base, 32));
+        state.players.resize(4);
+        for (int i = 0; i < 4; ++i) {
+            auto& p = state.players[i];
+            p.id = i;
+            p.alive = i != 3;
+            p.team = i == 2 ? 2 : 1;
+            p.pos = field.cast.center;
+            p.hp = 50;
+        }
+        auto& caster = state.players[0];
+        auto& ally = state.players[1];
+        ally.pos = {};
+        app.UpdateHealingFields();
+        CHECK(caster.status_effects.size() == 1 && ally.status_effects.empty());
+        CHECK(state.players[2].status_effects.empty() && state.players[3].status_effects.empty());
+        caster.pos = {};
+        app.UpdateHealingFields();
+        caster.pos = ally.pos = field.cast.center;
+        state.match.elapsed_seconds = 5.9f;
+        app.UpdateHealingFields();
+        CHECK(caster.status_effects.size() == 1 && ally.status_effects.size() == 1);
+        state.match.elapsed_seconds = 6;
+        state.players[3].alive = true;
+        app.UpdateHealingFields();
+        CHECK(state.players[3].status_effects.empty());
+        CHECK(state.healing_fields.size() == 1);
+        for (const auto& pillar : field.pillars) {
+            CHECK(pillar.end_age >= HealingField::kDuration && pillar.end_age <= HealingField::kVisualDuration);
+            const float cycles = (pillar.end_age + pillar.animation_offset) / HealingField::kPillarCycle;
+            CHECK(std::abs(cycles - std::round(cycles)) < 1e-5f);
+        }
+        state.match.elapsed_seconds = HealingField::kVisualDuration;
+        app.UpdateHealingFields();
+        CHECK(state.healing_fields.empty());
+        for (int i = 0; i < 360; ++i) app.UpdatePlayerStatusEffects(ally, 1.0f / 60);
+        CHECK(ally.hp == 62);
+        place(1, 1, true);
+        app.UpdateHealingFields();
+        CHECK(caster.status_effects.size() == 2);
+    }
+
     static void CheckSprayLaneCoverage() {
         GameApp app(false, true);
         app.InitializeHeadlessAssets();
@@ -717,6 +801,7 @@ struct BotScenarioTests {
         CheckMagicWave();
         CheckKnockbackPrediction();
         CheckMapVaseDrops();
+        CheckHealingField();
         CheckSprayLaneCoverage();
         CheckSprayAnimations();
         GameApp app(false, true);

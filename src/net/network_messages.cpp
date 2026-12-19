@@ -246,6 +246,12 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
     out["base_snapshot_id"] = message.base_snapshot_id;
     out["is_delta"] = message.is_delta;
     out["simulation_time_seconds"] = Quantize2(message.simulation_time_seconds);
+    out["healing_fields"] = nlohmann::json::array();
+    for (const auto& cast : message.healing_fields) {
+        out["healing_fields"].push_back({{"id", cast.id}, {"team", cast.team}, {"x", cast.center.x},
+                                         {"y", cast.center.y}, {"descending", cast.descending},
+                                         {"start_seconds", cast.start_seconds}});
+    }
     out["time_remaining"] = message.time_remaining;
     out["zone_enabled"] = message.zone_enabled;
     out["shrink_tiles_per_second"] = message.shrink_tiles_per_second;
@@ -601,6 +607,13 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
     out.base_snapshot_id = json.value("base_snapshot_id", 0);
     out.is_delta = json.value("is_delta", false);
     out.simulation_time_seconds = json.value("simulation_time_seconds", 0.0f);
+    if (json.contains("healing_fields") && json["healing_fields"].is_array()) {
+        for (const auto& cast : json["healing_fields"]) {
+            out.healing_fields.push_back({cast.value("id", -1), cast.value("team", 0),
+                                          {cast.value("x", 0.0f), cast.value("y", 0.0f)},
+                                          cast.value("descending", false), cast.value("start_seconds", 0.0f)});
+        }
+    }
     out.time_remaining = json.value("time_remaining", 0.0f);
     out.zone_enabled = json.value("zone_enabled", true);
     out.shrink_tiles_per_second = json.value("shrink_tiles_per_second", 0.0f);

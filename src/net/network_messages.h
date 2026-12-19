@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "game/healing_field.h"
 #include "game/match_state.h"
 
 struct ClientInputMessage {
@@ -397,6 +398,7 @@ struct ServerSnapshotMessage {
     std::vector<int> removed_projectile_ids;
     std::vector<FireSpiritSnapshot> fire_spirits;
     std::vector<int> removed_fire_spirit_ids;
+    std::vector<HealingFieldCast> healing_fields;
     std::vector<FireWaveSegmentSnapshot> fire_wave_segments;
     std::vector<int> removed_fire_wave_segment_ids;
     std::vector<EmbersTileModifierSnapshot> embers_tile_modifiers;

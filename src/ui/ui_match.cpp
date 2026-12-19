@@ -7,6 +7,7 @@
 #include <raylib.h>
 
 #include "core/constants.h"
+#include "gameplay/rune_rules.h"
 
 namespace {
 constexpr Color kBlue{120, 170, 255, 255}, kRed{255, 120, 120, 255};
@@ -84,6 +85,66 @@ std::array<int, 2> CastleTeamOrder(const GameState& state) {
 int RosterBottom(const GameState& state, int team) {
     const auto layout = TeamLayout(state, team);
     return kTableTop + (1 + layout.rows) * layout.row_height + 6;
+}
+
+void DrawRuneTooltip(RuneType type, Rectangle anchor, bool show_volatile, const std::string& hint) {
+    const char* name;
+    const char* description;
+    switch (type) {
+        case RuneType::Fire:
+            name = "Fire Rune";
+            description = "Place beside Fire to launch a Fire Bolt.";
+            break;
+        case RuneType::Water:
+            name = "Water Rune";
+            description = "Place beside Water to cast an Ice Wave.";
+            break;
+        case RuneType::Earth:
+            name = "Earth Rune";
+            description = "Traps nearby enemies in roots.";
+            break;
+        case RuneType::Catalyst:
+            name = "Catalyst Rune";
+            description = "Spend one charge near your castle to power it.";
+            break;
+        case RuneType::FireStormDummy:
+            name = "Fire Storm Rune";
+            description = "Turns passing Fire Bolts into stunning bolts.";
+            break;
+        default:
+            return;
+    }
+
+    constexpr Color mana{Constants::kHudManaBarR, Constants::kHudManaBarG, Constants::kHudManaBarB, 255};
+    const float cost = GetRuneManaCost(type);
+    const char* price = show_volatile && cost > 0
+                            ? TextFormat("%g mana  /  %g volatile", cost, cost * Constants::kRuneVolatileManaMultiplier)
+                            : TextFormat("%g mana", cost);
+    const int body = GetScreenWidth() < 1000 ? 13 : 16;
+    const float title = body + 4.0f;
+    const Font font = GetFontDefault();
+    constexpr float spacing = 3.0f;
+    const int name_width = static_cast<int>(std::ceil(MeasureTextEx(font, name, title, spacing).x)) + 1;
+    const int pad = 10;
+    const int width = 2 * pad + std::max({name_width + 22 + MeasureText(price, body),
+                                          MeasureText(description, body), MeasureText(hint.c_str(), body)});
+    const int height = 2 * pad + title + 6 + body + (hint.empty() ? 0 : body + 5);
+    // Wide anchors are castle rows. Keep their equip buttons and labels clear.
+    const bool left = anchor.width > anchor.height * 2 && anchor.x >= width + 20;
+    const int x = std::clamp(int(left ? anchor.x - width - 16 : anchor.x + (anchor.width - width) / 2),
+                             4, std::max(4, GetScreenWidth() - width - 4));
+    int y = int(left ? anchor.y + (anchor.height - height) / 2 : anchor.y - height - 8);
+    if (y < 4) y = int(anchor.y + anchor.height + 8);
+    y = std::clamp(y, 4, std::max(4, GetScreenHeight() - height - 4));
+    DrawRectangle(x, y, width, height, Color{19, 24, 31, 248});
+    DrawRectangleLines(x, y, width, height, kBorder);
+    // Embolden the built-in pixel font with a one-pixel overstrike.
+    for (int dx : {0, 1}) {
+        DrawTextEx(font, name, {float(x + pad + dx), float(y + pad)}, title, spacing, RAYWHITE);
+    }
+    DrawText(price, x + width - pad - MeasureText(price, body), y + pad + 2, body, mana);
+    DrawText(description, x + pad, y + pad + title + 6, body, Color{218, 225, 236, 255});
+    if (!hint.empty()) DrawText(hint.c_str(), x + pad, y + height - pad - body, body, kMuted);
 }
 
 float MatchHudScale(int screen_width) {

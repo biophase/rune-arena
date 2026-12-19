@@ -469,6 +469,8 @@ constexpr std::array<const char*, 5> kSfxFootstepDirtPaths = {
     "assets/sfx/ogg/SFX/Footsteps/Dirt/Dirt Walk 5.ogg",
 };
 constexpr const char* kEmbersLoopPath = "assets/sfx/EM_FIRE_HOLD_4s.ogg";
+constexpr const char* kHealingFieldStartPath = "assets/sfx/sound-field-start.mp3";
+constexpr const char* kHealingFieldLoopPath = "assets/sfx/sound-field-loop.mp3";
 constexpr const char* kFireStormAmbientPath = "assets/sfx/EM_FIRE_HOLD_4s.ogg";
 constexpr const char* kChargingLoopPath = "assets/sfx/charge_sfx_loop.wav";
 constexpr const char* kBgmForestDayPath = "assets/sfx/ogg/BGS Loops/Forest Day/Forest Day.ogg";
@@ -505,6 +507,8 @@ constexpr float kSfxVolumeIceWaveImpact = 0.72f;
 constexpr float kSfxVolumeHammerSwing = 0.72f;
 constexpr float kSfxVolumeHammerImpact = 0.80f;
 constexpr float kSfxVolumeFootstepDirt = 0.50f;
+constexpr float kHealingFieldStartVolume = 1.25f;
+constexpr float kHealingFieldLoopVolume = 0.36f;
 constexpr float kFireStormAmbientVolume = 0.42f;
 constexpr float kFireStormAmbientLoopStartSeconds = 0.20f;
 constexpr float kFireStormAmbientLoopEndSeconds = 3.10f;

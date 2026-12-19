@@ -20,6 +20,7 @@
 #include "game/map_object.h"
 #include "game/explosion.h"
 #include "game/lightning_effect.h"
+#include "game/healing_field.h"
 #include "game/match_state.h"
 #include "game/player.h"
 #include "game/projectile.h"
@@ -76,6 +77,7 @@ struct GameState {
     std::vector<Rune> runes;
     std::vector<Projectile> projectiles;
     std::vector<FireBoltImpactTrail> fire_bolt_impact_trails;
+    std::vector<HealingField> healing_fields;
     std::vector<HotEarthSpray> hot_earth_sprays;
     std::vector<FireSpirit> fire_spirits;
     std::vector<FireWaveSegment> fire_wave_segments;

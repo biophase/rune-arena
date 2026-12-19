@@ -439,6 +439,8 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     out.base_snapshot_id = 0;
     out.is_delta = false;
     out.simulation_time_seconds = delta.simulation_time_seconds;
+    // Small, complete list of active casts, including an empty list on expiry.
+    out.healing_fields = delta.healing_fields;
     out.time_remaining = delta.time_remaining;
     out.zone_enabled = delta.zone_enabled;
     out.shrink_tiles_per_second = delta.shrink_tiles_per_second;
