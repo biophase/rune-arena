@@ -46,5 +46,5 @@ struct Rune {
     bool fire_storm_pending_removal = false;
     bool castle_charging = false;
     int castle_id = -1;
-    float castle_charge_elapsed_seconds = 0.0f;
+    double castle_charge_elapsed_seconds = 0.0;
 };

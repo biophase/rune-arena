@@ -254,6 +254,7 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
     out["arena_radius_world"] = message.arena_radius_world;
     out["arena_center_world_x"] = message.arena_center_world_x;
     out["arena_center_world_y"] = message.arena_center_world_y;
+    out["start_countdown_ticks"] = message.start_countdown_ticks;
     out["match_running"] = message.match_running;
     out["match_finished"] = message.match_finished;
     out["red_team_kills"] = message.red_team_kills;
@@ -280,6 +281,9 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"aim_dir_y", Quantize2(player.aim_dir_y)},
             {"hp", player.hp},
             {"kills", player.kills},
+            {"deaths", player.deaths},
+            {"assists", player.assists},
+            {"castle_energy", player.castle_energy},
             {"alive", player.alive},
             {"facing", player.facing},
             {"action_state", player.action_state},
@@ -602,6 +606,7 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
     out.arena_radius_world = json.value("arena_radius_world", 0.0f);
     out.arena_center_world_x = json.value("arena_center_world_x", 0.0f);
     out.arena_center_world_y = json.value("arena_center_world_y", 0.0f);
+    out.start_countdown_ticks = json.value("start_countdown_ticks", uint16_t{0});
     out.match_running = json.value("match_running", false);
     out.match_finished = json.value("match_finished", false);
     out.red_team_kills = json.value("red_team_kills", 0);
@@ -630,6 +635,9 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             player.aim_dir_y = item.value("aim_dir_y", 0.0f);
             player.hp = item.value("hp", 100);
             player.kills = item.value("kills", 0);
+            player.deaths = item.value("deaths", 0);
+            player.assists = item.value("assists", 0);
+            player.castle_energy = item.value("castle_energy", 0.0f);
             player.alive = item.value("alive", true);
             player.facing = item.value("facing", 0);
             player.action_state = item.value("action_state", 0);
@@ -1035,7 +1043,7 @@ nlohmann::json ToJson(const LobbyStateMessage& message) {
     }
     out["players"] = nlohmann::json::array();
     for (const auto& player : message.players) {
-        out["players"].push_back({{"player_id", player.player_id}, {"name", player.name}});
+        out["players"].push_back({{"player_id", player.player_id}, {"name", player.name}, {"team", player.team}});
     }
     return out;
 }
@@ -1061,6 +1069,7 @@ std::optional<LobbyStateMessage> LobbyStateFromJson(const nlohmann::json& json) 
             LobbyPlayerInfo info;
             info.player_id = item.value("player_id", -1);
             info.name = item.value("name", std::string{});
+            info.team = item.value("team", Constants::kTeamRed);
             out.players.push_back(info);
         }
     }

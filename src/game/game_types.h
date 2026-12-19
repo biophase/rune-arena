@@ -30,6 +30,7 @@ enum class RuneType {
 enum class MatchModeType {
     MostKillsTimed = 0,
     BestOfKills = 1,
+    CastleCharge = 2,
 };
 
 enum class SlotFamily {

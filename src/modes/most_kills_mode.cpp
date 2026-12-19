@@ -21,7 +21,7 @@ void MostKillsMode::Update(GameState& state, EventQueue& event_queue, float dt) 
         return;
     }
 
-    state.match.time_remaining = std::max(0.0f, state.match.time_remaining - dt);
+    state.match.time_remaining = std::max(0.0, state.match.time_remaining - dt);
     if (state.match.time_remaining <= 0.0f) {
         state.match.match_running = false;
         state.match.match_finished = true;
@@ -33,10 +33,10 @@ bool MostKillsMode::IsFinished(const GameState& state) const { return state.matc
 
 int MostKillsMode::GetWinningTeam(const GameState& state) const {
     if (state.match.red_team_kills > state.match.blue_team_kills) {
-        return 0;
+        return Constants::kTeamRed;
     }
     if (state.match.blue_team_kills > state.match.red_team_kills) {
-        return 1;
+        return Constants::kTeamBlue;
     }
     return -1;
 }

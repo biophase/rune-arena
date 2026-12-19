@@ -24,6 +24,12 @@ struct Player {
 
     int hp = Constants::kMaxHp;
     int kills = 0;
+    int deaths = 0;
+    int assists = 0;
+    // Host-only damage history for the current life.
+    struct RecentAttacker { int player_id; float time; };
+    std::vector<RecentAttacker> recent_attackers;
+    double castle_energy = 0.0;
     bool alive = true;
     bool awaiting_respawn = false;
     float respawn_remaining = 0.0f;

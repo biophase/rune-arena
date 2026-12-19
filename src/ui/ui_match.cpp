@@ -2,34 +2,179 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 #include <raylib.h>
 
 #include "core/constants.h"
 
-void DrawMatchHud(const GameState& state, int local_player_id) {
-    int local_team = Constants::kTeamBlue;
-    for (const auto& player : state.players) {
-        if (player.id == local_player_id) {
-            local_team = player.team;
-            break;
-        }
+namespace {
+constexpr Color kBlue{120, 170, 255, 255}, kRed{255, 120, 120, 255};
+constexpr Color kBorder{72, 82, 96, 255}, kMuted{180, 188, 205, 255};
+
+constexpr int kTableTop = 78;
+struct RosterLayout {
+    int rows;
+    int row_height;
+};
+
+RosterLayout TeamLayout(const GameState& state, int team) {
+    const int rows = int(std::count_if(state.players.begin(), state.players.end(),
+                                       [team](const Player& player) { return player.team == team; }));
+    return {rows, std::clamp(190 / (1 + rows), 11, 19)};
+}
+
+void TableText(const char* text, int x, int y, int font, Color color, bool centered = false) {
+    if (centered) x -= MeasureText(text, font) / 2;
+    for (int dx : {-1, 1}) {
+        for (int dy : {-1, 1}) DrawText(text, x + dx, y + dy, font, Color{9, 13, 20, 220});
     }
-    const int enemy_team = local_team == Constants::kTeamBlue ? Constants::kTeamRed : Constants::kTeamBlue;
-    const auto find_castle = [&](int team) -> const CastleState* {
-        for (const auto& castle : state.castles) {
-            if (castle.team == team) {
-                return &castle;
+    DrawText(text, x, y, font, color);
+}
+
+void DrawRoster(const GameState& state, Rectangle panel, int team) {
+    const int left = int(panel.x) + 10;
+    const int column = std::min(36, int(panel.width) / 7);
+    const int kills = int(panel.x + panel.width) - column * 5 / 2 - 5;
+    const Color accent = TeamUiColor(team);
+    const int row_height = TeamLayout(state, team).row_height;
+    const int font = std::max(10, row_height - 3);
+    TableText("Name", left, kTableTop, font, accent);
+    TableText("K", kills, kTableTop, font, accent, true);
+    TableText("D", kills + column, kTableTop, font, accent, true);
+    TableText("A", kills + 2 * column, kTableTop, font, accent, true);
+    int y = kTableTop + row_height;
+    for (const Player& player : state.players) {
+        if (player.team != team) continue;
+        const Color color = player.alive ? RAYWHITE : kMuted;
+        const char* name = player.name.empty() ? TextFormat("Player %d", player.id) : player.name.c_str();
+        const int name_width = kills - column / 2 - left - 3;
+        const bool clip = MeasureText(name, font) > name_width;
+        if (clip) BeginScissorMode(left - 1, y - 1, name_width, row_height);
+        TableText(name, left, y, font, player.id == state.local_player_id ? Color{255, 227, 139, 255} : color);
+        if (clip) EndScissorMode();
+        TableText(TextFormat("%d", player.kills), kills, y, font, color, true);
+        TableText(TextFormat("%d", player.deaths), kills + column, y, font, color, true);
+        TableText(TextFormat("%d", player.assists), kills + 2 * column, y, font, color, true);
+        y += row_height;
+    }
+}
+
+const CastleState* CastleForTeam(const GameState& state, int team) {
+    for (const auto& castle : state.castles) {
+        if (castle.team == team) return &castle;
+    }
+    return nullptr;
+}
+}  // namespace
+
+const char* TeamDisplayName(int team) { return team == Constants::kTeamRed ? "Red" : "Blue"; }
+Color TeamUiColor(int team) { return team == Constants::kTeamRed ? kRed : kBlue; }
+
+std::array<int, 2> CastleTeamOrder(const GameState& state) {
+    const auto* blue = CastleForTeam(state, Constants::kTeamBlue);
+    const auto* red = CastleForTeam(state, Constants::kTeamRed);
+    // On vertical maps put the northern castle first.
+    if (red && blue && std::tie(red->cell.x, red->cell.y) < std::tie(blue->cell.x, blue->cell.y)) {
+        return {Constants::kTeamRed, Constants::kTeamBlue};
+    }
+    return {Constants::kTeamBlue, Constants::kTeamRed};
+}
+
+int RosterBottom(const GameState& state, int team) {
+    const auto layout = TeamLayout(state, team);
+    return kTableTop + (1 + layout.rows) * layout.row_height + 6;
+}
+
+float MatchHudScale(int screen_width) {
+    // Reserve equal margins so the hotbar remains centered with the map on its left.
+    const float map_margin = std::clamp(screen_width * 0.15f, 80.f, 160.f);
+    return std::clamp((screen_width - 2 * map_margin) / Constants::kHudPanelWidth, 0.9f, Constants::kHudScale);
+}
+
+Rectangle MinimapBounds(const MapData& map, Rectangle hud) {
+    if (map.width <= 0 || map.height <= 0 || hud.x <= 16) return {};
+    const float scale = std::min({(hud.x - 16) / map.width, hud.height / map.height, 260.0f / map.width});
+    const float w = std::round(map.width * scale), h = std::round(map.height * scale);
+    return {std::round(hud.x - 10 - w), std::round(hud.y + (hud.height - h) / 2), w, h};
+}
+
+Vector2 MinimapPosition(const MapData& map, Rectangle bounds, Vector2 world) {
+    return {bounds.x + bounds.width * std::clamp(world.x / (map.width * map.cell_size), 0.f, 1.f),
+            bounds.y + bounds.height * std::clamp(world.y / (map.height * map.cell_size), 0.f, 1.f)};
+}
+
+void DrawMinimap(const GameState& state, Rectangle hud, const Texture2D* preview) {
+    const auto& map = state.map;
+    const Rectangle bounds = MinimapBounds(map, hud);
+    if (bounds.width < 1 || bounds.height < 1 || map.cell_size <= 0) return;
+    DrawRectangleRec({bounds.x - 3, bounds.y - 3, bounds.width + 6, bounds.height + 6}, Color{16, 20, 27, 235});
+    if (preview) {
+        // The lobby preview fits the full map in a square. Crop the letterboxing.
+        const float scale = std::min(float(preview->width) / map.width, float(preview->height) / map.height);
+        const float w = map.width * scale, h = map.height * scale;
+        const Rectangle src{(preview->width - w) / 2, (preview->height - h) / 2, w, h};
+        DrawTexturePro(*preview, src, bounds, {}, 0, Color{190, 196, 205, 255});
+    } else {
+        DrawRectangleRec(bounds, Color{93, 110, 63, 255});
+        const float w = bounds.width / map.width, h = bounds.height / map.height;
+        for (int y = 0; y < map.height; ++y) {
+            for (int x = 0; x < map.width; ++x) {
+                if (map.GetTile({x, y}) == TileType::Water)
+                    DrawRectangleRec({bounds.x + x * w, bounds.y + y * h, w, h}, Color{37, 91, 128, 255});
             }
         }
-        return nullptr;
+    }
+    DrawRectangleLinesEx(bounds, 1, kBorder);
+    for (const auto& castle : state.castles) {
+        const auto p = MinimapPosition(map, bounds, map.CellCenterWorld(castle.cell));
+        DrawRectangle(int(p.x) - 5, int(p.y) - 5, 11, 11, BLACK);
+        DrawRectangle(int(p.x) - 4, int(p.y) - 4, 9, 9, TeamUiColor(castle.team));
+    }
+    const float radius = std::clamp(std::min(bounds.width, bounds.height) / 25, 2.5f, 4.f);
+    // Pin the local wizard first. Separate coincident markers at spawns and in melee.
+    std::vector<Vector2> occupied;
+    occupied.reserve(state.players.size());
+    const auto place = [&](Vector2 point) {
+        const float gap = radius * 2 + 1;
+        const auto free = [&](Vector2 p) {
+            for (Vector2 other : occupied) {
+                const float dx = other.x - p.x, dy = other.y - p.y;
+                if (dx * dx + dy * dy < gap * gap - 0.01f) return false;
+            }
+            return true;
+        };
+        if (free(point)) return point;
+        // Try small offsets first so nearly separated players stay close to their true position.
+        constexpr Vector2 directions[] = {{0,-1}, {0,1}, {1,0}, {-1,0}, {1,-1}, {-1,1}, {-1,-1}, {1,1}};
+        for (float step = gap / 4; step <= gap * 2; step += gap / 4) {
+            for (const auto& dir : directions) {
+                const Vector2 p{point.x + dir.x * step, point.y + dir.y * step};
+                if (CheckCollisionPointRec(p, bounds) && free(p)) return p;
+            }
+        }
+        return point;
     };
-    const CastleState* own_castle = find_castle(local_team);
-    const CastleState* enemy_castle = find_castle(enemy_team);
+    for (bool local : {true, false}) {
+        for (const auto& player : state.players) {
+            if ((player.id == state.local_player_id) != local) continue;
+            const auto p = place(MinimapPosition(map, bounds, player.pos));
+            occupied.push_back(p);
+            if (local) DrawCircleV(p, radius + 3, WHITE);
+            DrawCircleV(p, radius + 1.4f, BLACK);
+            DrawCircleV(p, radius, player.team == Constants::kTeamRed ? Color{255, 66, 65, 255} : Color{61, 152, 255, 255});
+            if (!player.alive) DrawCircleV(p, radius * 0.6f, BLACK);
+        }
+    }
+}
 
+void DrawMatchHud(const GameState& state) {
+    const auto [left_team, right_team] = CastleTeamOrder(state);
     const int screen_w = GetScreenWidth();
-    const Rectangle left_panel = {12.0f, 10.0f, 320.0f, 62.0f};
-    const Rectangle right_panel = {static_cast<float>(screen_w) - 332.0f, 10.0f, 320.0f, 62.0f};
+    const float panel_width = std::min(320.0f, screen_w * 0.5f - 115.0f);
+    const Rectangle left_panel = {12.0f, 10.0f, panel_width, 62.0f};
+    const Rectangle right_panel = {screen_w - panel_width - 12.0f, 10.0f, panel_width, 62.0f};
+    const bool castle_mode = state.match.mode_type == MatchModeType::CastleCharge;
     const Rectangle center_panel = {static_cast<float>(screen_w / 2 - 96), 10.0f, 192.0f, 46.0f};
 
     auto draw_castle_panel = [&](const Rectangle& rect, const CastleState* castle, bool right_align) {
@@ -38,7 +183,7 @@ void DrawMatchHud(const GameState& state, int local_player_id) {
         if (castle == nullptr) {
             return;
         }
-        const float bar_x = right_align ? rect.x + 56.0f : rect.x + 12.0f;
+        const float bar_x = rect.x + 12.0f;
         const float bar_w = rect.width - 128.0f;
         const float bar_y = rect.y + 12.0f;
         const float ratio =
@@ -47,7 +192,7 @@ void DrawMatchHud(const GameState& state, int local_player_id) {
                 : 0.0f;
         DrawRectangleRec({bar_x, bar_y, bar_w, 12.0f}, Color{52, 58, 68, 255});
         DrawRectangleRec({bar_x, bar_y, bar_w * ratio, 12.0f},
-                         right_align ? Color{208, 96, 96, 255} : Color{104, 160, 242, 255});
+                         castle->team == Constants::kTeamRed ? Color{208, 96, 96, 255} : Color{104, 160, 242, 255});
         DrawRectangleLinesEx({bar_x, bar_y, bar_w, 12.0f}, 1.0f, Color{16, 18, 24, 255});
         const std::string energy_text =
             TextFormat("%d / %d", static_cast<int>(std::round(castle->energy_into_current_level)),
@@ -56,124 +201,180 @@ void DrawMatchHud(const GameState& state, int local_player_id) {
                                  ? static_cast<int>(rect.x + rect.width - 12.0f - MeasureText(energy_text.c_str(), 16))
                                  : static_cast<int>(bar_x + bar_w + 8.0f);
         DrawText(energy_text.c_str(), energy_x, static_cast<int>(rect.y + 8.0f), 16, RAYWHITE);
-        const std::string level_text = TextFormat("Castle level: %d", castle->level);
+        const std::string level_text = castle_mode
+            ? TextFormat("%s  Lv %d   %.2f", TeamDisplayName(castle->team), castle->level, castle->total_energy)
+            : TextFormat("%s Castle  Lv %d", TeamDisplayName(castle->team), castle->level);
         const int level_x = right_align
                                 ? static_cast<int>(rect.x + rect.width - 12.0f - MeasureText(level_text.c_str(), 18))
                                 : static_cast<int>(rect.x + 12.0f);
-        DrawText(level_text.c_str(), level_x, static_cast<int>(rect.y + 32.0f), 18, RAYWHITE);
+        DrawText(level_text.c_str(), level_x, static_cast<int>(rect.y + 32.0f), 18, TeamUiColor(castle->team));
     };
 
-    draw_castle_panel(left_panel, own_castle, false);
-    draw_castle_panel(right_panel, enemy_castle, true);
+    draw_castle_panel(left_panel, CastleForTeam(state, left_team), false);
+    draw_castle_panel(right_panel, CastleForTeam(state, right_team), true);
+
+    DrawRoster(state, left_panel, left_team);
+    DrawRoster(state, right_panel, right_team);
 
     DrawRectangleRec(center_panel, Color{0, 0, 0, 148});
     DrawRectangleLinesEx(center_panel, 1.0f, Color{72, 82, 96, 255});
-    if (state.match.mode_type == MatchModeType::BestOfKills) {
-        DrawText(TextFormat("Best Of: %d", state.match.best_of_target_kills), static_cast<int>(center_panel.x + 18.0f),
-                 static_cast<int>(center_panel.y + 8.0f), 18, RAYWHITE);
-    } else {
-        const int total_seconds = std::max(0, static_cast<int>(state.match.time_remaining));
-        DrawText(TextFormat("Time: %d:%02d", total_seconds / 60, total_seconds % 60),
-                 static_cast<int>(center_panel.x + 28.0f), static_cast<int>(center_panel.y + 8.0f), 18, RAYWHITE);
-    }
-    DrawText(TextFormat("Blue %d  Red %d", state.match.blue_team_kills, state.match.red_team_kills),
-             static_cast<int>(center_panel.x + 20.0f), static_cast<int>(center_panel.y + 26.0f), 14, RAYWHITE);
+    const int total_seconds = std::max(0, static_cast<int>(std::ceil(state.match.time_remaining)));
+    const char* clock = state.match.mode_type == MatchModeType::BestOfKills
+        ? TextFormat("Best Of: %d", state.match.best_of_target_kills)
+        : TextFormat("Time: %d:%02d", total_seconds / 60, total_seconds % 60);
+    DrawText(clock, (screen_w - MeasureText(clock, 18)) / 2, static_cast<int>(center_panel.y + 8.0f), 18, RAYWHITE);
+    const auto kills = [&](int team) {
+        return team == Constants::kTeamRed ? state.match.red_team_kills : state.match.blue_team_kills;
+    };
+    const char* objective = castle_mode ? "First to castle Lv 5" :
+        TextFormat("%s %d  %s %d", TeamDisplayName(left_team), kills(left_team), TeamDisplayName(right_team), kills(right_team));
+    DrawText(objective, (screen_w - MeasureText(objective, 14)) / 2, static_cast<int>(center_panel.y + 26.0f), 14,
+             RAYWHITE);
 }
 
+namespace {
+void DrawTeamSummary(const GameState& state, Rectangle rect, int team, int rows) {
+    const bool blue = team == Constants::kTeamBlue;
+    const Color accent = blue ? kBlue : kRed;
+    const int left = int(rect.x) + 14, right = int(rect.x + rect.width) - 14;
+    const int top = int(rect.y), bottom = top + int(rect.height);
+    DrawRectangleRec(rect, Color{26, 31, 38, 220});
+    DrawRectangleLinesEx(rect, 1, kBorder);
+    DrawText(blue ? "Blue Team" : "Red Team", left, top + 10, 22, accent);
+    const bool castle_mode = state.match.mode_type == MatchModeType::CastleCharge;
+    const char* heading = castle_mode ? "Energy" : "Kills";
+    DrawText(heading, right - MeasureText(heading, 16), top + 13, 16, kMuted);
+
+    const int count = int(std::count_if(state.players.begin(), state.players.end(),
+                                        [team](const Player& p) { return p.team == team; }));
+    const int row_height = std::min(28, (bottom - top - 80) / std::max(1, rows));
+    const int font = std::clamp(row_height - 4, 14, 20);
+    const int visible = std::max(1, (bottom - top - 80) / std::max(18, row_height));
+    static int offset[Constants::kTeamCount] = {};
+    auto& first = offset[team];
+    if (CheckCollisionPointRec(GetMousePosition(), rect)) first -= int(GetMouseWheelMove());
+    first = std::clamp(first, 0, std::max(0, count - visible));
+    if (count > visible) {
+        DrawText(TextFormat("%d-%d / %d", first + 1, first + visible, count), left + 130, top + 13, 16, kMuted);
+    }
+    int row = -first;
+    for (const auto& player : state.players) {
+        if (player.team != team) continue;
+        if (row >= visible) break;
+        if (row >= 0) {
+            const int y = top + 42 + row * std::max(18, row_height);
+            const auto* name = player.name.empty() ? TextFormat("Player %d", player.id) : player.name.c_str();
+            const auto* score = castle_mode ? TextFormat("%.2f", player.castle_energy) : TextFormat("%d", player.kills);
+            const int score_x = right - MeasureText(score, font);
+            BeginScissorMode(left, y, score_x - left - 12, font + 4);
+            DrawText(name, left, y, font, RAYWHITE);
+            EndScissorMode();
+            DrawText(score, score_x, y, font, RAYWHITE);
+        }
+        ++row;
+    }
+    DrawLine(left, bottom - 36, right, bottom - 36, kBorder);
+    const int kills = blue ? state.match.blue_team_kills : state.match.red_team_kills;
+    const char* total = TextFormat("Total kills   %d", kills);
+    if (castle_mode) {
+        for (const auto& castle : state.castles) {
+            if (castle.team == team) total = TextFormat("Lv %d    %.2f energy    %d kill%s",
+                                                       castle.level, castle.total_energy, kills, kills == 1 ? "" : "s");
+        }
+    }
+    DrawText(total, left, bottom - 27, MeasureText(total, 18) > right - left ? 14 : 18, accent);
+}
+
+void DrawProgress(const GameState& state, Rectangle rect) {
+    const auto& match = state.match;
+    const bool castle = match.mode_type == MatchModeType::CastleCharge;
+    DrawRectangleRec(rect, Color{26, 31, 38, 220});
+    DrawRectangleLinesEx(rect, 1, kBorder);
+    DrawText(castle ? "Castle energy" : "Team kills", int(rect.x) + 14, int(rect.y) + 10, 20, RAYWHITE);
+    const auto [left_team, right_team] = CastleTeamOrder(state);
+    DrawText(TeamDisplayName(left_team), int(rect.x + rect.width) - 136, int(rect.y) + 12, 16, TeamUiColor(left_team));
+    DrawText(TeamDisplayName(right_team), int(rect.x + rect.width) - 64, int(rect.y) + 12, 16, TeamUiColor(right_team));
+    const Rectangle plot{rect.x + 62, rect.y + 44, rect.width - 92, rect.height - 70};
+    float high = float(std::max(1, std::max(match.red_team_kills, match.blue_team_kills)));
+    if (castle) {
+        high = 1;
+        for (const auto& c : state.castles) high = std::max(high, float(c.total_energy));
+    }
+    const int capacity = std::max(1, int(plot.height / 26));
+    const float interval = high / capacity;
+    const float scale = std::pow(10.0f, std::max(0.0f, std::floor(std::log10(interval))));
+    float step = scale;
+    for (float multiple : {1.0f, 2.0f, 2.5f, 5.0f, 10.0f}) {
+        step = std::ceil(scale * multiple);
+        if (step >= interval) break;
+    }
+    const int ticks = int(std::ceil(high / step));
+    high = ticks * step;
+    for (int i = 0; i <= ticks; ++i) {
+        const float y = plot.y + plot.height * (1 - float(i) / ticks);
+        DrawLineEx({plot.x, y}, {plot.x + plot.width, y}, 1, kBorder);
+        const auto* label = TextFormat("%.0f", i * step);
+        DrawText(label, int(plot.x) - 8 - MeasureText(label, 14), int(y) - 7, 14, kMuted);
+    }
+    const float duration = std::max(1.0f, match.elapsed_seconds);
+    const auto segment = [&](float t0, float t1, float a, float b, Color color) {
+        DrawLineEx({plot.x + plot.width * t0 / duration, plot.y + plot.height * (1 - a / high)},
+                   {plot.x + plot.width * t1 / duration, plot.y + plot.height * (1 - b / high)}, 2.5f, color);
+    };
+    if (castle) {
+        for (size_t i = 1; i < match.charge_timeline.size(); ++i) {
+            const auto& a = match.charge_timeline[i - 1];
+            const auto& b = match.charge_timeline[i];
+            segment(a.elapsed_seconds, b.elapsed_seconds, a.red_energy, b.red_energy, kRed);
+            segment(a.elapsed_seconds, b.elapsed_seconds, a.blue_energy, b.blue_energy, kBlue);
+        }
+    } else {
+        for (size_t i = 1; i < match.kill_timeline.size(); ++i) {
+            const auto& a = match.kill_timeline[i - 1];
+            const auto& b = match.kill_timeline[i];
+            segment(a.elapsed_seconds, b.elapsed_seconds, a.red_team_kills, b.red_team_kills, kRed);
+            segment(a.elapsed_seconds, b.elapsed_seconds, a.blue_team_kills, b.blue_team_kills, kBlue);
+        }
+    }
+    for (int i = 0; i <= 4; ++i) {
+        const int seconds = int(std::round(duration * i / 4));
+        const auto* label = TextFormat("%d:%02d", seconds / 60, seconds % 60);
+        DrawText(label, int(plot.x + plot.width * i / 4) - MeasureText(label, 14) / 2, int(plot.y + plot.height) + 6, 14, kMuted);
+    }
+}
+}  // namespace
+
 void DrawPostMatch(const GameState& state, int winning_team) {
-    const int w = GetScreenWidth();
-    const int h = GetScreenHeight();
+    const int w = GetScreenWidth(), h = GetScreenHeight();
     DrawRectangle(0, 0, w, h, Color{13, 15, 19, 255});
-
-    const Rectangle panel = {static_cast<float>(w / 2 - 520), 44.0f, 1040.0f, static_cast<float>(h - 120)};
+    const float width = std::min(1040, w - 32);
+    const Rectangle panel{(w - width) / 2, 20, width, float(h - 130)};
     DrawRectangleRec(panel, Color{20, 24, 30, 245});
-    DrawRectangleLinesEx(panel, 1.0f, Color{80, 88, 102, 255});
+    DrawRectangleLinesEx(panel, 1, kBorder);
 
-    const char* title = "Match Summary";
-    const char* winner = "Draw";
-    if (winning_team == Constants::kTeamRed) {
-        winner = "Red Team Wins";
-    } else if (winning_team == Constants::kTeamBlue) {
-        winner = "Blue Team Wins";
-    }
+    const auto* winner = winning_team == Constants::kTeamRed ? "Red Team Wins" :
+                         winning_team == Constants::kTeamBlue ? "Blue Team Wins" : "Draw";
+    const bool castle = state.match.mode_type == MatchModeType::CastleCharge;
+    const bool goal = castle && std::any_of(state.castles.begin(), state.castles.end(),
+                        [](const auto& c) { return c.level >= Constants::kCastleVictoryLevel; });
+    const auto* title = castle ? (goal ? "Castle Charge   /   Level 5" : "Castle Charge   /   Time up") : "Match Summary";
+    DrawText(title, int(panel.x) + 20, int(panel.y) + 18, 26, RAYWHITE);
+    DrawText(winner, int(panel.x + width) - 20 - MeasureText(winner, 24), int(panel.y) + 20, 24, Color{255, 228, 120, 255});
 
-    DrawText(title, static_cast<int>(panel.x + 24.0f), static_cast<int>(panel.y + 18.0f), 34, RAYWHITE);
-    DrawText(winner, static_cast<int>(panel.x + 24.0f), static_cast<int>(panel.y + 58.0f), 24, Color{255, 228, 120, 255});
+    const int blue_count = int(std::count_if(state.players.begin(), state.players.end(),
+                               [](const Player& p) { return p.team == Constants::kTeamBlue; }));
+    const int rows = std::max(blue_count, int(state.players.size()) - blue_count);
+    const float team_h = std::min(float(std::max(176, 82 + 26 * rows)), panel.height - 204);
+    const auto [left_team, right_team] = CastleTeamOrder(state);
+    const Rectangle left{panel.x + 20, panel.y + 62, width / 2 - 28, team_h};
+    const Rectangle right{panel.x + width / 2 + 8, left.y, left.width, team_h};
+    DrawTeamSummary(state, left, left_team, rows);
+    DrawTeamSummary(state, right, right_team, rows);
+    DrawProgress(state, {left.x, left.y + team_h + 14, width - 40, panel.height - team_h - 96});
 
-    const Rectangle top_left = {panel.x + 24.0f, panel.y + 100.0f, panel.width * 0.5f - 36.0f, 220.0f};
-    const Rectangle top_right = {panel.x + panel.width * 0.5f + 12.0f, panel.y + 100.0f, panel.width * 0.5f - 36.0f, 220.0f};
-    const Rectangle bottom = {panel.x + 24.0f, panel.y + 344.0f, panel.width - 48.0f, panel.height - 420.0f};
-
-    auto draw_team_panel = [&](const Rectangle& rect, int team, const char* label, Color accent, int total_kills) {
-        DrawRectangleRec(rect, Color{26, 31, 38, 220});
-        DrawRectangleLinesEx(rect, 1.0f, Color{72, 82, 96, 255});
-        DrawText(label, static_cast<int>(rect.x + 14.0f), static_cast<int>(rect.y + 12.0f), 24, accent);
-        int row_y = static_cast<int>(rect.y + 48.0f);
-        for (const auto& player : state.players) {
-            if (player.team != team) {
-                continue;
-            }
-            const std::string name = player.name.empty() ? TextFormat("Player%d", player.id) : player.name;
-            DrawText(name.c_str(), static_cast<int>(rect.x + 14.0f), row_y, 20, RAYWHITE);
-            const std::string kills = TextFormat("%d", player.kills);
-            DrawText(kills.c_str(), static_cast<int>(rect.x + rect.width - 22.0f - MeasureText(kills.c_str(), 20)), row_y, 20,
-                     Color{220, 220, 220, 255});
-            row_y += 28;
-        }
-        DrawLineEx({rect.x + 12.0f, rect.y + rect.height - 42.0f}, {rect.x + rect.width - 12.0f, rect.y + rect.height - 42.0f},
-                   1.0f, Color{72, 82, 96, 255});
-        const std::string total = TextFormat("Total Kills: %d", total_kills);
-        DrawText(total.c_str(), static_cast<int>(rect.x + 14.0f), static_cast<int>(rect.y + rect.height - 32.0f), 20, accent);
-    };
-
-    draw_team_panel(top_left, Constants::kTeamBlue, "Blue Team", Color{120, 170, 255, 255}, state.match.blue_team_kills);
-    draw_team_panel(top_right, Constants::kTeamRed, "Red Team", Color{255, 120, 120, 255}, state.match.red_team_kills);
-
-    DrawRectangleRec(bottom, Color{26, 31, 38, 220});
-    DrawRectangleLinesEx(bottom, 1.0f, Color{72, 82, 96, 255});
-    DrawText("Kill Progression", static_cast<int>(bottom.x + 14.0f), static_cast<int>(bottom.y + 12.0f), 24, RAYWHITE);
-
-    const Rectangle plot = {bottom.x + 54.0f, bottom.y + 46.0f, bottom.width - 78.0f, bottom.height - 92.0f};
-    DrawRectangleLinesEx(plot, 1.0f, Color{92, 100, 115, 255});
-    const int max_kills = std::max(1, std::max(state.match.red_team_kills, state.match.blue_team_kills));
-    const float max_time = std::max(1.0f, static_cast<float>(state.match.round_time_seconds));
-    for (int i = 0; i <= max_kills; ++i) {
-        const float t = static_cast<float>(i) / static_cast<float>(max_kills);
-        const float y = plot.y + plot.height - t * plot.height;
-        DrawLineEx({plot.x, y}, {plot.x + plot.width, y}, 1.0f, Color{44, 48, 56, 255});
-        DrawText(TextFormat("%d", i), static_cast<int>(plot.x - 26.0f), static_cast<int>(y - 8.0f), 16, Color{180, 188, 205, 255});
-    }
-
-    auto draw_plot = [&](Color color, bool red_team) {
-        if (state.match.kill_timeline.empty()) {
-            return;
-        }
-        for (size_t i = 1; i < state.match.kill_timeline.size(); ++i) {
-            const KillTimelinePoint& a = state.match.kill_timeline[i - 1];
-            const KillTimelinePoint& b = state.match.kill_timeline[i];
-            const float ax = plot.x + std::clamp(a.elapsed_seconds / max_time, 0.0f, 1.0f) * plot.width;
-            const float bx = plot.x + std::clamp(b.elapsed_seconds / max_time, 0.0f, 1.0f) * plot.width;
-            const float ay = plot.y + plot.height -
-                             (static_cast<float>(red_team ? a.red_team_kills : a.blue_team_kills) / static_cast<float>(max_kills)) *
-                                 plot.height;
-            const float by = plot.y + plot.height -
-                             (static_cast<float>(red_team ? b.red_team_kills : b.blue_team_kills) / static_cast<float>(max_kills)) *
-                                 plot.height;
-            DrawLineEx({ax, ay}, {bx, by}, 3.0f, color);
-        }
-    };
-    draw_plot(Color{255, 120, 120, 255}, true);
-    draw_plot(Color{120, 170, 255, 255}, false);
-
-    DrawRectangle(static_cast<int>(plot.x), static_cast<int>(bottom.y + bottom.height - 28.0f), 16, 6, Color{120, 170, 255, 255});
-    DrawText("Blue", static_cast<int>(plot.x + 22.0f), static_cast<int>(bottom.y + bottom.height - 34.0f), 18, Color{200, 210, 230, 255});
-    DrawRectangle(static_cast<int>(plot.x + 90.0f), static_cast<int>(bottom.y + bottom.height - 28.0f), 16, 6,
-                  Color{255, 120, 120, 255});
-    DrawText("Red", static_cast<int>(plot.x + 112.0f), static_cast<int>(bottom.y + bottom.height - 34.0f), 18, Color{200, 210, 230, 255});
-
-    const Rectangle leave_button = {static_cast<float>(w / 2 - 80), static_cast<float>(h - 92), 160.0f, 42.0f};
+    const Rectangle leave_button = {float(w / 2 - 80), float(h - 92), 160, 42};
     DrawRectangleRec(leave_button, Color{64, 72, 86, 255});
     DrawRectangleLinesEx(leave_button, 1.0f, Color{120, 130, 148, 255});
-    DrawText("Leave", static_cast<int>(leave_button.x + (leave_button.width - MeasureText("Leave", 24)) * 0.5f),
-             static_cast<int>(leave_button.y + 9.0f), 24, RAYWHITE);
+    DrawText("Leave", int(leave_button.x + (leave_button.width - MeasureText("Leave", 24)) * 0.5f),
+             int(leave_button.y + 9), 24, RAYWHITE);
 }

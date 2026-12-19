@@ -199,7 +199,7 @@ bool IsIntegerKey(const std::string& key) {
 
 SpriteMetadataLoader::~SpriteMetadataLoader() { Unload(); }
 
-bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path) {
+bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_textures) {
     Unload();
 
     std::ifstream input(json_path);
@@ -215,38 +215,41 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path) {
     cell_height_ = json.value("cell_height", 32);
     num_columns_ = json.value("num_columns", 0);
 
-    const std::filesystem::path json_file_path(json_path);
-    const std::filesystem::path texture_path =
-        json_file_path.parent_path() / json.value("texture", std::string("sprite_sheet.png"));
+    // Spell, wall and attack durations use frame counts even without a graphics context.
+    if (load_textures) {
+        const std::filesystem::path json_file_path(json_path);
+        const std::filesystem::path texture_path =
+            json_file_path.parent_path() / json.value("texture", std::string("sprite_sheet.png"));
 
-    Image source_image = LoadImage(texture_path.string().c_str());
-    if (source_image.data == nullptr) {
-        TraceLog(LOG_ERROR, "Failed to load sprite sheet image: %s", texture_path.string().c_str());
-        return false;
-    }
+        Image source_image = LoadImage(texture_path.string().c_str());
+        if (source_image.data == nullptr) {
+            TraceLog(LOG_ERROR, "Failed to load sprite sheet image: %s", texture_path.string().c_str());
+            return false;
+        }
 
-    texture_ = LoadTextureFromImage(source_image);
-    if (texture_.id == 0) {
-        TraceLog(LOG_ERROR, "Failed to create sprite sheet texture: %s", texture_path.string().c_str());
+        texture_ = LoadTextureFromImage(source_image);
+        if (texture_.id == 0) {
+            TraceLog(LOG_ERROR, "Failed to create sprite sheet texture: %s", texture_path.string().c_str());
+            UnloadImage(source_image);
+            return false;
+        }
+
+        Image mirrored_image = ImageCopy(source_image);
+        ImageFlipHorizontal(&mirrored_image);
+        mirrored_texture_ = LoadTextureFromImage(mirrored_image);
+
+        UnloadImage(mirrored_image);
         UnloadImage(source_image);
-        return false;
-    }
 
-    Image mirrored_image = ImageCopy(source_image);
-    ImageFlipHorizontal(&mirrored_image);
-    mirrored_texture_ = LoadTextureFromImage(mirrored_image);
-
-    UnloadImage(mirrored_image);
-    UnloadImage(source_image);
-
-    SetTextureFilter(texture_, TEXTURE_FILTER_POINT);
-    if (mirrored_texture_.id != 0) {
-        SetTextureFilter(mirrored_texture_, TEXTURE_FILTER_POINT);
-    } else {
-        TraceLog(LOG_WARNING, "Failed to create mirrored sprite sheet texture, falling back to default texture");
-    }
-    if (num_columns_ <= 0 && cell_width_ > 0) {
-        num_columns_ = texture_.width / cell_width_;
+        SetTextureFilter(texture_, TEXTURE_FILTER_POINT);
+        if (mirrored_texture_.id != 0) {
+            SetTextureFilter(mirrored_texture_, TEXTURE_FILTER_POINT);
+        } else {
+            TraceLog(LOG_WARNING, "Failed to create mirrored sprite sheet texture, falling back to default texture");
+        }
+        if (num_columns_ <= 0 && cell_width_ > 0) {
+            num_columns_ = texture_.width / cell_width_;
+        }
     }
     const int num_rows = (cell_height_ > 0) ? (texture_.height / cell_height_) : 0;
 
@@ -334,7 +337,7 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path) {
         }
     }
 
-    loaded_ = true;
+    loaded_ = load_textures;
     return true;
 }
 

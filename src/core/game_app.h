@@ -14,6 +14,7 @@
 
 #include <raylib.h>
 
+#include "ai/bot_director.h"
 #include "assets/map_loader.h"
 #include "assets/composite_effects_loader.h"
 #include "assets/modular_character_asset.h"
@@ -28,6 +29,7 @@
 #include "gameplay/hit_shape_library.h"
 #include "gameplay/loot_tables.h"
 #include "gameplay/spell_runtime_registry.h"
+#include "modes/castle_charge_mode.h"
 #include "modes/most_kills_mode.h"
 #include "net/discovery_service.h"
 #include "net/network_manager.h"
@@ -67,13 +69,29 @@ struct InfluenceBuildResult {
 
 class GameApp {
   public:
-    explicit GameApp(bool force_windowed_launch = false);
+    explicit GameApp(bool force_windowed_launch = false, bool headless = false);
 
-    bool Initialize();
+    bool Initialize(const std::string& bot_profiles_path = {});
     void Run();
     void Shutdown();
 
   private:
+    friend class ai::BotDirector;
+    friend class HeadlessRunner;
+    friend struct BotScenarioTests;
+    bool headless_ = false;
+    bool IsSimulationHost() const { return headless_ || network_manager_.IsHost(); }
+    void InitializeHeadlessAssets();
+    bool BeginHostSimulation(uint32_t seed);
+    void ReadHumanInputs();
+    void RefreshHostRoster();
+    void PublishLobby();
+    void RenderBotSetup();
+    std::vector<ai::Profile> bot_profiles_;
+    std::vector<ai::BotSlot> bot_slots_;
+    ai::BotDirector bot_director_;
+    bool bot_setup_open_ = false;
+
     struct ActiveModularAttackVisual;
 
     void Update(float dt);
@@ -124,7 +142,7 @@ class GameApp {
     void SendCheatCommandFeedback(int player_id, const std::string& text, Color color);
     void HandleHostChatSubmit(const ChatSubmitMessage& message);
     void HandleDisconnectedRemotePlayers();
-    void MaybeBroadcastMatchCountdown();
+    void MaybeBroadcastMatchEndCountdown();
     void RecordKillTimelinePoint();
     bool TryOpenChatInput();
     void UpdateChatInput();
@@ -261,6 +279,7 @@ class GameApp {
                                   std::optional<int> blocked_player_id = std::nullopt);
     void RegisterPickupBlockForDroppedObject(int object_instance_id, int blocked_player_id, Vector2 origin_world,
                                              float unlock_radius);
+    bool CanTargetPickup(const Player& player, const MapObjectInstance& object) const;
     bool CanPlayerPickUpObject(const Player& player, const MapObjectInstance& object) const;
     void UpdateDroppedItemPickupBlocks();
     bool ApplyObjectDamage(int object_instance_id, int amount, int source_player_id, const char* source,
@@ -320,7 +339,6 @@ class GameApp {
     bool IsInfluenceZoneSystemEnabled() const;
     void RenderRunes();
     void RenderIceWalls();
-    void RenderPlayers();
     void RenderPlayerOverlays();
     void RenderPlayerOverheadUi(const Player& player, Vector2 draw_pos);
     void RenderOverheadResourceBar(const Rectangle& bar, float value, float max_value, Color fill_color) const;
@@ -461,6 +479,11 @@ class GameApp {
     GameState state_;
     EventQueue event_queue_;
     MostKillsMode most_kills_mode_;
+    CastleChargeMode castle_charge_mode_;
+    BaseMode& CurrentMode() {
+        if (state_.match.mode_type == MatchModeType::CastleCharge) return castle_charge_mode_;
+        return most_kills_mode_;
+    }
 
     NetworkManager network_manager_;
     std::unique_ptr<IDiscoveryService> discovery_service_;
@@ -600,7 +623,7 @@ class GameApp {
 
     char player_name_buffer_[64] = {};
     char join_ip_buffer_[64] = "127.0.0.1";
-    std::vector<std::string> lobby_player_names_;
+    std::vector<LobbyPlayerInfo> lobby_players_;
     std::string host_display_ip_ = "127.0.0.1";
     struct LobbyMapEntry {
         std::string key;

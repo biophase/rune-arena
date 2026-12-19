@@ -25,12 +25,16 @@
 #include "collision/collision_world.h"
 #include "core/constants.h"
 #include "gameplay/action_intent.h"
+#include "gameplay/charge_pickup.h"
+#include "gameplay/combat_stats.h"
+#include "gameplay/rune_rules.h"
 #include "gameplay/snapshot_translation.h"
 #include "net/lan_discovery.h"
 #include "spells/fire_bolt_spell.h"
 #include "spells/fire_flower_spell.h"
 #include "spells/ice_wave_spell.h"
 #include "spells/ice_wall_spell.h"
+#include "ui/trail_ribbon.h"
 #include "ui/ui_lobby.h"
 #include "ui/ui_main_menu.h"
 #include "ui/ui_match.h"
@@ -106,16 +110,6 @@ bool LoadAnchorPixelsFromMetadataFile(const std::string& metadata_path, Vector2*
         static_cast<float>(anchor_it->value("y", 0)),
     };
     return true;
-}
-
-int DetermineWinningTeam(const MatchState& match) {
-    if (match.red_team_kills > match.blue_team_kills) {
-        return Constants::kTeamRed;
-    }
-    if (match.blue_team_kills > match.red_team_kills) {
-        return Constants::kTeamBlue;
-    }
-    return -1;
 }
 
 using ColorKey = uint32_t;
@@ -496,28 +490,18 @@ constexpr int kInfluenceDistanceSamplesPerTile = 2;
 constexpr float kInfluenceDistanceOuterTailPx = 6.0f;
 constexpr float kInfluenceDistanceInnerTailPx = 22.0f;
 constexpr int kStaticRenderChunkSizeTiles = 16;
+constexpr const char* kWizardDeathTag = "wiz_death";
 constexpr int kConsoleMaxVisibleLines = 5;
 constexpr int kConsoleCharsPerLine = 48;
 constexpr float kConsoleLifetimeSeconds = 5.0f;
 constexpr int kChatMaxChars = 180;
 
-struct TeamVisualStyle {
-    Color primary_color;
-    const char* display_name;
-};
-
-const TeamVisualStyle& GetTeamVisualStyle(int team) {
-    static const TeamVisualStyle kBlueStyle{{120, 170, 255, 255}, "Blue"};
-    static const TeamVisualStyle kRedStyle{{255, 120, 120, 255}, "Red"};
-    return team == Constants::kTeamRed ? kRedStyle : kBlueStyle;
+float BottomHudScale() {
+    return MatchHudScale(GetScreenWidth());
 }
 
-Color TeamUiColor(int team) {
-    return GetTeamVisualStyle(team).primary_color;
-}
-
-const char* TeamDisplayName(int team) {
-    return GetTeamVisualStyle(team).display_name;
+float BottomHudTop() {
+    return GetScreenHeight() - (Constants::kHudPanelHeight - 28.0f) * BottomHudScale() - 4.0f;
 }
 
 ConsoleTextSpanMessage MakeConsoleSpan(std::string text, Color color) {
@@ -897,7 +881,7 @@ void UpdateRibbonTrailSamples(std::vector<SampleT>& samples, float& distance_acc
 }
 
 template <typename SampleT>
-Vector2 ComputeTrailDirection(const std::vector<SampleT>& samples, size_t sample_index) {
+Vector2 ComputeTrailDirection(const TrailRibbonView<SampleT>& samples, size_t sample_index) {
     const Vector2 sample_world = samples[sample_index].world;
     Vector2 tangent = {0.0f, 0.0f};
     if (sample_index > 0) {
@@ -926,7 +910,7 @@ Vector2 ComputeTrailDirection(const std::vector<SampleT>& samples, size_t sample
 }
 
 template <typename SampleT, typename WidthFn>
-void RenderAnimatedTrailRibbon(const std::vector<SampleT>& samples, const char* animation_key,
+void RenderAnimatedTrailRibbon(const TrailRibbonView<SampleT>& samples, const char* animation_key,
                                const SpriteMetadataLoader& sprite_metadata, const Texture2D& texture,
                                float render_time_seconds, Constants::TrailAnimationMode animation_mode,
                                float max_half_width, WidthFn&& sample_width, bool debug_trail_geometry = false,
@@ -985,17 +969,15 @@ void RenderAnimatedTrailRibbon(const std::vector<SampleT>& samples, const char* 
         sprite_metadata.GetAnimationStats(animation_key, "default", trail_frame_count, trail_fps_unused) &&
         trail_frame_count > 0;
 
-    std::vector<Vector2> trail_normals;
-    trail_normals.reserve(samples.size());
-    for (size_t sample_index = 0; sample_index < samples.size(); ++sample_index) {
-        Vector2 normal = {-ComputeTrailDirection(samples, sample_index).y, ComputeTrailDirection(samples, sample_index).x};
-        if (!trail_normals.empty() && Vector2DotProduct(normal, trail_normals.back()) < 0.0f) {
-            normal = Vector2Negate(normal);
-        }
-        trail_normals.push_back(normal);
-    }
-
+    const auto normal_at = [&](size_t index) {
+        const Vector2 direction = ComputeTrailDirection(samples, index);
+        return Vector2{-direction.y, direction.x};
+    };
+    Vector2 normal_b = normal_at(0);
     for (size_t j = 1; j < samples.size(); ++j) {
+        const Vector2 normal_a = normal_b;
+        normal_b = normal_at(j);
+        if (Vector2DotProduct(normal_a, normal_b) < 0.0f) normal_b = Vector2Negate(normal_b);
         const SampleT& a = samples[j - 1];
         const SampleT& b = samples[j];
         const float width_a = sample_width(a);
@@ -1004,10 +986,10 @@ void RenderAnimatedTrailRibbon(const std::vector<SampleT>& samples, const char* 
             continue;
         }
 
-        const Vector2 v0 = Vector2Add(a.world, Vector2Scale(trail_normals[j - 1], width_a));
-        const Vector2 v1 = Vector2Subtract(a.world, Vector2Scale(trail_normals[j - 1], width_a));
-        const Vector2 v2 = Vector2Subtract(b.world, Vector2Scale(trail_normals[j], width_b));
-        const Vector2 v3 = Vector2Add(b.world, Vector2Scale(trail_normals[j], width_b));
+        const Vector2 v0 = Vector2Add(a.world, Vector2Scale(normal_a, width_a));
+        const Vector2 v1 = Vector2Subtract(a.world, Vector2Scale(normal_a, width_a));
+        const Vector2 v2 = Vector2Subtract(b.world, Vector2Scale(normal_b, width_b));
+        const Vector2 v3 = Vector2Add(b.world, Vector2Scale(normal_b, width_b));
 
         if (debug_trail_geometry) {
             emit_debug_triangle(v3, v2, v1, debug_color);
@@ -1047,6 +1029,9 @@ void RenderAnimatedTrailRibbon(const std::vector<SampleT>& samples, const char* 
             segment_v_bottom = (segment_src.y + segment_src.height) / static_cast<float>(texture.height);
         }
 
+        // Reveal only the part of the flame traversed since the last fixed point.
+        // The texture stays anchored at the older vertex as the tip moves.
+        segment_u0 += (segment_u1 - segment_u0) * (1.0f - samples.SegmentFraction(j));
         rlColor4ub(255, 255, 255, 255);
         emit_textured_triangle(v3, segment_u0, segment_v_top, v2, segment_u0, segment_v_bottom, v1, segment_u1,
                                segment_v_bottom);
@@ -1102,196 +1087,6 @@ Color GetRuneFallbackColor(RuneType rune_type) {
             return Color{255, 255, 255, 0};
     }
     return Color{255, 255, 255, 0};
-}
-
-float GetRuneManaCost(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Fire:
-            return Constants::kRuneManaCostFire;
-        case RuneType::Water:
-            return Constants::kRuneManaCostWater;
-        case RuneType::Catalyst:
-            return Constants::kRuneManaCostCatalyst;
-        case RuneType::Earth:
-            return Constants::kRuneManaCostEarth;
-        case RuneType::FireStormDummy:
-            return Constants::kRuneManaCostFireStormDummy;
-        case RuneType::None:
-            return 0.0f;
-    }
-    return 0.0f;
-}
-
-float GetRuneCooldownSeconds(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Fire:
-            return Constants::kRuneCooldownFireSeconds;
-        case RuneType::Water:
-            return Constants::kRuneCooldownWaterSeconds;
-        case RuneType::Catalyst:
-            return Constants::kRuneCooldownCatalystSeconds;
-        case RuneType::Earth:
-            return Constants::kRuneCooldownEarthSeconds;
-        case RuneType::FireStormDummy:
-            return Constants::kRuneCooldownFireStormDummySeconds;
-        case RuneType::None:
-            return 0.0f;
-    }
-    return 0.0f;
-}
-
-float GetRuneActivationSeconds(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Fire:
-            return Constants::kRuneActivationFireSeconds;
-        case RuneType::Water:
-            return Constants::kRuneActivationWaterSeconds;
-        case RuneType::Catalyst:
-            return Constants::kRuneActivationCatalystSeconds;
-        case RuneType::Earth:
-            return Constants::kRuneActivationEarthSeconds;
-        case RuneType::FireStormDummy:
-            return Constants::kRuneActivationFireStormDummySeconds;
-        case RuneType::None:
-            return 0.0f;
-    }
-    return 0.0f;
-}
-
-const std::array<RuneType, 5>& GetAllCastableRuneTypes() {
-    static const std::array<RuneType, 5> kRunes = {
-        RuneType::Fire,
-        RuneType::Water,
-        RuneType::Catalyst,
-        RuneType::Earth,
-        RuneType::FireStormDummy,
-    };
-    return kRunes;
-}
-
-size_t GetRuneCooldownIndex(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Fire:
-            return 0;
-        case RuneType::Water:
-            return 1;
-        case RuneType::Catalyst:
-            return 2;
-        case RuneType::Earth:
-            return 3;
-        case RuneType::FireStormDummy:
-            return 4;
-        case RuneType::None:
-            break;
-    }
-    return 0;
-}
-
-bool RuneUsesCharges(RuneType rune_type) {
-    return rune_type == RuneType::Catalyst;
-}
-
-int GetInitialRuneCharges(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Catalyst:
-            return 0;
-        case RuneType::Fire:
-        case RuneType::Water:
-        case RuneType::Earth:
-        case RuneType::FireStormDummy:
-        case RuneType::None:
-            return 0;
-    }
-    return 0;
-}
-
-const char* GetRuneChargePickupObjectId(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Catalyst:
-            return "catalyst_charge_pickup";
-        case RuneType::Fire:
-        case RuneType::Water:
-        case RuneType::Earth:
-        case RuneType::FireStormDummy:
-        case RuneType::None:
-            return nullptr;
-    }
-    return nullptr;
-}
-
-std::optional<RuneType> GetRuneTypeForChargePickupPrototype(const std::string& prototype_id) {
-    if (prototype_id == "catalyst_charge_pickup") {
-        return RuneType::Catalyst;
-    }
-    return std::nullopt;
-}
-
-int GetPlayerRuneChargeCount(const Player& player, RuneType rune_type) {
-    if (rune_type == RuneType::None || !RuneUsesCharges(rune_type)) {
-        return 0;
-    }
-    return player.rune_charge_counts[GetRuneCooldownIndex(rune_type)];
-}
-
-int GetMaxRuneCharges(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Catalyst:
-            return Constants::kCatalystChargeMaxHeld;
-        case RuneType::Fire:
-        case RuneType::Water:
-        case RuneType::Earth:
-        case RuneType::FireStormDummy:
-        case RuneType::None:
-            return 0;
-    }
-    return 0;
-}
-
-void SetPlayerRuneChargeCount(Player& player, RuneType rune_type, int count) {
-    if (rune_type == RuneType::None || !RuneUsesCharges(rune_type)) {
-        return;
-    }
-    player.rune_charge_counts[GetRuneCooldownIndex(rune_type)] =
-        std::clamp(count, 0, std::max(0, GetMaxRuneCharges(rune_type)));
-}
-
-float GetPlayerRuneCooldownRemaining(const Player& player, RuneType rune_type) {
-    if (rune_type == RuneType::None) {
-        return 0.0f;
-    }
-    return player.rune_cooldown_remaining[GetRuneCooldownIndex(rune_type)];
-}
-
-float GetPlayerRuneCooldownTotal(const Player& player, RuneType rune_type) {
-    if (rune_type == RuneType::None) {
-        return 0.0f;
-    }
-    return player.rune_cooldown_total[GetRuneCooldownIndex(rune_type)];
-}
-
-void SetPlayerRuneCooldown(Player& player, RuneType rune_type, float remaining, float total) {
-    if (rune_type == RuneType::None) {
-        return;
-    }
-    const size_t index = GetRuneCooldownIndex(rune_type);
-    player.rune_cooldown_remaining[index] = remaining;
-    player.rune_cooldown_total[index] = total;
-}
-
-void ApplyRuneCooldownsAfterCast(Player& player, RuneType selected_rune_type) {
-    const float selected_cooldown = GetRuneCooldownSeconds(selected_rune_type);
-    for (RuneType rune_type : GetAllCastableRuneTypes()) {
-        if (rune_type == selected_rune_type) {
-            SetPlayerRuneCooldown(player, rune_type, selected_cooldown, selected_cooldown);
-            continue;
-        }
-
-        const float clamped_remaining =
-            std::max(GetPlayerRuneCooldownRemaining(player, rune_type), Constants::kRuneMinCrossCooldownSeconds);
-        const float clamped_total =
-            std::max(GetPlayerRuneCooldownTotal(player, rune_type), Constants::kRuneMinCrossCooldownSeconds);
-        SetPlayerRuneCooldown(player, rune_type, clamped_remaining, clamped_total);
-    }
 }
 
 const char* GetRuneSpriteAnimationKey(RuneType rune_type) {
@@ -1744,13 +1539,51 @@ bool IsLoadedMusic(const Music& music) {
 
 }  // namespace
 
-GameApp::GameApp(bool force_windowed_launch)
-    : force_windowed_launch_(force_windowed_launch),
+GameApp::GameApp(bool force_windowed_launch, bool headless)
+    : headless_(headless),
+      config_manager_(!headless),
+      controls_manager_(!headless),
       discovery_service_(std::make_unique<LanDiscovery>()),
-      rng_(std::random_device{}()),
-      visual_rng_(std::random_device{}()) {}
+      force_windowed_launch_(force_windowed_launch),
+      rng_(headless ? 0u : std::random_device{}()),
+      visual_rng_(headless ? 0u : std::random_device{}()) {}
 
-bool GameApp::Initialize() {
+void GameApp::InitializeHeadlessAssets() {
+    const auto load = [](auto& library, const char* path) {
+        if (!library.LoadFromFile(ResolveRuntimePath(path))) throw std::runtime_error(std::string("Cannot load ") + path);
+    };
+    load(objects_database_, Constants::kObjectsConfigPath);
+    load(composite_effects_loader_, Constants::kCompositeEffectsPath);
+    load(spell_patterns_, Constants::kSpellPatternPath);
+    load(equipment_registry_, Constants::kEquipmentProfilesPath);
+    load(hit_shape_library_, Constants::kHitShapesPath);
+    load(loot_table_library_, Constants::kLootTablesPath);
+    const auto timing = [](SpriteMetadataLoader& metadata, const char* path) {
+        if (!metadata.LoadFromFile(ResolveRuntimePath(path), false)) throw std::runtime_error(std::string("Cannot load ") + path);
+    };
+    timing(sprite_metadata_, Constants::kSpriteMetadataPath);
+    timing(sprite_metadata_tall_, Constants::kSpriteMetadataTallPath);
+    timing(sprite_metadata_96x96_, Constants::kSpriteMetadata96x96Path);
+    timing(sprite_metadata_128x128_, Constants::kSpriteMetadata128x128Path);
+    resolved_modular_tree_asset_metadata_path_ = ResolveRuntimePath(Constants::kModularTreeAssetMetadataPath);
+    LoadModularTreeAssetMetadata();
+    castle_level_energy_requirements_ = LoadCastleLevelRequirementsOrDefault(
+        ResolveRuntimePath(Constants::kCastleLevelRequirementsPath), castle_level_energy_requirements_);
+    RegisterSpellRuntimes();
+}
+
+bool GameApp::Initialize(const std::string& bot_profiles_path) {
+    try {
+        bot_profiles_ = ai::LoadProfiles(bot_profiles_path.empty() ?
+                                        ResolveRuntimePath("assets/bot_profiles.json") : bot_profiles_path);
+    } catch (const std::exception& error) {
+        if (!bot_profiles_path.empty()) {
+            TraceLog(LOG_WARNING, "Cannot use custom bots: %s", error.what());
+            return false;
+        }
+        TraceLog(LOG_WARNING, "Using fallback bot profile: %s", error.what());
+        bot_profiles_ = {ai::Profile{}};
+    }
     const bool loaded_settings = config_manager_.Load(settings_);
     if (!loaded_settings) {
         settings_.fullscreen = true;
@@ -1763,10 +1596,7 @@ bool GameApp::Initialize() {
         std::max(Constants::kLobbyTimeStepSeconds, settings_.lobby_match_length_seconds);
     settings_.lobby_best_of_target_kills = std::max(1, settings_.lobby_best_of_target_kills | 1);
     settings_.lobby_shrink_start_seconds = std::max(0.0f, settings_.lobby_shrink_start_seconds);
-    settings_.lobby_mode_type =
-        (settings_.lobby_mode_type == static_cast<int>(MatchModeType::BestOfKills))
-            ? static_cast<int>(MatchModeType::BestOfKills)
-            : static_cast<int>(MatchModeType::MostKillsTimed);
+    settings_.lobby_mode_type = std::clamp(settings_.lobby_mode_type, 0, static_cast<int>(MatchModeType::CastleCharge));
     lobby_mode_type_ = static_cast<MatchModeType>(settings_.lobby_mode_type);
     lobby_round_time_seconds_ = settings_.lobby_match_length_seconds;
     lobby_best_of_target_kills_ = settings_.lobby_best_of_target_kills;
@@ -3956,10 +3786,8 @@ void GameApp::UpdateConnecting(float /*dt*/) {
     }
 
     if (const auto lobby_update = network_manager_.ConsumeLobbyState(); lobby_update.has_value()) {
-        lobby_player_names_.clear();
-        for (const auto& player : lobby_update->players) {
-            lobby_player_names_.push_back(player.name);
-        }
+        lobby_players_ = lobby_update->players;
+        for (const auto& player : lobby_players_) known_player_names_[player.player_id] = player.name;
         lobby_mode_type_ = static_cast<MatchModeType>(lobby_update->mode_type);
         lobby_round_time_seconds_ = lobby_update->round_time_seconds;
         lobby_best_of_target_kills_ = lobby_update->best_of_target_kills;
@@ -4341,10 +4169,14 @@ bool GameApp::FinalizeClientTransferredMap() {
     }
 
     ClearInfluenceZoneVisuals();
-    state_.match.match_running = true;
+    // Keep prediction locked until the host reports that play has started.
+    state_.match.match_running = false;
     state_.match.match_finished = false;
-    state_.match.zone_enabled = lobby_zone_enabled_;
+    state_.match.zone_enabled = lobby_mode_type_ != MatchModeType::CastleCharge && lobby_zone_enabled_;
     state_.match.time_remaining = static_cast<float>(lobby_round_time_seconds_);
+    state_.match.round_time_seconds = lobby_round_time_seconds_;
+    state_.match.mode_type = lobby_mode_type_;
+    state_.match.best_of_target_kills = lobby_best_of_target_kills_;
     state_.local_player_id = network_manager_.GetAssignedLocalPlayerId();
     pending_primary_pressed_ = false;
     pending_select_rune_slot_ = -1;
@@ -4414,7 +4246,45 @@ void GameApp::UpdateLoadingMatchMap(float /*dt*/) {
     FinalizeClientTransferredMap();
 }
 
+void GameApp::RefreshHostRoster() {
+    lobby_players_.clear();
+    if (!headless_) {
+        lobby_players_.push_back({0, settings_.player_name, Constants::kTeamRed});
+        for (const auto& remote : network_manager_.GetRemotePlayers()) {
+            int team = lobby_players_.size() % 2 == 0 ? Constants::kTeamRed : Constants::kTeamBlue;
+            lobby_players_.push_back({remote.player_id, remote.name, team});
+        }
+    }
+    ai::AppendBots(lobby_players_, bot_slots_, bot_profiles_);
+    for (const auto& player : lobby_players_) known_player_names_[player.player_id] = player.name;
+}
+
+void GameApp::PublishLobby() {
+    lobby_broadcast_accumulator_ = 0.0;
+    if (!network_manager_.HasPeers()) return;
+    LobbyStateMessage lobby;
+    lobby.host_can_start = true;
+    lobby.allow_cheats = lobby_allow_cheats_;
+    lobby.shrink_tiles_per_second = lobby_shrink_tiles_per_second_;
+    lobby.min_arena_radius_tiles = lobby_min_arena_radius_tiles_;
+    lobby.shrink_start_seconds = lobby_shrink_start_seconds_;
+    lobby.zone_enabled = lobby_zone_enabled_;
+    lobby.selected_map_key = lobby_selected_map_key_;
+    lobby.selected_map_label = lobby_selected_map_label_;
+    lobby.preview_generation = lobby_preview_generation_;
+    lobby.preview_png_bytes = lobby_preview_png_bytes_;
+    lobby.players = lobby_players_;
+    lobby.mode_type = static_cast<int>(lobby_mode_type_);
+    lobby.round_time_seconds = lobby_round_time_seconds_;
+    lobby.best_of_target_kills = lobby_best_of_target_kills_;
+    network_manager_.BroadcastLobbyState(lobby);
+}
+
 void GameApp::UpdateLobby(float dt) {
+    if (escape_pressed_this_update_ && bot_setup_open_) {
+        bot_setup_open_ = false;
+        return;
+    }
     if (escape_pressed_this_update_) {
         ReturnToMainMenu();
         return;
@@ -4423,46 +4293,14 @@ void GameApp::UpdateLobby(float dt) {
     PumpMapTransferMessages();
 
     if (network_manager_.IsHost()) {
+        RefreshHostRoster();
         lobby_broadcast_accumulator_ += dt;
-
-        lobby_player_names_.clear();
-        lobby_player_names_.push_back(player_name_buffer_);
-        known_player_names_[0] = player_name_buffer_;
-
-        LobbyStateMessage lobby_state;
-        lobby_state.host_can_start = true;
-        lobby_state.allow_cheats = lobby_allow_cheats_;
-        lobby_state.shrink_tiles_per_second = lobby_shrink_tiles_per_second_;
-        lobby_state.min_arena_radius_tiles = lobby_min_arena_radius_tiles_;
-        lobby_state.shrink_start_seconds = lobby_shrink_start_seconds_;
-        lobby_state.zone_enabled = lobby_zone_enabled_;
-        lobby_state.selected_map_key = lobby_selected_map_key_;
-        lobby_state.selected_map_label = lobby_selected_map_label_;
-        lobby_state.preview_generation = lobby_preview_generation_;
-        lobby_state.preview_png_bytes = lobby_preview_png_bytes_;
-        lobby_state.players.push_back({0, player_name_buffer_});
-
-        for (const auto& remote : network_manager_.GetRemotePlayers()) {
-            lobby_player_names_.push_back(remote.name);
-            known_player_names_[remote.player_id] = remote.name;
-            lobby_state.players.push_back({remote.player_id, remote.name});
-        }
-
-        if (lobby_broadcast_accumulator_ >= 0.2) {
-            lobby_broadcast_accumulator_ = 0.0;
-            lobby_state.mode_type = static_cast<int>(lobby_mode_type_);
-            lobby_state.round_time_seconds = lobby_round_time_seconds_;
-            lobby_state.best_of_target_kills = lobby_best_of_target_kills_;
-            network_manager_.BroadcastLobbyState(lobby_state);
-        }
+        if (lobby_broadcast_accumulator_ >= 0.2) PublishLobby();
     } else {
         const auto lobby_update = network_manager_.ConsumeLobbyState();
         if (lobby_update.has_value()) {
-            lobby_player_names_.clear();
-            for (const auto& player : lobby_update->players) {
-                lobby_player_names_.push_back(player.name);
-                known_player_names_[player.player_id] = player.name;
-            }
+            lobby_players_ = lobby_update->players;
+            for (const auto& player : lobby_players_) known_player_names_[player.player_id] = player.name;
             lobby_mode_type_ = static_cast<MatchModeType>(lobby_update->mode_type);
             lobby_round_time_seconds_ = lobby_update->round_time_seconds;
             lobby_best_of_target_kills_ = lobby_update->best_of_target_kills;
@@ -4531,11 +4369,17 @@ void GameApp::UpdateMatch(float dt) {
             HandleHostChatSubmit(chat_submit);
         }
         const bool match_finished_before = state_.match.match_finished;
+        const bool was_running = state_.match.match_running;
         SimulateHostGameplay(dt);
-        MaybeBroadcastMatchCountdown();
+        MaybeBroadcastMatchEndCountdown();
         snapshot_accumulator_ += dt;
         const double snapshot_interval = static_cast<double>(Constants::kNetworkSnapshotIntervalSeconds);
-        while (snapshot_accumulator_ >= snapshot_interval) {
+        if (!was_running && state_.match.match_running) {
+            CloseLocalInventoryUi();
+            for (auto& player : state_.players) player.inventory_mode = false;
+            snapshot_accumulator_ = snapshot_interval;
+        }
+        while (!state_.match.match_finished && snapshot_accumulator_ >= snapshot_interval) {
             snapshot_accumulator_ -= snapshot_interval;
             BroadcastHostSnapshot();
         }
@@ -4603,9 +4447,14 @@ void GameApp::UpdateMatch(float dt) {
 
         const auto snapshot = network_manager_.ConsumeLatestSnapshot();
         if (snapshot.has_value()) {
+            const bool was_running = state_.match.match_running;
             ApplySnapshotToClientState(*snapshot);
+            if (!was_running && state_.match.match_running) {
+                CloseLocalInventoryUi();
+                pending_open_initial_loadout_ui_ = false;
+            }
             if (state_.match.match_finished) {
-                winning_team_ = DetermineWinningTeam(state_.match);
+                winning_team_ = CurrentMode().GetWinningTeam(state_);
                 app_screen_ = AppScreen::PostMatch;
             }
         }
@@ -4643,8 +4492,10 @@ void GameApp::UpdateMatch(float dt) {
     UpdateHammerImpactEffects(dt);
     UpdateLightningEffects(dt);
     UpdateCompositeEffects(dt);
-    UpdateFireStormCasts(dt);
-    UpdateFireStormDummies(dt);
+    if (!network_manager_.IsHost()) {
+        UpdateFireStormCasts(dt);
+        UpdateFireStormDummies(dt);
+    }
     camera_shake_time_remaining_ = std::max(0.0f, camera_shake_time_remaining_ - dt);
     UpdateCameraTarget();
 }
@@ -4922,7 +4773,7 @@ void GameApp::UpdateDamageFlashVisuals(float dt) {
 }
 
 void GameApp::ApplyClientLocalInputPreview(const ClientInputMessage& input, float dt) {
-    if (network_manager_.IsHost()) {
+    if (network_manager_.IsHost() || !state_.match.match_running) {
         return;
     }
     if (state_.local_player_id < 0) {
@@ -5098,9 +4949,10 @@ void GameApp::Render() {
 
         case AppScreen::Connecting: {
             const std::string lobby_mode_name =
-                (lobby_mode_type_ == MatchModeType::BestOfKills) ? "Best Of" : most_kills_mode_.GetUiName();
+                lobby_mode_type_ == MatchModeType::CastleCharge ? castle_charge_mode_.GetUiName() :
+                lobby_mode_type_ == MatchModeType::BestOfKills ? "Best Of" : most_kills_mode_.GetUiName();
             const LobbyUiResult lobby_ui =
-            DrawLobby(lobby_player_names_, false, host_display_ip_, static_cast<int>(lobby_mode_type_),
+                DrawLobby(lobby_players_, false, host_display_ip_, static_cast<int>(lobby_mode_type_),
                           lobby_round_time_seconds_, lobby_best_of_target_kills_, lobby_zone_enabled_, lobby_allow_cheats_,
                           lobby_shrink_tiles_per_second_, lobby_shrink_start_seconds_, lobby_min_arena_radius_tiles_,
                           lobby_mode_name, GetClientLobbyStatusText(), GetSelectedLobbyMapLabel(), BuildLobbyMapOptionsText(),
@@ -5113,9 +4965,14 @@ void GameApp::Render() {
         }
 
         case AppScreen::Lobby: {
+            if (bot_setup_open_ && network_manager_.IsHost()) {
+                RenderBotSetup();
+                break;
+            }
             const std::string lobby_mode_name =
-                (lobby_mode_type_ == MatchModeType::BestOfKills) ? "Best Of" : most_kills_mode_.GetUiName();
-            const LobbyUiResult lobby_ui = DrawLobby(lobby_player_names_, network_manager_.IsHost(), host_display_ip_,
+                lobby_mode_type_ == MatchModeType::CastleCharge ? castle_charge_mode_.GetUiName() :
+                lobby_mode_type_ == MatchModeType::BestOfKills ? "Best Of" : most_kills_mode_.GetUiName();
+            const LobbyUiResult lobby_ui = DrawLobby(lobby_players_, network_manager_.IsHost(), host_display_ip_,
                                                      static_cast<int>(lobby_mode_type_), lobby_round_time_seconds_,
                                                      lobby_best_of_target_kills_, lobby_zone_enabled_, lobby_allow_cheats_,
                                                      lobby_shrink_tiles_per_second_, lobby_shrink_start_seconds_,
@@ -5130,6 +4987,7 @@ void GameApp::Render() {
             if (lobby_ui.request_leave) {
                 ReturnToMainMenu();
             }
+            if (lobby_ui.manage_bots && network_manager_.IsHost()) bot_setup_open_ = true;
             lobby_map_dropdown_edit_mode_ = lobby_ui.map_dropdown_edit_mode;
             bool mode_settings_changed = false;
             if (network_manager_.IsHost() && lobby_ui.selected_map_changed &&
@@ -5137,8 +4995,8 @@ void GameApp::Render() {
                 SetSelectedLobbyMapIndex(lobby_ui.selected_map_index);
             }
             if (network_manager_.IsHost() && lobby_ui.request_toggle_mode_type) {
-                lobby_mode_type_ = (lobby_mode_type_ == MatchModeType::MostKillsTimed) ? MatchModeType::BestOfKills
-                                                                                       : MatchModeType::MostKillsTimed;
+                if (lobby_preview_status_text_ == "Map has no altar") lobby_preview_status_text_.clear();
+                lobby_mode_type_ = static_cast<MatchModeType>((static_cast<int>(lobby_mode_type_) + 1) % 3);
                 mode_settings_changed = true;
             }
             if (network_manager_.IsHost() && lobby_ui.request_toggle_zone_enabled) {
@@ -5228,13 +5086,13 @@ void GameApp::Render() {
             if (const Player* local_player = FindPlayerById(state_.local_player_id);
                 local_player != nullptr && local_player->inventory_mode) {
                 DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{0, 0, 0, 115});
-                const char* text = "Inventory mode (Press tab to toggle off/on)";
-                const int font_size = 20;
-                const int text_width = MeasureText(text, font_size);
-                DrawText(text, (GetScreenWidth() - text_width) / 2, GetScreenHeight() / 2 - font_size / 2, font_size,
-                         RAYWHITE);
+                if (local_inventory_ui_mode_ != InventoryUiMode::CastleLoadout) {
+                    const std::string key = BindingToString(controls_bindings_.toggle_inventory_mode);
+                    const char* text = TextFormat("Inventory   /   %s to close", key.c_str());
+                    DrawText(text, (GetScreenWidth() - MeasureText(text, 20)) / 2, GetScreenHeight() / 2 - 10, 20, RAYWHITE);
+                }
             }
-            DrawMatchHud(state_, state_.local_player_id);
+            DrawMatchHud(state_);
             RenderBottomHud();
             RenderConsoleLog();
             RenderChatInput();
@@ -5312,8 +5170,6 @@ void GameApp::StartAsHost() {
     }
 
     host_display_ip_ = TextFormat("%s:%d", discovery_service_->GetHostLocalIp().c_str(), Constants::kDefaultPort);
-    lobby_player_names_.clear();
-    lobby_player_names_.push_back(settings_.player_name);
     render_player_positions_.clear();
     remote_position_samples_.clear();
     pending_local_prediction_inputs_.clear();
@@ -5323,7 +5179,7 @@ void GameApp::StartAsHost() {
     fire_storm_cast_arcs_spawned_.clear();
     fire_storm_cast_conversion_sfx_triggered_.clear();
     known_player_names_.clear();
-    known_player_names_[0] = settings_.player_name;
+    RefreshHostRoster();
     lobby_allow_cheats_ = false;
     lobby_broadcast_accumulator_ = 0.0;
     snapshot_accumulator_ = 0.0;
@@ -5366,7 +5222,7 @@ void GameApp::StartAsClient(const std::string& ip, int port) {
     main_menu_status_is_error_ = false;
 
     host_display_ip_ = TextFormat("%s:%d", ip.c_str(), port);
-    lobby_player_names_.clear();
+    lobby_players_.clear();
     render_player_positions_.clear();
     remote_position_samples_.clear();
     pending_local_prediction_inputs_.clear();
@@ -5386,6 +5242,7 @@ void GameApp::StartAsClient(const std::string& ip, int port) {
 }
 
 void GameApp::ReturnToMainMenu() {
+    bot_setup_open_ = false;
     network_manager_.Stop();
     discovery_service_->Stop();
     if (!discovery_service_->StartClientListener()) {
@@ -5464,6 +5321,31 @@ void GameApp::StartMatchAsHost() {
         return;
     }
 
+    if (!BeginHostSimulation(rng_())) {
+        lobby_preview_status_text_ = "Map has no altar";
+        return;
+    }
+    // Send the final names, teams and mode on the ordered channel even if the host
+    // starts immediately after changing bot settings.
+    PublishLobby();
+    network_manager_.BroadcastMatchStart(MatchStartMessage{true, transfer_id, lobby_selected_map_key_});
+    if (!SendSelectedMapToClients(transfer_id, map_transfer_precheck)) {
+        lobby_preview_status_text_ = "Selected map failed to transfer";
+        return;
+    }
+    state_.match.BeginStartCountdown();
+    BroadcastHostSnapshot();
+
+    in_game_menu_open_ = false;
+    in_game_menu_page_ = InGameMenuPage::Home;
+    app_screen_ = AppScreen::InMatch;
+}
+
+bool GameApp::BeginHostSimulation(uint32_t seed) {
+    // Loot and other gameplay randomness must be independent of audio, particles and camera effects.
+    rng_.seed(seed);
+    visual_rng_.seed(seed ^ 0xafe34c71u);
+    RefreshHostRoster();
     ClearInfluenceZoneVisuals();
     state_.match = MatchState{};
     state_.match.mode_type = lobby_mode_type_;
@@ -5472,7 +5354,7 @@ void GameApp::StartMatchAsHost() {
     state_.match.match_finished = false;
     state_.match.time_remaining = static_cast<float>(lobby_round_time_seconds_);
     state_.match.best_of_target_kills = lobby_best_of_target_kills_;
-    state_.match.zone_enabled = lobby_zone_enabled_;
+    state_.match.zone_enabled = lobby_mode_type_ != MatchModeType::CastleCharge && lobby_zone_enabled_;
     state_.match.shrink_tiles_per_second = lobby_shrink_tiles_per_second_;
     state_.match.shrink_start_seconds = lobby_shrink_start_seconds_;
     state_.match.arena_center_world = {static_cast<float>(state_.map.width * state_.map.cell_size) * 0.5f,
@@ -5509,6 +5391,16 @@ void GameApp::StartMatchAsHost() {
     fire_wave_damage_ledgers_.clear();
     fire_wave_ember_activation_ledgers_.clear();
     fire_flower_runtime_states_.clear();
+    rooted_unit_damage_accumulators_.clear();
+    active_modular_attack_visuals_.clear();
+    hammer_impact_effects_.clear();
+    fire_storm_cast_impact_triggered_.clear();
+    fire_storm_cast_arcs_spawned_.clear();
+    fire_storm_cast_conversion_sfx_triggered_.clear();
+    fire_storm_cast_impact_played_.clear();
+    fire_storm_dummy_lightning_seconds_remaining_.clear();
+    fire_storm_dummy_lightning_cooldown_seconds_remaining_.clear();
+    event_queue_.Clear();
     console_entries_.clear();
     chat_input_active_ = false;
     chat_input_buffer_.clear();
@@ -5527,21 +5419,20 @@ void GameApp::StartMatchAsHost() {
     dropped_item_pickup_blocks_.clear();
     castle_charge_lightning_effect_ids_.clear();
 
-    Player host_player;
-    host_player.id = 0;
-    host_player.name = settings_.player_name;
-    host_player.team = Constants::kTeamRed;
-    state_.players.push_back(host_player);
-
-    for (const auto& remote : network_manager_.GetRemotePlayers()) {
+    for (const auto& entry : lobby_players_) {
         Player player;
-        player.id = remote.player_id;
-        player.name = remote.name;
-        player.team = (static_cast<int>(state_.players.size()) % 2 == 0) ? Constants::kTeamRed : Constants::kTeamBlue;
-        state_.players.push_back(player);
+        player.id = entry.player_id;
+        player.name = entry.name;
+        player.team = entry.team;
+        state_.players.push_back(std::move(player));
     }
 
     RebuildMapObjectsFromSeeds();
+    if (lobby_mode_type_ == MatchModeType::CastleCharge &&
+        std::none_of(altars_.begin(), altars_.end(), [](const auto& altar) { return altar.required_slot_count > 0; })) {
+        state_.match.match_running = false;
+        return false;
+    }
     InitializeCastlesFromSpawnPoints();
 
     for (size_t i = 0; i < state_.players.size(); ++i) {
@@ -5564,19 +5455,11 @@ void GameApp::StartMatchAsHost() {
     loot_quota_remaining_ =
         loot_table_library_.BuildMatchQuotaPlan(static_cast<int>(state_.players.size())).guaranteed_counts;
 
-    state_.local_player_id = 0;
-    pending_open_initial_loadout_ui_ = true;
+    state_.local_player_id = headless_ ? -1 : 0;
+    pending_open_initial_loadout_ui_ = !headless_;
 
-    network_manager_.BroadcastMatchStart(MatchStartMessage{true, transfer_id, lobby_selected_map_key_});
-    if (!SendSelectedMapToClients(transfer_id, map_transfer_precheck)) {
-        lobby_preview_status_text_ = "Selected map failed to transfer";
-        return;
-    }
-    BroadcastHostSnapshot();
-
-    in_game_menu_open_ = false;
-    in_game_menu_page_ = InGameMenuPage::Home;
-    app_screen_ = AppScreen::InMatch;
+    bot_director_.Reset(*this, seed);
+    return true;
 }
 
 void GameApp::ClearInfluenceZoneVisuals() {
@@ -5612,6 +5495,7 @@ void GameApp::AddConsoleMessage(const ConsoleMessage& message) {
 }
 
 void GameApp::BroadcastConsoleMessageToAll(const ConsoleMessage& message) {
+    if (headless_) return;
     AddConsoleMessage(message);
     network_manager_.BroadcastConsoleMessage(ConsoleMessageNet{message});
 }
@@ -5804,8 +5688,9 @@ void GameApp::HandleDisconnectedRemotePlayers() {
     }
 }
 
-void GameApp::MaybeBroadcastMatchCountdown() {
-    if (!network_manager_.IsHost() || state_.match.mode_type != MatchModeType::MostKillsTimed || state_.match.match_finished) {
+void GameApp::MaybeBroadcastMatchEndCountdown() {
+    if (!network_manager_.IsHost() || !state_.match.match_running ||
+        state_.match.mode_type == MatchModeType::BestOfKills || state_.match.match_finished) {
         return;
     }
     const int seconds_remaining = static_cast<int>(std::ceil(state_.match.time_remaining));
@@ -6051,6 +5936,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     state_.match.arena_radius_tiles = snapshot.arena_radius_tiles;
     state_.match.arena_radius_world = snapshot.arena_radius_world;
     state_.match.arena_center_world = {snapshot.arena_center_world_x, snapshot.arena_center_world_y};
+    state_.match.start_countdown_ticks = snapshot.start_countdown_ticks;
     state_.match.match_running = snapshot.match_running;
     state_.match.match_finished = snapshot.match_finished;
     state_.match.red_team_kills = snapshot.red_team_kills;
@@ -6096,14 +5982,17 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
 
         if (!network_manager_.IsHost() && player.id != state_.local_player_id) {
             auto& samples = remote_position_samples_[player.id];
+            // Keep interpolation from sliding the body or crossing the map on respawn.
+            const auto previous = previous_player_state.find(player.id);
+            if (previous != previous_player_state.end() && previous->second.alive != player.alive) {
+                samples.clear();
+            }
             samples.push_back(RemotePositionSample{now_seconds, player.pos});
             while (samples.size() > 32) {
                 samples.pop_front();
             }
-            updated_render_positions[player.id] = player.pos;
-        } else {
-            updated_render_positions[player.id] = player.pos;
         }
+        updated_render_positions[player.id] = player.pos;
     }
     render_player_positions_.swap(updated_render_positions);
     if (!network_manager_.IsHost()) {
@@ -6126,7 +6015,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 }
                 if (!loaded_indices.empty()) {
                     std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-                    const LoadedSfx& clip = sfx_ice_wave_impact_[loaded_indices[dist(rng_)]];
+                    const LoadedSfx& clip = sfx_ice_wave_impact_[loaded_indices[dist(visual_rng_)]];
                     PlaySfxIfVisible(clip.sound, clip.loaded, player.pos);
                 }
             }
@@ -6468,7 +6357,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 }
                 if (!loaded_indices.empty()) {
                     std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-                    const LoadedSfx& clip = sfx_ice_wave_cast_[loaded_indices[dist(rng_)]];
+                    const LoadedSfx& clip = sfx_ice_wave_cast_[loaded_indices[dist(visual_rng_)]];
                     PlaySfxIfVisible(clip.sound, clip.loaded, projectile.pos);
                 }
                 played_ice_wave_cast = true;
@@ -6617,6 +6506,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         castle.charge_port_offset_y = castle_snapshot.charge_port_offset_y;
         state_.castles.push_back(castle);
     }
+    if (state_.match.mode_type == MatchModeType::CastleCharge) CastleChargeMode::RecordProgress(state_);
     if (!network_manager_.IsHost() && sfx_castle_level_up_.loaded) {
         for (const auto& castle : state_.castles) {
             const auto previous_level_it = previous_castle_levels.find(castle.id);
@@ -6845,7 +6735,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                     }
                     if (!loaded_indices.empty()) {
                         std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-                        const LoadedSfx& clip = sfx_zone_damage_[loaded_indices[dist(rng_)]];
+                        const LoadedSfx& clip = sfx_zone_damage_[loaded_indices[dist(visual_rng_)]];
                         PlaySfxIfVisible(clip.sound, clip.loaded, player.pos);
                     }
                 } else {
@@ -6892,7 +6782,10 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
 
     if (!network_manager_.IsHost() && state_.local_player_id >= 0) {
         Player* local_player = FindPlayerById(state_.local_player_id);
-        if (local_player != nullptr) {
+        if (local_player && (!local_player->alive || (has_previous_local && !previous_local_ui_state.alive))) {
+            // Keep the host's death or spawn position. Pre-death inputs no longer apply.
+            pending_local_prediction_inputs_.clear();
+        } else if (local_player != nullptr) {
             while (!pending_local_prediction_inputs_.empty() &&
                    pending_local_prediction_inputs_.front().seq <= local_player->last_processed_move_seq) {
                 pending_local_prediction_inputs_.pop_front();
@@ -7034,6 +6927,7 @@ void GameApp::BroadcastHostSnapshot() {
     snapshot.arena_radius_world = state_.match.arena_radius_world;
     snapshot.arena_center_world_x = state_.match.arena_center_world.x;
     snapshot.arena_center_world_y = state_.match.arena_center_world.y;
+    snapshot.start_countdown_ticks = state_.match.start_countdown_ticks;
     snapshot.match_running = state_.match.match_running;
     snapshot.match_finished = state_.match.match_finished;
     snapshot.red_team_kills = state_.match.red_team_kills;
@@ -7095,78 +6989,41 @@ ClientInputMessage GameApp::BuildLocalInput(int local_player_id) {
     input.tick = ++local_input_tick_;
     input.seq = ++local_input_seq_;
 
-    input.move_x = 0.0f;
-    input.move_y = 0.0f;
-    if (IsBindingDown(controls_bindings_.move_left)) input.move_x -= 1.0f;
-    if (IsBindingDown(controls_bindings_.move_right)) input.move_x += 1.0f;
-    if (IsBindingDown(controls_bindings_.move_up)) input.move_y -= 1.0f;
-    if (IsBindingDown(controls_bindings_.move_down)) input.move_y += 1.0f;
-
-    Vector2 mouse_world = GetScreenToWorld2D(GetMousePosition(), camera_);
+    const Vector2 mouse_world = GetScreenToWorld2D(GetMousePosition(), camera_);
     input.aim_x = mouse_world.x;
     input.aim_y = mouse_world.y;
 
-    if (app_screen_ == AppScreen::InMatch && in_game_menu_open_) {
-        input.move_x = 0.0f;
-        input.move_y = 0.0f;
-        pending_primary_pressed_ = false;
-        pending_grappling_pressed_ = false;
-        pending_select_rune_slot_ = -1;
-        pending_activate_item_slot_ = -1;
-        pending_toggle_inventory_mode_ = false;
+    const Player* local_player = FindPlayerById(local_player_id);
+    const bool editing = local_player && local_player->inventory_mode;
+    const bool blocked = in_game_menu_open_ || chat_input_active_;
+    if (blocked || !state_.match.match_running) {
         pending_world_drop_request_ = false;
-        return input;
-    }
-
-    if (app_screen_ == AppScreen::InMatch && chat_input_active_) {
-        input.move_x = 0.0f;
-        input.move_y = 0.0f;
-        pending_primary_pressed_ = false;
-        pending_grappling_pressed_ = false;
-        pending_select_rune_slot_ = -1;
-        pending_activate_item_slot_ = -1;
-        pending_toggle_inventory_mode_ = false;
-        pending_world_drop_request_ = false;
-        return input;
-    }
-
-    if (app_screen_ == AppScreen::InMatch) {
-        if (const Player* local_player = FindPlayerById(state_.local_player_id);
-            local_player != nullptr && local_player->inventory_mode) {
-            input.move_x = 0.0f;
-            input.move_y = 0.0f;
-            input.primary_pressed = false;
-            input.grappling_pressed = false;
-            input.request_rune_type = static_cast<int>(RuneType::None);
-            input.request_item_id.clear();
-            input.toggle_inventory_mode = pending_toggle_inventory_mode_;
-            pending_primary_pressed_ = false;
-            pending_grappling_pressed_ = false;
-            pending_select_rune_slot_ = -1;
-            pending_activate_item_slot_ = -1;
-            pending_toggle_inventory_mode_ = false;
-            // Let UpdateMatch package the queued world-drop into a ClientActionMessage.
-            return input;
+        // Simulation and prediction are paused, but the castle menu still accepts Tab.
+        if (!blocked && pending_toggle_inventory_mode_) {
+            if (editing) CloseLocalInventoryUi();
+            else OpenLocalInventoryUiForCurrentContext();
         }
-    }
-
-    // Use frame-latched edge inputs to avoid missing events when fixed-step updates
-    // do not run on every render frame.
-    input.primary_pressed = pending_primary_pressed_;
-    input.grappling_pressed = pending_grappling_pressed_;
-    if (state_.local_player_id >= 0) {
-        if (const Player* local_player = FindPlayerById(state_.local_player_id)) {
-            if (pending_select_rune_slot_ >= 0 &&
+    } else {
+        input.toggle_inventory_mode = pending_toggle_inventory_mode_;
+        if (!editing) {
+            if (IsBindingDown(controls_bindings_.move_left)) input.move_x -= 1.0f;
+            if (IsBindingDown(controls_bindings_.move_right)) input.move_x += 1.0f;
+            if (IsBindingDown(controls_bindings_.move_up)) input.move_y -= 1.0f;
+            if (IsBindingDown(controls_bindings_.move_down)) input.move_y += 1.0f;
+            input.primary_pressed = pending_primary_pressed_;
+            input.grappling_pressed = pending_grappling_pressed_;
+            if (local_player && pending_select_rune_slot_ >= 0 &&
                 pending_select_rune_slot_ < static_cast<int>(local_player->rune_slots.size())) {
                 input.request_rune_type = static_cast<int>(local_player->rune_slots[pending_select_rune_slot_]);
             }
-            if (pending_activate_item_slot_ >= 0 &&
+            if (local_player && pending_activate_item_slot_ >= 0 &&
                 pending_activate_item_slot_ < static_cast<int>(local_player->item_slots.size())) {
                 input.request_item_id = local_player->item_slots[pending_activate_item_slot_];
             }
         }
     }
-    input.toggle_inventory_mode = pending_toggle_inventory_mode_;
+
+    // Consume every latched edge, even if it occurred during the countdown.
     pending_primary_pressed_ = false;
     pending_grappling_pressed_ = false;
     pending_select_rune_slot_ = -1;
@@ -7175,7 +7032,7 @@ ClientInputMessage GameApp::BuildLocalInput(int local_player_id) {
     return input;
 }
 
-void GameApp::SimulateHostGameplay(float dt) {
+void GameApp::ReadHumanInputs() {
     const ClientInputMessage host_input = BuildLocalInput(0);
     latest_remote_inputs_[0] = host_input;
 
@@ -7216,6 +7073,18 @@ void GameApp::SimulateHostGameplay(float dt) {
         }
     }
 
+}
+
+void GameApp::SimulateHostGameplay(float dt) {
+    if (!headless_) ReadHumanInputs();
+    if (!state_.match.match_running) {
+        // Layout edits have been applied. Discard movement and button presses,
+        // including remote input on the last tick, before releasing the players.
+        latest_remote_inputs_.clear();
+        state_.match.TickStartCountdown();
+        return;
+    }
+    bot_director_.Tick(*this, dt);
     for (auto& player : state_.players) {
         auto input_it = latest_remote_inputs_.find(player.id);
         if (input_it == latest_remote_inputs_.end()) {
@@ -7248,7 +7117,7 @@ void GameApp::SimulateHostGameplay(float dt) {
 
     UpdateProjectiles(dt);
     UpdateHotEarthSprays(dt);
-    UpdateProjectileTrails(dt);
+    if (!headless_) UpdateProjectileTrails(dt);
     UpdateGrapplingHooks(dt);
     UpdateExplosions(dt);
     UpdateMapObjects(dt);
@@ -7257,11 +7126,13 @@ void GameApp::SimulateHostGameplay(float dt) {
     UpdateEmbersTileModifiers(dt);
     UpdateRespawns(dt);
     UpdateDamagePopups(dt);
-    most_kills_mode_.Update(state_, event_queue_, dt);
+    CurrentMode().Update(state_, event_queue_, dt);
     HandleEventsHost();
+    UpdateFireStormCasts(dt);
+    UpdateFireStormDummies(dt);
 
     if (state_.match.match_finished) {
-        winning_team_ = DetermineWinningTeam(state_.match);
+        winning_team_ = CurrentMode().GetWinningTeam(state_);
         app_screen_ = AppScreen::PostMatch;
     }
 }
@@ -7317,6 +7188,9 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
     player.grappling_cooldown_remaining = std::max(0.0f, player.grappling_cooldown_remaining - dt);
     player.mana = std::clamp(player.mana + player.mana_regen_per_second * dt, 0.0f, player.max_mana);
     UpdatePlayerStatusEffects(player, dt);
+    if (!player.alive) {
+        return;
+    }
     for (size_t i = 0; i < player.rune_cooldown_remaining.size(); ++i) {
         player.rune_cooldown_remaining[i] = std::max(0.0f, player.rune_cooldown_remaining[i] - dt);
     }
@@ -7325,7 +7199,9 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
     }
 
     if (!is_stunned && !is_pulled && !inventory_editing && !intent.request_item_id.empty()) {
-        TryActivateItemById(player, intent.request_item_id);
+        if (TryActivateItemById(player, intent.request_item_id)) {
+            if (auto* stats = bot_director_.Stats(player.id)) ++stats->potions;
+        }
     }
 
     const AttackProfile* attack_profile = GetEquippedPrimaryAttack(player);
@@ -7336,6 +7212,7 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
             }
         } else if (attack_profile != nullptr && attack_profile->kind == EquipmentActionKind::Melee &&
                    player.melee_cooldown_remaining <= 0.0f) {
+            if (auto* stats = bot_director_.Stats(player.id)) ++stats->swings;
             player.melee_cooldown_remaining = attack_profile->cooldown_seconds;
             player.melee_active_remaining = attack_profile->active_window_seconds;
             player.melee_hit_target_ids.clear();
@@ -7351,7 +7228,9 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
     if (!is_stunned && !is_pulled && !inventory_editing && intent.mobility_pressed && !player.rune_placing_mode &&
         mobility_profile != nullptr && mobility_profile->kind == EquipmentActionKind::GrapplingHook &&
         player.grappling_cooldown_remaining <= 0.0f) {
-        TryStartGrapplingHook(player, intent.aim_world);
+        if (TryStartGrapplingHook(player, intent.aim_world)) {
+            if (auto* stats = bot_director_.Stats(player.id)) ++stats->grapples;
+        }
     }
 
     Vector2 movement = intent.move;
@@ -7643,6 +7522,7 @@ float GameApp::GetPlayerGrapplingRangeWorld(const Player& player) const {
 }
 
 bool GameApp::CanPlayerStartGrapplingPreview(const Player& player) const {
+    if (!state_.match.match_running) return false;
     if (!player.alive || player.inventory_mode || player.rune_placing_mode || player.grappling_cooldown_remaining > 0.0f ||
         IsPlayerBeingPulled(player.id) || HasStatusEffect(player, StatusEffectType::Stunned)) {
         return false;
@@ -7778,6 +7658,16 @@ void GameApp::RegisterPickupBlockForDroppedObject(int object_instance_id, int bl
 }
 
 bool GameApp::CanPlayerPickUpObject(const Player& player, const MapObjectInstance& object) const {
+    if (!CanTargetPickup(player, object)) return false;
+    const auto* item = equipment_registry_.FindItem(object.prototype_id);
+    return !item || item->slot == EquipmentSlot::Inventory ||
+           Vector2Distance(player.pos, CellToWorldCenter(object.cell)) <= Constants::kDroppedEquipmentPickupRadius;
+}
+
+// Planning a route to a drop uses the same eligibility rules before entering pickup range.
+bool GameApp::CanTargetPickup(const Player& player, const MapObjectInstance& object) const {
+    if (auto charge = GetRuneTypeForChargePickupPrototype(object.prototype_id);
+        charge && !ChargePickup::CanCarry(player, *charge)) return false;
     if (const auto block_it = dropped_item_pickup_blocks_.find(object.id); block_it != dropped_item_pickup_blocks_.end()) {
         if (block_it->second.blocked_player_id == player.id) {
             return false;
@@ -7791,7 +7681,6 @@ bool GameApp::CanPlayerPickUpObject(const Player& player, const MapObjectInstanc
             !player.weapon_slots[slot_index].empty() && player.weapon_slots[slot_index] != object.prototype_id) {
             return false;
         }
-        return Vector2Distance(player.pos, CellToWorldCenter(object.cell)) <= Constants::kDroppedEquipmentPickupRadius;
     }
     return true;
 }
@@ -7816,7 +7705,7 @@ void GameApp::RebuildMapObjectsFromSeeds() {
     for (const auto& seed : state_.map.object_seeds) {
         SpawnObjectInstanceAtCell(seed.prototype_id, seed.cell);
     }
-    RebuildStaticRenderCaches();
+    if (!headless_) RebuildStaticRenderCaches();
     RebuildAltarsFromMapObjects();
 }
 
@@ -7989,7 +7878,7 @@ void GameApp::RebuildAltarsFromMapObjects() {
 }
 
 void GameApp::UpdateAltars(float /*dt*/) {
-    if (!network_manager_.IsHost() || altars_.empty()) {
+    if (!IsSimulationHost() || altars_.empty()) {
         return;
     }
 
@@ -8203,9 +8092,10 @@ bool GameApp::TryConsumeObject(int object_instance_id, int player_id) {
 
     if (const std::optional<RuneType> charge_rune_type = GetRuneTypeForChargePickupPrototype(object->prototype_id);
         charge_rune_type.has_value()) {
-        if (GetPlayerRuneChargeCount(*player, *charge_rune_type) >= GetMaxRuneCharges(*charge_rune_type)) {
+        if (!ChargePickup::CanCarry(*player, *charge_rune_type)) {
             return false;
         }
+        if (auto* stats = bot_director_.Stats(player_id)) ++stats->charges;
         SetPlayerRuneChargeCount(*player, *charge_rune_type, GetPlayerRuneChargeCount(*player, *charge_rune_type) + 1);
         object->collision_enabled = false;
         object->alive = false;
@@ -8218,6 +8108,7 @@ bool GameApp::TryConsumeObject(int object_instance_id, int player_id) {
         if (!TryEquipItem(*player, object->prototype_id, object)) {
             return false;
         }
+        if (auto* stats = bot_director_.Stats(player_id)) ++stats->pickups;
         object->collision_enabled = false;
         object->alive = false;
         PlaySfxIfVisible(sfx_item_pickup_.sound, sfx_item_pickup_.loaded, CellToWorldCenter(object->cell));
@@ -8494,6 +8385,7 @@ void GameApp::DropInventoryDrag(Player& player, SlotFamily family, int slot_inde
 }
 
 bool GameApp::TryDropDraggedSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance) {
+    if (!state_.match.match_running) return false;
     const GridCoord drop_cell = WorldToCell(player.pos);
     if (!state_.map.IsInside(drop_cell)) {
         return false;
@@ -8807,21 +8699,24 @@ void GameApp::UpdateMapObjects(float dt) {
 
         if (object.type == ObjectType::Consumable) {
             const Rectangle aabb = GetMapObjectCollisionAabb(object, FindObjectPrototype(object.prototype_id));
+            const bool charge = GetRuneTypeForChargePickupPrototype(object.prototype_id).has_value();
+            ChargePickup contest;
+            int recipient = -1;
             for (const auto& player : state_.players) {
-                if (!player.alive) {
-                    continue;
-                }
-                Vector2 normal = {0.0f, 0.0f};
+                if (!player.alive) continue;
+                const Rectangle hitbox = GetPlayerCollisionRect(player);
+                Vector2 normal{};
                 float penetration = 0.0f;
-                if (!CollisionWorld::AabbVsAabb(GetPlayerCollisionRect(player), aabb, normal, penetration)) {
-                    continue;
+                if (!CollisionWorld::AabbVsAabb(hitbox, aabb, normal, penetration) ||
+                    !CanPlayerPickUpObject(player, object)) continue;
+                if (!charge) {
+                    recipient = player.id;
+                    break;
                 }
-                if (!CanPlayerPickUpObject(player, object)) {
-                    continue;
-                }
-                TryConsumeObject(object.id, player.id);
-                break;
+                contest.Consider(player.id, hitbox, aabb, rng_);
             }
+            if (charge) recipient = contest.Recipient();
+            if (recipient >= 0) TryConsumeObject(object.id, recipient);
         }
     }
 
@@ -8861,7 +8756,7 @@ void GameApp::UpdateMapObjects(float dt) {
 void GameApp::UpdateFireSpirits(float dt) {
     const float simulation_time_seconds = GetFireSpiritSimTimeSeconds();
 
-    if (network_manager_.IsHost()) {
+    if (IsSimulationHost()) {
         std::unordered_set<int> active_flower_ids;
         for (const auto& object : state_.map_objects) {
             if (!object.alive || object.prototype_id != "fire_flower") {
@@ -9262,7 +9157,7 @@ void GameApp::UpdateFireSpirits(float dt) {
                        [](const FireSpirit& spirit) { return !spirit.alive; }),
         state_.fire_spirits.end());
 
-    if (!network_manager_.IsHost()) {
+    if (!IsSimulationHost()) {
         for (auto it = remote_fire_spirit_launch_visuals_.begin(); it != remote_fire_spirit_launch_visuals_.end();) {
             const float impact_time_seconds =
                 it->second.message.launch_time_seconds + std::max(0.001f, it->second.message.travel_duration_seconds);
@@ -9324,7 +9219,7 @@ void GameApp::SpawnPredictedFireWaveSegments(const FireSpirit& spirit, float sta
 }
 
 void GameApp::SpawnPredictedFireWaveSegments(const FireWaveStartMessage& message) {
-    if (network_manager_.IsHost()) {
+    if (IsSimulationHost()) {
         return;
     }
     const float segment_angle_step = 360.0f / static_cast<float>(Constants::kFireWaveSegmentCount);
@@ -9423,7 +9318,7 @@ void GameApp::SpawnOrRefreshEmbersTileModifier(const FireWaveSegment& segment, c
 
 void GameApp::UpdateFireWaveSegments(float /*dt*/) {
     const float simulation_time_seconds = GetFireSpiritSimTimeSeconds();
-    if (network_manager_.IsHost()) {
+    if (IsSimulationHost()) {
         for (auto& segment : state_.fire_wave_segments) {
             if (!segment.alive) {
                 continue;
@@ -9523,7 +9418,7 @@ void GameApp::UpdateFireWaveSegments(float /*dt*/) {
         }
     }
 
-    if (!network_manager_.IsHost()) {
+    if (!IsSimulationHost()) {
         for (auto it = remote_fire_wave_start_visuals_.begin(); it != remote_fire_wave_start_visuals_.end();) {
             float visual_duration_seconds = std::max(0.001f, it->second.message.duration_seconds);
             int frame_count = 0;
@@ -9543,7 +9438,7 @@ void GameApp::UpdateFireWaveSegments(float /*dt*/) {
 }
 
 void GameApp::UpdateEmbersTileModifiers(float dt) {
-    if (network_manager_.IsHost()) {
+    if (IsSimulationHost()) {
         for (auto& modifier : state_.embers_tile_modifiers) {
             if (!modifier.alive) {
                 continue;
@@ -9578,7 +9473,7 @@ void GameApp::UpdateEmbersTileModifiers(float dt) {
 }
 
 float GameApp::GetFireSpiritSimTimeSeconds() const {
-    if (network_manager_.IsHost()) {
+    if (IsSimulationHost()) {
         return state_.match.elapsed_seconds;
     }
     return static_cast<float>(last_snapshot_simulation_time_seconds_ + (GetTime() - last_snapshot_received_local_time_seconds_));
@@ -9617,6 +9512,7 @@ Vector2 GameApp::EvaluateFireSpiritRenderWorld(const FireSpirit& spirit, float s
 }
 
 void GameApp::UpdateFireSpiritTrail(FireSpirit& spirit, float dt, float simulation_time_seconds) {
+    if (headless_) return;
     if (!spirit.alive || spirit.state == FireSpiritState::Idle) {
         AgeTrailSamples(spirit.trail_samples, dt, Constants::kFireSpiritTrailLifetimeSeconds);
         ClearTrailState(spirit.trail_samples, spirit.trail_distance_accumulator, spirit.last_trail_sample_world,
@@ -9630,7 +9526,7 @@ void GameApp::UpdateFireSpiritTrail(FireSpirit& spirit, float dt, float simulati
     }
 
     Vector2 render_world = EvaluateFireSpiritRenderWorld(spirit, simulation_time_seconds);
-    if (!network_manager_.IsHost()) {
+    if (!IsSimulationHost()) {
         render_world = GetRenderFireSpiritPosition(spirit.id, render_world);
     }
     const bool had_last_sample_world = spirit.has_last_trail_sample_world;
@@ -9676,6 +9572,7 @@ void GameApp::UpdateProjectileTrails(float dt) {
 }
 
 void GameApp::SpawnDamagePopup(Vector2 world_pos, int amount, bool is_heal) {
+    if (headless_) return;
     if (amount <= 0) {
         return;
     }
@@ -9697,6 +9594,11 @@ bool GameApp::ApplyDamageToPlayer(Player& target, int attacker_player_id, int da
         return false;
     }
 
+    if (attacker_player_id >= 0) {
+        if (const auto* attacker = FindPlayerById(attacker_player_id)) {
+            CombatStats::RecordDamage(target, *attacker, state_.match.elapsed_seconds);
+        }
+    }
     CancelRegenerationStatuses(target);
     target.hp = std::max(0, target.hp - damage);
     event_queue_.Push(PlayerHitEvent{attacker_player_id, target.id, damage, source != nullptr ? source : "unknown"});
@@ -9714,7 +9616,7 @@ bool GameApp::ApplyDamageToPlayer(Player& target, int attacker_player_id, int da
         }
         if (!loaded_indices.empty()) {
             std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-            const LoadedSfx& clip = sfx_zone_damage_[loaded_indices[dist(rng_)]];
+            const LoadedSfx& clip = sfx_zone_damage_[loaded_indices[dist(visual_rng_)]];
             PlaySfxIfVisible(clip.sound, clip.loaded, target.pos);
         }
     } else {
@@ -9732,10 +9634,14 @@ void GameApp::HandlePlayerDeath(Player& victim, int killer_player_id, bool count
         return;
     }
 
+    Player* killer = count_kill_for_attacker && killer_player_id >= 0 && killer_player_id != victim.id
+                         ? FindPlayerById(killer_player_id) : nullptr;
+    CombatStats::RecordDeath(victim, killer, state_.players, state_.match.elapsed_seconds);
     victim.alive = false;
     victim.hp = 0;
     victim.awaiting_respawn = true;
     victim.respawn_remaining = Constants::kRespawnDelaySeconds;
+    SetPlayerRuneChargeCount(victim, RuneType::Catalyst, 0);
     victim.rune_placing_mode = false;
     victim.melee_active_remaining = 0.0f;
     victim.melee_cooldown_remaining = 0.0f;
@@ -9748,11 +9654,7 @@ void GameApp::HandlePlayerDeath(Player& victim, int killer_player_id, bool count
     event_queue_.Push(PlayerDiedEvent{victim.id, killer_player_id});
     PlaySfxIfVisible(sfx_player_death_.sound, sfx_player_death_.loaded, victim.pos);
 
-    if (!count_kill_for_attacker || killer_player_id < 0 || killer_player_id == victim.id) {
-        return;
-    }
-
-    if (Player* killer = FindPlayerById(killer_player_id)) {
+    if (killer) {
         killer->kills += 1;
         if (killer->team == Constants::kTeamRed) {
             state_.match.red_team_kills += 1;
@@ -10058,8 +9960,8 @@ void GameApp::UpdateCastles(float dt) {
     }
 
     const float charge_radius_world = Constants::kCastleInteractionRangeTiles * static_cast<float>(state_.map.cell_size);
-    const float energy_per_second = Constants::kCastleChargeEnergyPerRune /
-                                    std::max(0.001f, Constants::kCastleChargeDurationSeconds);
+    const double energy_per_second = static_cast<double>(Constants::kCastleChargeEnergyPerRune) /
+                                     Constants::kCastleChargeDurationSeconds;
 
     for (auto& rune : state_.runes) {
         if (!rune.active || rune.rune_type != RuneType::Catalyst) {
@@ -10077,6 +9979,7 @@ void GameApp::UpdateCastles(float dt) {
             const Vector2 rune_world = CellToWorldCenter(rune.cell);
             for (auto& castle : state_.castles) {
                 if (Vector2Distance(rune_world, CellToWorldCenter(castle.cell)) <= charge_radius_world) {
+                    if (auto* stats = bot_director_.Stats(rune.owner_player_id)) ++stats->deposits;
                     rune.castle_charging = true;
                     rune.castle_id = castle.id;
                     bound_castle = &castle;
@@ -10089,8 +9992,13 @@ void GameApp::UpdateCastles(float dt) {
             continue;
         }
 
-        rune.castle_charge_elapsed_seconds += dt;
-        bound_castle->total_energy += energy_per_second * dt;
+        const double step = std::min<double>(dt, Constants::kCastleChargeDurationSeconds - rune.castle_charge_elapsed_seconds);
+        rune.castle_charge_elapsed_seconds += step;
+        const double energy = energy_per_second * step;
+        bound_castle->total_energy += energy;
+        if (auto* owner = FindPlayerById(rune.owner_player_id); owner && owner->team == bound_castle->team) {
+            owner->castle_energy += energy;
+        }
         RefreshCastleDerivedState(*bound_castle);
         const auto previous_level_it = previous_castle_levels.find(bound_castle->id);
         const int previous_level =
@@ -10311,7 +10219,8 @@ void GameApp::RebuildInfluenceZones() {
             rebuilt_zones.end());
     }
 
-    state_.influence_zones = rebuilt_zones;
+    state_.influence_zones = std::move(rebuilt_zones);
+    if (headless_) return;
 
     const uint64_t new_signature = ComputeInfluenceZoneSignature(state_.influence_zones);
     if (has_influence_zone_signature_ && influence_zone_signature_ == new_signature) {
@@ -10632,7 +10541,7 @@ void GameApp::UpdateProjectiles(float dt) {
                     }
                     if (!loaded_indices.empty()) {
                         std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-                        const LoadedSfx& clip = sfx_ice_wave_impact_[loaded_indices[dist(rng_)]];
+                        const LoadedSfx& clip = sfx_ice_wave_impact_[loaded_indices[dist(visual_rng_)]];
                         PlaySfxIfVisible(clip.sound, clip.loaded, projectile.pos);
                     }
                 }
@@ -10693,6 +10602,7 @@ void GameApp::SpawnProjectileExplosion(const Projectile& projectile, std::option
     }
 
     state_.explosions.push_back(explosion);
+    if (headless_) return;
 
     const float half_w = static_cast<float>(GetScreenWidth()) / std::max(0.001f, (2.0f * camera_.zoom));
     const float half_h = static_cast<float>(GetScreenHeight()) / std::max(0.001f, (2.0f * camera_.zoom));
@@ -10827,7 +10737,7 @@ void GameApp::SpawnLightningEffect(Vector2 start, Vector2 end, float idle_durati
     effect.segment_phase_offsets_seconds.resize(static_cast<size_t>(effect.segment_count), 0.0f);
     std::uniform_real_distribution<float> phase_dist(0.0f, std::max(0.0f, cycle_seconds - 0.0001f));
     for (float& phase : effect.segment_phase_offsets_seconds) {
-        phase = phase_dist(rng_);
+        phase = phase_dist(visual_rng_);
     }
 
     int death_frame_count = 0;
@@ -10996,7 +10906,7 @@ bool GameApp::TryStartGrapplingHook(Player& player, Vector2 target_world, bool p
     const Vector2 collision_offset = {0.0f, -0.5f * static_cast<float>(state_.map.cell_size)};
 
     GrapplingHook hook;
-    hook.id = network_manager_.IsHost() ? state_.next_entity_id++ : next_predicted_entity_id_--;
+    hook.id = IsSimulationHost() ? state_.next_entity_id++ : next_predicted_entity_id_--;
     hook.owner_player_id = player.id;
     hook.owner_team = player.team;
     hook.head_pos = player.pos;
@@ -11090,7 +11000,7 @@ void GameApp::UpdateGrapplingHooks(float dt) {
         if (!hook.alive) {
             continue;
         }
-        if (!network_manager_.IsHost() && hook.owner_player_id != state_.local_player_id) {
+        if (!IsSimulationHost() && hook.owner_player_id != state_.local_player_id) {
             continue;
         }
         hook.animation_time += dt;
@@ -11291,7 +11201,7 @@ void GameApp::UpdateFireStormCasts(float dt) {
             fire_storm_cast_conversion_sfx_triggered_[cast.id] = true;
         }
 
-        if (network_manager_.IsHost() && conversion_triggered_now) {
+        if (IsSimulationHost() && conversion_triggered_now) {
             for (const GridCoord& target : cast.target_cells) {
                 auto rune_it = std::find_if(state_.runes.begin(), state_.runes.end(), [&](const Rune& rune) {
                     return rune.cell == target && rune.active && rune.rune_type == RuneType::Fire;
@@ -11650,6 +11560,7 @@ void GameApp::UpdateFireStormArcVisuals(float dt) {
 }
 
 void GameApp::SpawnDamageHitParticles(Vector2 target_pos, std::optional<Vector2> damage_world_pos) {
+    if (headless_) return;
     Vector2 damage_dir = {0.0f, -1.0f};
     if (damage_world_pos.has_value()) {
         Vector2 delta = Vector2Subtract(target_pos, *damage_world_pos);
@@ -11939,6 +11850,7 @@ void GameApp::HandleEventsHost() {
     size_t index = 0;
     while (index < event_queue_.GetEvents().size()) {
         const Event event = event_queue_.GetEvents()[index];
+        bot_director_.Observe(event);
         if (std::holds_alternative<RunePlacedEvent>(event)) {
             CheckSpellPatterns(std::get<RunePlacedEvent>(event));
         } else if (std::holds_alternative<MatchEndedEvent>(event)) {
@@ -11996,7 +11908,7 @@ bool GameApp::TryPlaceRune(Player& player, Vector2 world_mouse) {
         ConsoleMessage console;
         console.lifetime_seconds = kConsoleLifetimeSeconds;
         console.spans.push_back(MakeConsoleSpan("Not enough mana", Color{255, 140, 140, 255}));
-        if (network_manager_.IsHost() && player.id != 0) {
+        if (IsSimulationHost() && player.id != 0) {
             network_manager_.SendConsoleMessageToPlayer(player.id, ConsoleMessageNet{console});
         } else if (player.id == state_.local_player_id) {
             AddConsoleMessage(console);
@@ -12023,6 +11935,7 @@ bool GameApp::TryPlaceRune(Player& player, Vector2 world_mouse) {
     rune.activation_remaining_seconds = activation_seconds;
     rune.creates_influence_zone = !volatile_cast;
     state_.runes.push_back(rune);
+    bot_director_.RecordPlacement(rune, mana_cost);
 
     Particle rune_cast_vfx;
     rune_cast_vfx.pos = cell_center;
@@ -12472,7 +12385,7 @@ void GameApp::CheckSpellPatterns(const RunePlacedEvent& event) {
             }
             if (!loaded_indices.empty()) {
                 std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-                const LoadedSfx& clip = sfx_ice_wave_cast_[loaded_indices[dist(rng_)]];
+                const LoadedSfx& clip = sfx_ice_wave_cast_[loaded_indices[dist(visual_rng_)]];
                 PlaySfxIfVisible(clip.sound, clip.loaded, CellToWorldCenter(match.cast_origin));
             }
         } else if (cast_succeeded && match.spell_name == "ice_wall") {
@@ -12584,9 +12497,10 @@ Vector2 GameApp::CellToWorldCenter(const GridCoord& cell) const { return state_.
 Rectangle GameApp::GetCameraWorldCullRect(float padding_world) const {
     const Vector2 top_left =
         GetScreenToWorld2D({-padding_world * camera_.zoom, -padding_world * camera_.zoom}, camera_);
+    // The lobby preview used by the minimap can be larger than the window.
     const Vector2 bottom_right = GetScreenToWorld2D(
-        {static_cast<float>(GetScreenWidth()) + padding_world * camera_.zoom,
-         static_cast<float>(GetScreenHeight()) + padding_world * camera_.zoom},
+        {static_cast<float>(GetRenderWidth()) + padding_world * camera_.zoom,
+         static_cast<float>(GetRenderHeight()) + padding_world * camera_.zoom},
         camera_);
     return {std::min(top_left.x, bottom_right.x), std::min(top_left.y, bottom_right.y),
             std::fabs(bottom_right.x - top_left.x), std::fabs(bottom_right.y - top_left.y)};
@@ -12725,7 +12639,7 @@ Vector2 GameApp::GetCastleChargePortWorld(const CastleState& castle) const {
 }
 
 void GameApp::RefreshCastleDerivedState(CastleState& castle) {
-    castle.total_energy = std::max(0.0f, castle.total_energy);
+    castle.total_energy = std::max(0.0, castle.total_energy);
     castle.level = ComputeCastleLevel(castle.total_energy, &castle.energy_into_current_level,
                                       &castle.energy_needed_for_next_level);
 }
@@ -13019,7 +12933,7 @@ void GameApp::RenderFireSpiritTrailGeometry(bool debug_trail_geometry) {
         }
         const Color fill = (spirit.owner_team == 1) ? Color{255, 96, 48, 255} : Color{255, 220, 80, 255};
         RenderAnimatedTrailRibbon(
-            spirit.trail_samples, "fire_trail", sprite_metadata_, texture, render_time_seconds_,
+            TrailRibbonView{spirit.trail_samples}, "fire_trail", sprite_metadata_, texture, render_time_seconds_,
             Constants::kFireSpiritTrailAnimationMode, Constants::kFireSpiritTrailHalfWidth,
             [](const FireSpiritTrailSample& sample) {
                 return Constants::kFireSpiritTrailHalfWidth *
@@ -13345,8 +13259,8 @@ void GameApp::UpdateObjectShadowLayer() {
         return;
     }
 
-    const Rectangle view = GetCameraWorldCullRect(static_cast<float>(state_.map.cell_size));
     BeginTextureMode(shadow_layer_target_);
+    const Rectangle view = GetCameraWorldCullRect(static_cast<float>(state_.map.cell_size));
     ClearBackground(Color{0, 0, 0, 0});
     BeginMode2D(camera_);
 
@@ -13440,7 +13354,7 @@ void GameApp::UpdateObjectShadowLayer() {
         const Texture2D* player_shadow_texture = modular_player_asset_.GetLayerTexture("shadow");
         if (player_shadow_texture != nullptr) {
             for (const auto& player : state_.players) {
-                if (!player.alive) {
+                if (!player.alive && !player.awaiting_respawn) {
                     continue;
                 }
                 const std::string tag = ResolvePlayerModularTag(player);
@@ -13772,6 +13686,12 @@ void GameApp::RenderConsoleLog() const {
         flush_line();
     }
 
+    // One live chat line, even when a slow map load or jitter skips several updates.
+    if (const int seconds = state_.match.StartCountdownSeconds(); seconds > 0) {
+        lines.push_back({{MakeConsoleSpan("Match starts in ", RAYWHITE),
+                          MakeConsoleSpan(std::to_string(seconds), Color{255, 222, 104, 255}),
+                          MakeConsoleSpan(" ...", RAYWHITE)}});
+    }
     if (lines.empty()) {
         return;
     }
@@ -13779,13 +13699,11 @@ void GameApp::RenderConsoleLog() const {
         lines.erase(lines.begin(), lines.end() - kConsoleMaxVisibleLines);
     }
 
-    const float scale = Constants::kHudScale;
-    const float panel_height = (Constants::kHudPanelHeight - 28.0f) * scale;
-    const float hud_y = static_cast<float>(GetScreenHeight()) - panel_height - 4.0f;
+    const float hud_y = BottomHudTop();
     const int font_size = 18;
     const int line_height = 20;
     const int x = 16;
-    const int y = static_cast<int>(hud_y) - 12 - static_cast<int>(lines.size()) * line_height;
+    const int y = static_cast<int>(hud_y) - (chat_input_active_ ? 48 : 12) - static_cast<int>(lines.size()) * line_height;
 
     for (size_t i = 0; i < lines.size(); ++i) {
         int line_x = x;
@@ -13805,9 +13723,7 @@ void GameApp::RenderChatInput() const {
     if (!chat_input_active_) {
         return;
     }
-    const float scale = Constants::kHudScale;
-    const float panel_height = (Constants::kHudPanelHeight - 28.0f) * scale;
-    const float hud_y = static_cast<float>(GetScreenHeight()) - panel_height - 4.0f;
+    const float hud_y = BottomHudTop();
     const Rectangle box = {12.0f, hud_y - 42.0f, 480.0f, 28.0f};
     DrawRectangleRec(box, Color{16, 18, 24, 230});
     DrawRectangleLinesEx(box, 1.0f, Color{88, 96, 112, 255});
@@ -14800,10 +14716,10 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             }
             case RenderKind::Projectile: {
                 const Projectile& projectile = state_.projectiles[item.index];
-                if (has_texture && IsRegularFireBolt(projectile) && projectile.trail_samples.size() >= 2 &&
-                    sprite_metadata_.HasAnimation("trail_firebolt")) {
+                if (has_texture && IsRegularFireBolt(projectile)) {
                     RenderAnimatedTrailRibbon(
-                        projectile.trail_samples, "trail_firebolt", sprite_metadata_, texture, render_time_seconds_,
+                        TrailRibbonView{projectile.trail_samples, projectile.pos, Constants::kFireBoltTrailBasePointSpacing},
+                        "trail_firebolt", sprite_metadata_, texture, render_time_seconds_,
                         Constants::kFireBoltTrailAnimationMode, Constants::kFireBoltTrailHalfWidth,
                         [](const ProjectileTrailSample& sample) {
                             return Constants::kFireBoltTrailHalfWidth *
@@ -15082,17 +14998,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             }
             case RenderKind::Player: {
                 const Player& player = state_.players[item.index];
-                const Vector2 draw_pos = GetRenderPlayerPosition(player.id);
-                if (!player.alive) {
-                    DrawRectangleRec(GetPlayerCollisionRect(draw_pos), Color{70, 70, 70, 180});
-                    break;
-                }
-
-                if (modular_player_asset_.HasTag("main", ResolvePlayerModularTag(player))) {
-                    RenderPlayerModularLayers(player, draw_pos);
-                } else {
-                    DrawRectangleRec(GetPlayerCollisionRect(draw_pos), BLUE);
-                }
+                RenderPlayerModularLayers(player, GetRenderPlayerPosition(player.id));
                 break;
             }
             case RenderKind::PlayerAttachedAnimation: {
@@ -15214,7 +15120,7 @@ void GameApp::RenderMap() {
     const bool has_stone_dual_grid = has_texture && sprite_metadata_.HasDualGridAnimation("stone_tiles");
     const bool has_stone_animation = has_texture && sprite_metadata_.HasAnimation("stone_tiles");
     if (has_water_gradient_shader_) {
-        const float screen_height = static_cast<float>(GetScreenHeight());
+        const float screen_height = static_cast<float>(GetRenderHeight());
         const float gradient_start[4] = {
             static_cast<float>(Constants::kWaterOverlayStartR) / 255.0f,
             static_cast<float>(Constants::kWaterOverlayStartG) / 255.0f,
@@ -15688,40 +15594,6 @@ void GameApp::RenderIceWalls() {
     }
 }
 
-void GameApp::RenderPlayers() {
-    for (const auto& player : state_.players) {
-        const Vector2 draw_pos = GetRenderPlayerPosition(player.id);
-
-        if (!player.alive) {
-            constexpr const char* kDeathTag = "wiz_death";
-            const Texture2D* texture = modular_player_asset_.GetLayerTexture("main", player.team);
-            if (player.awaiting_respawn && texture != nullptr && modular_player_asset_.HasTag("main", kDeathTag)) {
-                const float death_duration =
-                    std::max(0.001f, modular_player_asset_.GetTagDurationSeconds("main", kDeathTag));
-                const float death_elapsed =
-                    std::clamp(Constants::kRespawnDelaySeconds - player.respawn_remaining, 0.0f,
-                               std::max(0.0f, death_duration - 0.0001f));
-                const Rectangle src =
-                    InsetSourceRect(modular_player_asset_.GetFrame("main", kDeathTag, death_elapsed),
-                                    Constants::kAtlasSampleInsetPixels);
-                const Rectangle dst = GetPlayerSpriteRect(draw_pos, "main");
-                DrawTexturePro(*texture, src, dst, {0, 0}, 0.0f, WHITE);
-            } else {
-                DrawRectangleRec(GetPlayerCollisionRect(draw_pos), Color{70, 70, 70, 180});
-            }
-            continue;
-        }
-
-        const Rectangle dst = GetPlayerSpriteRect(draw_pos);
-
-        if (modular_player_asset_.HasTag("main", ResolvePlayerModularTag(player))) {
-            RenderPlayerModularLayers(player, draw_pos);
-        } else {
-            DrawRectangleRec(GetPlayerCollisionRect(draw_pos), BLUE);
-        }
-    }
-}
-
 void GameApp::RenderPlayerOverlays() {
     struct OverlayItem {
         float sort_y = 0.0f;
@@ -16137,12 +16009,14 @@ void GameApp::RenderBottomHud() {
     const CastleState* allied_castle = GetAlliedCastleForPlayer(*local_player);
     const bool near_allied_castle = allied_castle != nullptr && IsPlayerWithinCastleRange(*local_player, *allied_castle);
     const bool loadout_mode = local_player->inventory_mode && local_inventory_ui_mode_ == InventoryUiMode::CastleLoadout;
-    const float scale = Constants::kHudScale;
+    const float scale = BottomHudScale();
     const float panel_width = Constants::kHudPanelWidth * scale;
     const float panel_height = (Constants::kHudPanelHeight - 28.0f) * scale;
     const float hud_x = (static_cast<float>(GetScreenWidth()) - panel_width) * 0.5f;
-    const float hud_y = static_cast<float>(GetScreenHeight()) - panel_height - 4.0f;
+    const float hud_y = BottomHudTop();
     const Rectangle panel = {hud_x, hud_y, panel_width, panel_height};
+    const bool has_preview = has_lobby_map_preview_texture_ && applied_lobby_preview_map_key_ == lobby_selected_map_key_;
+    DrawMinimap(state_, panel, has_preview ? &lobby_map_preview_texture_ : nullptr);
     DrawRectangleRec(panel, Color{static_cast<unsigned char>(Constants::kHudBgR),
                                   static_cast<unsigned char>(Constants::kHudBgG),
                                   static_cast<unsigned char>(Constants::kHudBgB),
@@ -16285,11 +16159,21 @@ void GameApp::RenderBottomHud() {
                                                                : controls_bindings_.grappling_hook_action));
         const std::string slot_label_text = BindingToString(binding_code);
         const char* slot_label = slot_label_text.c_str();
-        const int slot_label_width = MeasureText(slot_label, slot_font_size);
+        int label_size = slot_font_size;
+        while (label_size > 10 && MeasureText(slot_label, label_size) > slot.width) --label_size;
+        if (IsMouseBinding(binding_code) && MeasureText(slot_label, label_size) > slot.width) {
+            switch (DecodeMouseBinding(binding_code)) {
+                case MOUSE_BUTTON_LEFT: slot_label = "LMB"; break;
+                case MOUSE_BUTTON_RIGHT: slot_label = "RMB"; break;
+                case MOUSE_BUTTON_MIDDLE: slot_label = "MMB"; break;
+                default: slot_label = TextFormat("M%d", DecodeMouseBinding(binding_code) + 1); break;
+            }
+        }
+        const int slot_label_width = MeasureText(slot_label, label_size);
         DrawText(slot_label,
                  static_cast<int>(slot_x + (slot.width - static_cast<float>(slot_label_width)) * 0.5f),
                  static_cast<int>(slot_y + 3.0f * scale),
-                 slot_font_size,
+                 label_size,
                  hovered ? Color{210, 214, 222, 255} : Color{180, 184, 196, 255});
 
         if (hovered && !local_player->inventory_mode) {
@@ -16460,11 +16344,11 @@ void GameApp::RenderBottomHud() {
         }
     }
 
-    const Rectangle hud_panel_rect = {hud_x, hud_y, panel_width, panel_height};
     if (local_player->inventory_mode && local_player->ui_dragging_slot && !drag_drop_completed && !inventory_slot_clicked) {
         const bool left_click = IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         const bool right_click = IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
-        if ((left_click || right_click) && !CheckCollisionPointRec(mouse, hud_panel_rect)) {
+        if ((left_click || right_click) && !CheckCollisionPointRec(mouse, panel) &&
+            !CheckCollisionPointRec(mouse, MinimapBounds(state_.map, panel))) {
             const bool single_instance = right_click;
             bool changed = false;
             if (network_manager_.IsHost()) {
@@ -16535,17 +16419,20 @@ void GameApp::RenderBottomHud() {
 
     if (loadout_mode && allied_castle != nullptr) {
         const float screen_w = static_cast<float>(GetScreenWidth());
-        const float top_division_top = 78.0f;
-        const float top_division_bottom = hud_y - 18.0f;
-        const float panel_x = screen_w * 0.5f + 14.0f;
-        const float panel_y = top_division_top;
-        const float panel_w = std::min(534.0f, std::max(450.0f, screen_w - panel_x - 14.0f));
-        const float panel_h = std::max(180.0f, top_division_bottom - panel_y);
-        const Rectangle loadout_panel = {panel_x, panel_y, panel_w, panel_h};
+        const float panel_w = std::clamp(screen_w * 0.5f - 28.0f, 360.0f, 534.0f);
+        const float panel_x = std::min(screen_w * 0.5f + 14.0f, screen_w - panel_w - 14.0f);
+        const float panel_y = std::min(hud_y - 220, float(RosterBottom(state_, CastleTeamOrder(state_)[1])));
+        const Rectangle loadout_panel = {panel_x, panel_y, panel_w, 212.0f};
         DrawRectangleRec(loadout_panel, Color{24, 28, 34, 236});
         DrawRectangleLinesEx(loadout_panel, 1.0f, Color{80, 92, 112, 255});
-        DrawText(TextFormat("Castle level: %d", allied_castle->level), static_cast<int>(panel_x + 16.0f),
-                 static_cast<int>(panel_y + 14.0f), 22, RAYWHITE);
+        DrawText(TextFormat("%s Castle  Lv %d", TeamDisplayName(allied_castle->team), allied_castle->level),
+                 int(panel_x + 16), int(panel_y + 14), 20, TeamUiColor(allied_castle->team));
+        const auto hint = [&](const char* text, int y) {
+            DrawText(text, int(panel_x + panel_w - 16) - MeasureText(text, 15), int(panel_y) + y, 15, Color{188, 196, 212, 255});
+        };
+        const std::string key = BindingToString(controls_bindings_.toggle_inventory_mode);
+        hint(TextFormat("%s to close", key.c_str()), 16);
+        if (!state_.match.match_running) hint("Closes at match start", 52);
         DrawLineEx({panel_x + 14.0f, panel_y + 44.0f}, {panel_x + panel_w - 14.0f, panel_y + 44.0f}, 1.0f,
                    Color{72, 82, 96, 255});
 
@@ -16594,7 +16481,7 @@ void GameApp::RenderBottomHud() {
             }
             DrawText(row.label, static_cast<int>(panel_x + 40.0f), static_cast<int>(row_y + 8.0f), 20, RAYWHITE);
             if (!level_unlocked) {
-                DrawText(TextFormat("Requires castle level %d", required_level), static_cast<int>(panel_x + 128.0f),
+                DrawText(TextFormat("Needs Lv %d", required_level), static_cast<int>(panel_x + 128.0f),
                          static_cast<int>(row_y + 10.0f), 16, Color{186, 120, 120, 255});
             } else if (!equipped && !has_capacity) {
                 DrawText("Capacity full", static_cast<int>(panel_x + 128.0f), static_cast<int>(row_y + 10.0f), 16,
@@ -16662,7 +16549,7 @@ void GameApp::RenderFpsCounter() {
     const float box_width = static_cast<float>(text_width) + 16.0f;
     const float box_height = 28.0f;
     const float x = static_cast<float>(GetScreenWidth()) - box_width - padding;
-    const float y = padding;
+    const float y = BottomHudTop() - box_height - padding;
     const Rectangle panel = {x, y, box_width, box_height};
 
     DrawRectangleRec(panel, Color{20, 24, 30, 220});
@@ -16678,9 +16565,9 @@ void GameApp::RenderNetworkDebugPanel() {
     const NetTelemetry& t = network_manager_.GetTelemetry();
 
     const float x = 12.0f;
-    const float y = 12.0f;
-    const float width = 408.0f;
-    const float height = network_debug_panel_minimized_ ? 34.0f : 224.0f;
+    const float y = float(RosterBottom(state_, CastleTeamOrder(state_)[0]));
+    const float width = std::min(408.0f, GetScreenWidth() * 0.5f - 12.0f);
+    const float height = network_debug_panel_minimized_ ? 34.0f : 172.0f;
     const Rectangle panel = {x, y, width, height};
 
     DrawRectangleRec(panel, Color{20, 24, 30, 220});
@@ -16732,10 +16619,10 @@ void GameApp::RenderNetworkDebugPanel() {
              static_cast<int>(x + 10.0f), text_y, 13, Color{235, 220, 185, 255});
     text_y += line_h;
 
-    const char* hint_1 = "Tune: lower interpolation delay first (100ms -> 75 -> 50 on LAN).";
+    const char* hint_1 = "Try 75 ms or 50 ms interpolation delay on LAN.";
     const char* hint_2 = "If missing-base deltas rise, shorten keyframe interval.";
     if (t.reconciliation_corrections_per_sec > 8.0f) {
-        hint_2 = "High reconcile rate: increase hard snap threshold or lower reconcile gain.";
+        hint_2 = "Raise the snap threshold or lower reconciliation gain.";
     } else if (t.dropped_delta_missing_base_total == 0 && t.dropped_snapshots_total == 0) {
         hint_2 = "If still stuttery, raise snapshot rate or reduce render load.";
     }
@@ -16763,8 +16650,8 @@ void GameApp::UpdateCameraTarget() {
                                              1.0f);
         const float amplitude = Constants::kCameraShakePixels * shake_alpha;
         std::uniform_real_distribution<float> shake_dist(-amplitude, amplitude);
-        base_offset.x += shake_dist(rng_);
-        base_offset.y += shake_dist(rng_);
+        base_offset.x += shake_dist(visual_rng_);
+        base_offset.y += shake_dist(visual_rng_);
     }
 
     camera_.offset = base_offset;
@@ -16879,7 +16766,7 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
             return;
         }
         std::uniform_int_distribution<size_t> dist(0, loaded_indices.size() - 1);
-        const LoadedSfx& clip = clips[loaded_indices[dist(rng_)]];
+        const LoadedSfx& clip = clips[loaded_indices[dist(visual_rng_)]];
         PlaySfxIfVisible(clip.sound, clip.loaded, world_pos);
     };
 
@@ -17271,6 +17158,10 @@ void GameApp::RegisterSpellRuntimes() {
                                              GetFireStormConversionTriggerSeconds() + 0.1f);
                                          cast.alive = true;
                                          context.state->fire_storm_casts.push_back(cast);
+                                         if (context.event_queue) {
+                                             context.event_queue->Push(SpellCastEvent{match.caster_player_id, match.spell_name,
+                                                                                      center_world, match.direction});
+                                         }
                                          return true;
                                      });
     spell_runtime_registry_.Register("fire_flower",
@@ -17310,6 +17201,10 @@ std::string GameApp::ResolvePlayerModularAnimationName(const Player& player) con
 }
 
 std::string GameApp::ResolvePlayerModularTag(const Player& player) const {
+    if (!player.alive) {
+        return player.awaiting_respawn ? kWizardDeathTag : "";
+    }
+
     if (const auto active_it = active_modular_attack_visuals_.find(player.id);
         active_it != active_modular_attack_visuals_.end() && !active_it->second.tag.empty()) {
         return active_it->second.tag;
@@ -17326,6 +17221,12 @@ std::string GameApp::ResolvePlayerModularTag(const Player& player) const {
 }
 
 float GameApp::ResolvePlayerModularTime(const Player& player) const {
+    if (!player.alive) {
+        // GetFrame loops at the tag duration. Hold the final pose until respawn.
+        const float duration = modular_player_asset_.GetTagDurationSeconds("main", kWizardDeathTag);
+        const float elapsed = Constants::kRespawnDelaySeconds - player.respawn_remaining;
+        return std::clamp(elapsed, 0.0f, std::nextafter(duration, 0.0f));
+    }
     if (const auto active_it = active_modular_attack_visuals_.find(player.id);
         active_it != active_modular_attack_visuals_.end()) {
         return active_it->second.elapsed_seconds;
@@ -17359,9 +17260,13 @@ Rectangle GameApp::GetPlayerSpriteRect(Vector2 draw_pos, const std::string& laye
 
 void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) const {
     const std::string tag = ResolvePlayerModularTag(player);
+    if (!modular_player_asset_.HasTag("main", tag)) {
+        DrawRectangleRec(GetPlayerCollisionRect(draw_pos), player.alive ? BLUE : Color{70, 70, 70, 180});
+        return;
+    }
     const float modular_time = ResolvePlayerModularTime(player);
-    const float rotation = GetPlayerAttackVisualRotationDegrees(player);
-    const float flash_amount = GetPlayerDamageFlashAmount(player);
+    const float rotation = player.alive ? GetPlayerAttackVisualRotationDegrees(player) : 0.0f;
+    const float flash_amount = player.alive ? GetPlayerDamageFlashAmount(player) : 0.0f;
     const bool use_damage_flash = flash_amount > 0.0f && has_damage_flash_shader_;
 
     if (use_damage_flash) {
@@ -17370,10 +17275,11 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
     }
 
     const auto draw_layer = [&](const char* layer_name) {
-        if (!modular_player_asset_.HasTag(layer_name, tag)) {
+        const bool is_main = std::strcmp(layer_name, "main") == 0;
+        if (!is_main && !modular_player_asset_.HasTag(layer_name, tag)) {
             return;
         }
-        const int team_index = std::strcmp(layer_name, "main") == 0 ? player.team : -1;
+        const int team_index = is_main ? player.team : -1;
         const Texture2D* texture = modular_player_asset_.GetLayerTexture(layer_name, team_index);
         if (texture == nullptr) {
             return;
@@ -17389,13 +17295,15 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
     };
 
     draw_layer("main");
-    for (const std::string& layer_name : GetEquippedModularLayers(player)) {
-        if (layer_name == "main" || layer_name == "shadow") {
-            continue;
+    if (player.alive) {
+        for (const std::string& layer_name : GetEquippedModularLayers(player)) {
+            if (layer_name == "main" || layer_name == "shadow") {
+                continue;
+            }
+            draw_layer(layer_name.c_str());
         }
-        draw_layer(layer_name.c_str());
+        draw_layer("fx");
     }
-    draw_layer("fx");
 
     if (use_damage_flash) {
         EndShaderMode();

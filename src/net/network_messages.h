@@ -95,6 +95,9 @@ struct PlayerSnapshot {
     float aim_dir_y = 0.0f;
     int hp = 100;
     int kills = 0;
+    int deaths = 0;
+    int assists = 0;
+    float castle_energy = 0.0f;
     bool alive = true;
     int facing = 0;
     int action_state = 0;
@@ -376,6 +379,7 @@ struct ServerSnapshotMessage {
     float arena_radius_world = 0.0f;
     float arena_center_world_x = 0.0f;
     float arena_center_world_y = 0.0f;
+    uint16_t start_countdown_ticks = 0;
     bool match_running = false;
     bool match_finished = false;
     int red_team_kills = 0;
@@ -413,6 +417,7 @@ struct ServerSnapshotMessage {
 struct LobbyPlayerInfo {
     int player_id = -1;
     std::string name;
+    int team = Constants::kTeamRed;
 };
 
 struct LobbyStateMessage {

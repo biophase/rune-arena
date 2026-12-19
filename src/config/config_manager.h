@@ -6,7 +6,7 @@
 
 class ConfigManager {
   public:
-    ConfigManager();
+    explicit ConfigManager(bool use_files = true);
 
     bool Load(UserSettings& settings) const;
     bool Save(const UserSettings& settings) const;

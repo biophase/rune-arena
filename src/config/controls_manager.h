@@ -6,7 +6,7 @@
 
 class ControlsManager {
   public:
-    ControlsManager();
+    explicit ControlsManager(bool use_files = true);
 
     bool Load(ControlsBindings& bindings) const;
     bool Save(const ControlsBindings& bindings) const;

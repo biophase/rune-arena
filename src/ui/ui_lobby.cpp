@@ -17,7 +17,7 @@ std::string FormatMmSs(int total_seconds) {
 
 }  // namespace
 
-LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_host, const std::string& host_display_ip,
+LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_host, const std::string& host_display_ip,
                         int mode_type, int round_time_seconds, int best_of_target_kills,
                         bool zone_enabled, bool allow_cheats, float shrink_tiles_per_second, float shrink_start_seconds,
                         float min_arena_radius_tiles,
@@ -86,8 +86,9 @@ LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_ho
         increase = GuiButton(bounds(controls_x + width + 8, y, width, button_h), "+");
     };
 
-    result.request_toggle_mode_type = toggle(row(0, "Mode", mode_name.c_str()));
-    if (mode_type == static_cast<int>(MatchModeType::MostKillsTimed)) {
+    const bool castle = mode_type == static_cast<int>(MatchModeType::CastleCharge);
+    result.request_toggle_mode_type = toggle(row(0, "Mode", compact && castle ? "Castle" : mode_name.c_str()));
+    if (mode_type != static_cast<int>(MatchModeType::BestOfKills)) {
         stepper(row(1, "Round Time", FormatMmSs(round_time_seconds).c_str()),
                 result.request_decrease_round_time, result.request_increase_round_time);
     } else {
@@ -95,8 +96,18 @@ LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_ho
                 result.request_decrease_best_of, result.request_increase_best_of);
     }
     result.request_toggle_allow_cheats = toggle(row(2, "Allow Cheats", allow_cheats ? "Enabled" : "Disabled"));
-    result.request_toggle_zone_enabled = toggle(row(3, "Zone", zone_enabled ? "Enabled" : "Disabled"));
-    if (zone_enabled) {
+    if (castle) {
+        const int text_y = body_y + 3 * row_h + 8;
+        DrawLine(left, text_y, left + rules_w, text_y, divider);
+        DrawText("Castle Charge", left, text_y + 14, 20, RAYWHITE);
+        DrawText("Fill altar slots with runes.", left, text_y + 48, 16, muted);
+        DrawText("Bring Catalysts to your castle.", left, text_y + 71, 16, muted);
+        DrawText("First to level 5 wins.", left, text_y + 94, 16, RAYWHITE);
+        DrawText("At timeout, highest charge wins.", left, text_y + 117, 16, RAYWHITE);
+    } else {
+        result.request_toggle_zone_enabled = toggle(row(3, "Zone", zone_enabled ? "Enabled" : "Disabled"));
+    }
+    if (!castle && zone_enabled) {
         stepper(row(4, "Shrink Rate", TextFormat("%.2f tiles/s", shrink_tiles_per_second)),
                 result.request_decrease_shrink_rate, result.request_increase_shrink_rate);
         stepper(row(5, "Shrink Starts", FormatMmSs(static_cast<int>(shrink_start_seconds)).c_str()),
@@ -105,7 +116,7 @@ LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_ho
                 result.request_decrease_min_radius, result.request_increase_min_radius);
     }
 
-    const int count = static_cast<int>(player_names.size());
+    const int count = static_cast<int>(players.size());
     DrawText(TextFormat("Players (%d)", count), players_x, heading_y, 22, RAYWHITE);
     const int player_h = 36;
     const int capacity = body_h / player_h;
@@ -124,7 +135,9 @@ LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_ho
     for (int i = first_player; i < std::min(count, first_player + visible); ++i) {
         const int y = body_y + (i - first_player) * player_h;
         DrawRectangle(players_x, y, players_w, 30, Color{39, 43, 53, 255});
-        DrawText(player_names[i].c_str(), players_x + 8, y + 7, 16, RAYWHITE);
+        DrawRectangle(players_x, y, 4, 30, players[i].team == Constants::kTeamRed ?
+                      Color{255, 120, 120, 255} : Color{120, 170, 255, 255});
+        DrawText(players[i].name.c_str(), players_x + 10, y + 7, 16, RAYWHITE);
     }
     EndScissorMode();
     if (count == 0) DrawText("No players yet", players_x, body_y + 7, 16, muted);
@@ -157,6 +170,7 @@ LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_ho
     if (lock_actions) GuiLock();
     result.request_leave = GuiButton(bounds(left, footer_y + 18, 132, 40), "Leave");
     if (is_host) {
+        result.manage_bots = GuiButton(bounds(players_x, footer_y + 18, players_w, 40), "Manage Bots");
         result.request_start_match = GuiButton(bounds(map_x, footer_y + 18, map_w, 40), "Start Match");
         if (lock_actions) GuiUnlock();
         // Draw the open list over the preview.

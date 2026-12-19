@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rune Arena · Tournament</title>
+<style>
+:root {color-scheme:dark; --bg:#10141c; --panel:#191f2a; --edge:#333e51; --mute:#abb9ce;
+       --ink:#f4f6fb; --gold:#ffd278; --blue:#7eb8ff; --red:#ff8b89; --mint:#6cd8c2}
+* {box-sizing:border-box}
+body {background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;margin:0;
+      font-variant-numeric:tabular-nums}
+main {max-width:1180px;padding:32px 28px 48px;margin:auto}
+header, .heading, .sides, .track {display:flex;justify-content:space-between;align-items:center;gap:14px}
+header {padding-bottom:22px;align-items:flex-end;flex-wrap:wrap}
+.brand {color:var(--gold);letter-spacing:2px;text-transform:uppercase;display:flex;align-items:center;
+        font:bold 13px ui-monospace,monospace;gap:10px}
+h1,h2,h3,p {margin:0}
+h1 {margin:10px 0 2px;font-size:clamp(28px,4vw,36px);line-height:1.2;letter-spacing:-1px}
+h2 {font-size:21px;letter-spacing:-.4px}
+h3 {font-size:16px;margin-bottom:12px}
+p, label {color:var(--mute);font-size:14px}
+label {display:block;margin-bottom:6px}
+button,select {font:inherit;color:inherit;cursor:pointer}
+select {padding:9px 36px 9px 12px;min-width:170px;max-width:100%;background:var(--panel);border:1px solid #576580;border-radius:6px}
+button {border:none;background:none;text-align:left;padding:0}
+button:hover, button:focus-visible {text-decoration:underline;text-underline-offset:4px}
+:focus-visible {outline:2px solid var(--gold);outline-offset:3px}
+section {background:var(--panel);border:1px solid var(--edge);border-radius:10px;overflow:hidden}
+.heading {padding:18px 20px;align-items:baseline;flex-wrap:wrap}
+.sides {font-weight:600;gap:12px;margin:6px 0 24px}
+.blue {color:var(--blue)} .red {color:var(--red)}
+.track {flex:1;background:var(--edge);min-width:64px;height:8px;overflow:hidden;gap:0;border-radius:3px}
+.track span {display:block;height:100%;background:var(--mint)}
+#redbar {background:var(--red)} #bluebar {background:var(--blue)}
+.scroll {overflow:auto}
+table {border-collapse:collapse;width:100%;white-space:nowrap}
+th,td {padding:10px 14px;text-align:right;border-top:1px solid var(--edge)}
+th {color:var(--mute);font-size:12px;font-weight:600;letter-spacing:.5px;background:#151b25}
+td:first-child, th:first-child {text-align:left;padding-left:20px}
+td:last-child, th:last-child {padding-right:20px}
+#standings td:nth-child(2),#rankings th:nth-child(2) {text-align:left}
+#standings td:first-child {color:var(--mute);width:6%}
+#standings tr.active {background:#302c25;box-shadow:inset 4px 0 var(--gold)}
+#standings tr.active button, #team {color:var(--gold)}
+#standings button {font-weight:600}
+#standings tr:hover {background:#263145;cursor:pointer}
+.rate {display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.rate b {width:56px;font-size:14px;font-weight:500}
+td .rate {min-width:150px}
+.active .track span {background:var(--gold)}
+.plus {color:var(--mint)} .minus {color:var(--red)}
+#detail {margin:24px 0 14px;overflow-wrap:anywhere}
+.grid {display:grid;grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);gap:18px}
+#maps {padding:18px 20px}
+#maps button {display:block;width:100%;margin-top:12px;overflow-wrap:anywhere}
+#maps .rate {justify-content:space-between;margin-top:3px}
+#maps b {text-align:right}
+#maps [aria-pressed=true] {color:var(--gold)}
+#matchups h3 {padding:18px 20px 2px}
+#replay {margin-top:16px;padding:18px 20px}
+#command {display:block;width:100%;margin-top:12px;padding:14px;background:var(--bg);color:var(--gold);
+          font:14px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+#opponents button {text-decoration:underline;text-underline-offset:4px;text-decoration-style:dotted}
+#opponents button:hover {text-decoration-style:solid}
+footer {margin-top:18px;max-width:84ch}
+@media (max-width:950px) {.grid{grid-template-columns:100%}main{padding:18px 14px}.heading{gap:4px}}
+@media (max-width:540px) {.sides {font-size:12px;gap:8px}.sides .track{min-width:25px}th,td{padding:10px 9px}}
+</style>
+<main>
+<header>
+  <div>
+    <div class="brand">
+      <svg width="26" height="24" viewBox="0 0 26 24" fill="currentColor" aria-hidden="true">
+        <path d="M1 3h4v4h3V3h3v7h4V3h3v4h3V3h4v9h-2v8h2v3H16v-7h-6v7H1v-3h2v-8H1z"/>
+      </svg>
+      Rune Arena &nbsp;/&nbsp; Bot lab
+    </div>
+    <h1 id="title">Tournament</h1>
+    <p id="subtitle"></p>
+  </div>
+  <div><label for="arena">Filter by map</label><select id="arena"><option value="">All maps</option></select></div>
+</header>
+<div class="sides" aria-live="polite">
+  <span class="red" id="red"></span>
+  <div class="track"><span id="redbar"></span><span id="bluebar"></span></div>
+  <span class="blue" id="blue"></span>
+  <p id="draw"></p>
+</div>
+<section>
+  <div class="heading"><h2>Standings</h2><p>Select a team to see its matchups.</p></div>
+  <div class="scroll"><table id="rankings">
+    <thead><tr><th>#</th><th>Team</th><th>Wins</th><th>Draws</th><th>Losses</th><th>Points</th><th id="margin"></th><th>Points earned</th></tr></thead>
+    <tbody id="standings"></tbody>
+  </table></div>
+</section>
+<div id="detail"><h2 id="team"></h2></div>
+<div class="grid">
+  <section id="maps"><h3>Points earned by map</h3><div id="map-list"></div></section>
+  <section id="matchups"><h3>Head to head</h3><div class="scroll"><table>
+    <thead><tr><th>Opponent</th><th>W / D / L</th><th>Closest loss</th><th>Map</th><th>Side and seed</th></tr></thead>
+    <tbody id="opponents"></tbody>
+  </table></div></section>
+</div>
+<section id="replay" hidden>
+  <h3 id="replay-title"></h3>
+  <p>Run from the project root using the original game build and assets. Keep profiles.json beside the report.</p>
+  <code id="command" tabindex="0"></code>
+</section>
+<footer><p>Each win earns one point and each draw earns half a point. Bars show the share of available points.
+Ties in points are broken by total score margin. Choose a seed to see the command for replaying a close loss with a trace.</p></footer>
+</main>
+<script id="data" type="application/json"><!-- standings --></script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const {config, sides, rows} = JSON.parse(byId("data").textContent);
+const mode = {castle:"Castle Charge", kills:"Most Kills", best:"Best Of"}[config.mode];
+const count = n => n.toLocaleString("en-US", {maximumFractionDigits:2});
+const nice = name => name.split("+").join(" + ");
+const mapFilter = byId("arena");
+let selected = "";
+for (const name of config.maps) mapFilter.add(new Option(name,name));
+byId("title").textContent = mode + " tournament";
+byId("margin").textContent = config.mode === "castle" ? "Energy margin" : "Kill margin";
+mapFilter.onchange = draw;
+
+function append(parent, tag, text="", className="") {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = className;
+    parent.append(node);
+    return node;
+}
+
+function totals(records, key) {
+    const result = new Map();
+    for (const row of records) {
+        const name = row[key];
+        if (!result.has(name)) result.set(name,{name, wins:0,draws:0,losses:0,margin:0,points:0});
+        const entry = result.get(name);
+        for (const col of ["wins","losses","draws","points"]) entry[col] += row[col];
+        entry.margin = Math.round((entry.margin + row.margin)*100)/100;
+        if (row.closest && (!entry.closest || row.closest.gap < entry.closest.gap)) {
+            entry.closest = {...row.closest, arena:row.arena};
+        }
+    }
+    return [...result.values()].sort((a,b) => b.points-a.points || b.margin-a.margin);
+}
+
+function rate(parent, row) {
+    const box = append(parent,"div","","rate");
+    const percent = row.points * 100 / (row.wins+row.draws+row.losses);
+    append(append(box,"div","","track"),"span").style.width = percent + "%";
+    append(box,"b",percent.toFixed(1) + "%");
+}
+
+function replay(loss, opponent) {
+    const windows = navigator.platform.startsWith("Win");
+    const quote = value => "'" + value.replaceAll("'",windows ? "''" : "'\\''") + "'";
+    const roster = name => name.split("+").join(",");
+    const red = loss.side === "red" ? selected : opponent;
+    const blue = loss.side === "blue" ? selected : opponent;
+    let catalog = "profiles.json";
+    if (location.protocol === "file:") {
+        catalog = decodeURIComponent(new URL("profiles.json",location.href).pathname);
+        if (windows) catalog = catalog.replace(/^\/([A-Za-z]:)/,"$1");
+    }
+    const args = [windows ? "./build/Release/rune_arena.exe" : "./build/rune_arena",
+                  "--headless", "--profiles", quote(catalog), "--map", quote(loss.arena),
+                  "--mode", config.mode, "--seconds", config.seconds, "--seed", loss.seed,
+                  "--difficulty", config.difficulty, "--team-size", config.team_size,
+                  "--red", quote(roster(red)), "--blue", quote(roster(blue))];
+    if (config.mode === "best") args.push("--target-kills",config.target_kills);
+    if (config.no_zone) args.push("--no-zone");
+    args.push("--trace","build/replay-"+loss.seed+".jsonl","--trace-hz",4);
+    byId("replay").hidden = false;
+    byId("replay-title").textContent = "Replay " + loss.seed + " · " + nice(red) + " (red) vs " + nice(blue) + " (blue)";
+    byId("command").textContent = args.join(" ");
+    byId("command").focus();
+}
+
+function draw() {
+    byId("replay").hidden = true;
+    const arena = mapFilter.value;
+    const matches = arena ? rows.filter(r => r.arena === arena) : rows;
+    const standings = totals(matches,"name");
+    if (!selected) selected = standings[0].name;
+    const sum = key => (arena ? [arena] : config.maps).reduce((n,m) => n+sides[m][key],0);
+    const games = sum("red")+sum("blue")+sum("draw");
+    const clock = Math.floor(config.seconds/60)+":"+String(config.seconds%60).padStart(2,"0");
+    const settings = [config.team_size+"v"+config.team_size, config.difficulty, clock+" limit",
+                      count(games)+" games", config.rounds+" seeds per map"];
+    if (config.mode === "best") settings.push("First to "+config.target_kills+" kills");
+    byId("subtitle").textContent = settings.join("   ·   ");
+    for (const side of ["red","blue"]) {
+        byId(side).textContent = (side === "red" ? "Red " : "Blue ") + count(sum(side));
+        byId(side+"bar").style.width = sum(side)*100/(sum("red")+sum("blue") || 1) + "%";
+    }
+    byId("draw").textContent = count(sum("draw")) + (sum("draw")===1 ? " draw" : " draws");
+    const table = byId("standings");
+    table.replaceChildren();
+    standings.forEach((s,i) => {
+        const tr = append(table,"tr","",s.name===selected ? "active" : "");
+        append(tr,"td",i+1);
+        const button = append(append(tr,"td"),"button",nice(s.name));
+        button.setAttribute("aria-pressed",s.name===selected);
+        tr.onclick = () => { selected=s.name; draw(); };
+        for (const field of ["wins","draws","losses","points"]) append(tr,"td",count(s[field]));
+        append(tr,"td",(s.margin>0?"+":"")+count(s.margin),s.margin>0?"plus":s.margin<0?"minus":"");
+        rate(append(tr,"td"),s);
+    });
+    byId("team").textContent = nice(selected);
+    byId("map-list").replaceChildren();
+    for (const s of totals(rows.filter(r=>r.name===selected),"arena")) {
+        const button = append(byId("map-list"),"button",s.name);
+        button.setAttribute("aria-pressed",s.name===arena);
+        button.onclick = () => { mapFilter.value=s.name===arena ? "" : s.name; draw(); };
+        rate(button,s);
+    }
+    byId("opponents").replaceChildren();
+    for (const s of totals(matches.filter(r=>r.name===selected),"opponent").reverse()) {
+        const tr = append(byId("opponents"),"tr");
+        append(tr,"td",nice(s.name));
+        append(tr,"td",[s.wins,s.draws,s.losses].join(" / "));
+        const close = s.closest;
+        append(tr,"td",close ? count(close.ours)+" – "+count(close.theirs) : "—");
+        append(tr,"td",close ? close.arena : "—");
+        const seed = append(tr,"td",close ? "" : "—");
+        if (close) {
+            const button = append(seed,"button",close.side + " " + close.seed,close.side);
+            button.onclick = () => replay(close,s.name);
+        }
+    }
+}
+draw();
+</script>
+</html>

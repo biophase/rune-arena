@@ -39,7 +39,7 @@ class SpriteMetadataLoader {
     SpriteMetadataLoader() = default;
     ~SpriteMetadataLoader();
 
-    bool LoadFromFile(const std::string& json_path);
+    bool LoadFromFile(const std::string& json_path, bool load_textures = true);
     void Unload();
 
     bool IsLoaded() const;

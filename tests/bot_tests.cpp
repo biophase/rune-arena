@@ -1,0 +1,500 @@
+#include <algorithm>
+#include <deque>
+#include <iostream>
+#include <stdexcept>
+
+#include "core/game_app.h"
+#include "ai/behavior_tree.h"
+#include "ai/navigation.h"
+#include "ai/profiles.h"
+#include "gameplay/charge_pickup.h"
+#include "gameplay/combat_stats.h"
+#include "gameplay/snapshot_translation.h"
+#include "gameplay/rune_rules.h"
+#include "modes/castle_charge_mode.h"
+#include "modes/most_kills_mode.h"
+#include "net/binary_protocol.h"
+#include "net/network_manager.h"
+#include "ui/trail_ribbon.h"
+#include "ui/ui_match.h"
+
+namespace {
+#define CHECK(condition) do { if (!(condition)) throw std::runtime_error(#condition); } while (false)
+
+void TestTree() {
+    using namespace ai::bt;
+    int count = 0;
+    const auto action = [&] { ++count; return Status::Success; };
+    const auto fail = [] { return Status::Failure; };
+    const auto running = [] { return Status::Running; };
+    CHECK(Selector(fail, running, action) == Status::Running);
+    CHECK(Sequence(action, fail, action) == Status::Failure);
+    CHECK(Sequence(running, action) == Status::Running);
+    CHECK(count == 1);
+    CHECK(Selector(action, action) == Status::Success);
+    CHECK(count == 2);
+}
+
+void TestMatchStart() {
+    constexpr float step = static_cast<float>(Constants::kFixedDt);
+    for (const auto type : {MatchModeType::MostKillsTimed, MatchModeType::BestOfKills, MatchModeType::CastleCharge}) {
+        GameState state;
+        auto& match = state.match;
+        match.mode_type = type;
+        match.match_running = true;
+        match.time_remaining = 45;
+        match.BeginStartCountdown();
+        EventQueue events;
+        MostKillsMode kills;
+        CastleChargeMode charge;
+        const auto update = [&] {
+            if (type == MatchModeType::CastleCharge) charge.Update(state, events, step);
+            else kills.Update(state, events, step);
+        };
+        CHECK(match.start_countdown_ticks * Constants::kFixedDt == 10.0);
+        for (int tick = 0; tick < 10 * Constants::kTicksPerSecond; ++tick) {
+            CHECK(!match.match_running && !match.match_finished);
+            CHECK(match.StartCountdownSeconds() == 10 - tick / Constants::kTicksPerSecond);
+            update();
+            match.TickStartCountdown();
+        }
+        CHECK(match.match_running && match.StartCountdownSeconds() == 0);
+        CHECK(events.GetEvents().empty());
+        CHECK(match.elapsed_seconds == 0 && match.time_remaining == 45);
+        update();
+        CHECK(match.elapsed_seconds == step);
+        CHECK((match.time_remaining < 45) == (type != MatchModeType::BestOfKills));
+    }
+}
+
+void TestCombatStats() {
+    std::vector<Player> players(5);
+    for (int i = 0; i < 5; ++i) {
+        players[i].id = 100 + i;
+        players[i].team = i < 2 ? Constants::kTeamRed : Constants::kTeamBlue;
+    }
+    auto& victim = players[0];
+    CombatStats::RecordDamage(victim, players[1], 19); // friendly
+    CombatStats::RecordDamage(victim, players[2], 9);  // expired
+    CombatStats::RecordDamage(victim, players[3], 8);
+    CombatStats::RecordDamage(victim, players[3], 10); // refreshed
+    CombatStats::RecordDamage(victim, players[4], 20);
+    CombatStats::RecordDeath(victim, &players[4], players, 20);
+    CHECK(victim.deaths == 1 && victim.recent_attackers.empty());
+    CHECK(players[1].assists == 0 && players[2].assists == 0);
+    CHECK(players[3].assists == 1 && players[4].assists == 0);
+    CombatStats::RecordDamage(victim, players[3], 21);
+    CombatStats::RecordDeath(victim, nullptr, players, 22);
+    CHECK(victim.deaths == 2 && players[3].assists == 1 && victim.recent_attackers.empty());
+}
+
+void TestMinimap() {
+    MapData map;
+    map.width = 64;
+    map.height = 32;
+    for (int screen : {800, 1024, 1280, 1920}) {
+        const float scale = MatchHudScale(screen);
+        const float width = Constants::kHudPanelWidth * scale;
+        Rectangle hud{(screen - width) / 2, 400, width, 84 * scale};
+        for (int i = 0; i < 2; ++i) {
+            const auto rect = MinimapBounds(map, hud);
+            CHECK(rect.x >= 3 && rect.x + rect.width < hud.x && rect.height <= hud.height);
+            CHECK(std::abs(rect.width - rect.height * map.width / map.height) <= 1);
+            const auto center = MinimapPosition(map, rect, {float(map.width * 16), float(map.height * 16)});
+            CHECK(center.x == rect.x + rect.width / 2 && center.y == rect.y + rect.height / 2);
+            const auto edge = MinimapPosition(map, rect, {-1, 99999});
+            CHECK(edge.x == rect.x && edge.y == rect.y + rect.height);
+            std::swap(map.width, map.height);
+        }
+    }
+}
+
+void TestCastlePanels() {
+    GameState state;
+    state.castles.resize(2);
+    auto& red = state.castles[0];
+    auto& blue = state.castles[1];
+    red.team = Constants::kTeamRed;
+    blue.team = Constants::kTeamBlue;
+    const std::array<int, 2> classic{blue.team, red.team}, islands{red.team, blue.team};
+    red.cell = {60, 15};
+    blue.cell = {3, 15};
+    CHECK(CastleTeamOrder(state) == classic);
+    red.cell = {10, 38};
+    blue.cell = {38, 10};
+    CHECK(CastleTeamOrder(state) == islands);
+    blue.cell = {10, 10};
+    CHECK(CastleTeamOrder(state) == classic);
+    red.cell.y = 5;
+    std::reverse(state.castles.begin(), state.castles.end());
+    CHECK(CastleTeamOrder(state) == islands);
+}
+
+void TestFireBoltTrail() {
+    constexpr float spacing = Constants::kFireBoltTrailBasePointSpacing;
+    const std::vector<ProjectileTrailSample> history{{{0, 0}, 0.1f}, {{spacing, 0}, 0.05f}};
+    for (int i = 0; i < 32; ++i) {
+        const float fraction = i / 32.0f;
+        const Vector2 head{spacing * (1.0f + fraction), 0};
+        const TrailRibbonView ribbon{history, head, spacing};
+        CHECK(ribbon.size() == (i == 0 ? 2 : 3));
+        CHECK(ribbon[ribbon.size() - 1].world.x == head.x);
+        CHECK(ribbon.SegmentFraction(1) == 1.0f);
+        if (i > 0) {
+            CHECK(ribbon[2].age_seconds == 0);
+            CHECK(ribbon.SegmentFraction(2) == fraction);
+        }
+    }
+    CHECK(history.size() == 2 && history.back().age_seconds == 0.05f);
+    CHECK(TrailRibbonView{history}.size() == 2);
+}
+
+void TestMatchRules() {
+    CastleChargeMode mode;
+    EventQueue events;
+    GameState state;
+    state.match.mode_type = MatchModeType::CastleCharge;
+    state.match.match_running = true;
+    state.match.time_remaining = 1;
+    state.match.red_team_kills = 99;
+    state.castles.resize(2);
+    auto& red = state.castles.front();
+    auto& blue = state.castles.back();
+    red.team = Constants::kTeamRed;
+    blue.team = Constants::kTeamBlue;
+    red.total_energy = 412.22;
+    blue.total_energy = 412.28;
+    mode.Update(state, events, 0.5f);
+    CHECK(events.GetEvents().empty());
+    CHECK(!mode.IsFinished(state));
+    mode.Update(state, events, 0.5f);
+    CHECK(mode.IsFinished(state));
+    CHECK(!state.match.match_running);
+    CHECK(std::get<MatchEndedEvent>(events.GetEvents().at(0)).winning_team == blue.team);
+    CHECK(state.match.charge_timeline.back().blue_energy > state.match.charge_timeline.back().red_energy);
+    mode.Update(state, events, 1);
+    CHECK(events.GetEvents().size() == 1);
+    red.total_energy = blue.total_energy;
+    CHECK(mode.GetWinningTeam(state) == -1);
+
+    events.Clear();
+    state.match.match_running = true;
+    state.match.match_finished = false;
+    state.match.time_remaining = 20;
+    red.level = 5;
+    red.total_energy = 2000;
+    mode.Update(state, events, 0.1f);
+    CHECK(state.match.time_remaining > 19);
+    CHECK(std::get<MatchEndedEvent>(events.GetEvents().at(0)).winning_team == red.team);
+    blue.level = 5;
+    blue.total_energy = 2000.1;
+    CHECK(mode.GetWinningTeam(state) == -1);
+
+    MostKillsMode kills;
+    CHECK(kills.GetWinningTeam(state) == red.team);
+    state.match.blue_team_kills = 100;
+    CHECK(kills.GetWinningTeam(state) == blue.team);
+}
+
+void TestChargePickup() {
+    Player player;
+    CHECK(ChargePickup::CanCarry(player, RuneType::Catalyst));
+    SetPlayerRuneChargeCount(player, RuneType::Catalyst, GetMaxRuneCharges(RuneType::Catalyst));
+    CHECK(!ChargePickup::CanCarry(player, RuneType::Catalyst));
+
+    std::mt19937 rng(43);
+    constexpr Rectangle pickup{0, 0, 32, 32}, left{-4, 10, 12, 12}, right{24, 10, 12, 12}, center{10, 10, 12, 12};
+    int left_wins = 0;
+    for (int i = 0; i < 128; ++i) {
+        ChargePickup contest;
+        CHECK(contest.Recipient() < 0);
+        contest.Consider(0, left, pickup, rng);
+        contest.Consider(1, right, pickup, rng);
+        CHECK(contest.Recipient() == 0 || contest.Recipient() == 1);
+        left_wins += contest.Recipient() == 0;
+        contest.Consider(2, center, pickup, rng);
+        contest.Consider(3, left, pickup, rng);
+        CHECK(contest.Recipient() == 2);
+    }
+    CHECK(left_wins > 0 && left_wins < 128);
+}
+
+void TestPathfinding() {
+    GameState state;
+    state.match.zone_enabled = false;
+    auto& map = state.map;
+    map.width = 9;
+    map.height = 7;
+    map.tiles.assign(map.width * map.height, TileType::Grass);
+    for (int y = 0; y < map.height; ++y) {
+        if (y != 4) map.tiles[y * map.width + 4] = TileType::Water;
+    }
+    ai::Navigation nav;
+    nav.Build(map);
+    nav.Update(state, {});
+    const Vector2 start{48, 36}, end{240, 36};
+    CHECK(!nav.Clear(start, end));
+    CHECK(!nav.Reachable(start, {144, 36}, 8));
+    CHECK(nav.Reachable(start, {144, 36}, 32));
+    CHECK(nav.Reachable(start, end, 16));
+    const auto route = nav.Path(start, end, Constants::kTeamRed, 0.5f);
+    CHECK(route.size() > 10);
+    for (size_t i = 1; i < route.size(); ++i) CHECK(nav.Clear(route[i-1], route[i]));
+    CHECK(std::any_of(route.begin(), route.end(), [](Vector2 p) { return p.x == 144 && p.y == 132; }));
+    const auto revision = nav.Revision();
+    nav.Update(state, {});
+    CHECK(nav.Revision() == revision);
+    IceWallPiece wall;
+    wall.cell = {4, 4};
+    state.ice_walls.push_back(wall);
+    nav.Update(state, {});
+    CHECK(nav.Revision() > revision);
+    CHECK(!nav.Reachable(start, end, 16));
+    state.ice_walls.clear();
+    nav.Update(state, {{128, 128, 32, 32}});
+    CHECK(!nav.Reachable(start, end, 16));
+    Rune trap;
+    trap.active = true;
+    trap.cell = {1, 1};
+    trap.rune_type = RuneType::Earth;
+    trap.owner_team = Constants::kTeamBlue;
+    state.runes.push_back(trap);
+    nav.Update(state, {});
+    CHECK(nav.Reachable(start, end, 16));
+    CHECK(nav.Danger(start, Constants::kTeamRed) > 0);
+    CHECK(nav.Danger(start, Constants::kTeamBlue) == 0);
+}
+
+void TestRosterAndPackets() {
+    const auto profiles = ai::LoadProfiles("assets/bot_profiles.json");
+    CHECK(profiles.at(ai::ProfileIndex(profiles, "guardian")).control > 0);
+    LobbyStateMessage lobby;
+    lobby.mode_type = int(MatchModeType::CastleCharge);
+    lobby.players.push_back({0, "Host", Constants::kTeamRed});
+    ai::AppendBots(lobby.players, {{ai::kAutoTeam, 0}, {Constants::kTeamRed, 1}, {ai::kAutoTeam, 2}}, profiles);
+    CHECK(lobby.players.at(1).team == Constants::kTeamBlue);
+    CHECK(lobby.players.at(2).team == Constants::kTeamRed);
+    CHECK(lobby.players.at(3).team == Constants::kTeamBlue);
+    const auto bytes = binary::EncodeLobbyStatePacket(lobby);
+    binary::DecodedPacketHeader header;
+    CHECK(binary::DecodePacketHeader(bytes.data(), bytes.size(), header));
+    CHECK(header.version_ok);
+    const auto received = binary::DecodeLobbyStatePayload(header.payload, header.payload_size);
+    CHECK(received && received->mode_type == lobby.mode_type);
+    CHECK(received->players.size() == lobby.players.size());
+    for (size_t i = 1; i < lobby.players.size(); ++i) {
+        CHECK(received->players[i].player_id == int(i) + ai::kBotIdBase - 1);
+        CHECK(received->players[i].team == lobby.players[i].team);
+        CHECK(received->players[i].name == lobby.players[i].name);
+    }
+}
+
+// Exercise the actual network dispatcher without opening ports in the test suite.
+struct Transport final : INetworkTransport {
+    std::deque<NetworkEvent> events;
+    std::vector<uint8_t> sent;
+    NetworkPacketReliability reliability = NetworkPacketReliability::Unreliable;
+    std::string error;
+    bool host = false;
+    bool StartHost(int) override { host = true; return true; }
+    bool StartClient() override { host = false; return true; }
+    bool ConnectToHost(const std::string&, int) override { return false; }
+    void Disconnect(NetworkPeerId) override {}
+    void Stop() override {}
+    bool PollEvent(NetworkEvent* event) override {
+        if (events.empty()) return false;
+        *event = std::move(events.front());
+        events.pop_front();
+        return true;
+    }
+    bool SendPacket(NetworkPeerId, const std::vector<uint8_t>& bytes, NetworkPacketReliability type, uint8_t) override {
+        sent = bytes;
+        reliability = type;
+        return true;
+    }
+    bool BroadcastPacket(const std::vector<uint8_t>&, NetworkPacketReliability, uint8_t) override { return false; }
+    bool IsHost() const override { return host; }
+    bool IsRunning() const override { return true; }
+    uint32_t GetTimeMilliseconds() const override { return 100; }
+    const std::string& GetLastError() const override { return error; }
+};
+
+void TestCountdownSnapshots() {
+    auto transport = std::make_unique<Transport>();
+    auto* loop = transport.get();
+    NetworkManager client(std::move(transport));
+    CHECK(client.StartClient());
+    ServerSnapshotMessage snapshot;
+    const auto send = [&](int id, int ticks) {
+        snapshot.server_tick = snapshot.snapshot_id = id;
+        snapshot.is_delta = id > 1;
+        snapshot.base_snapshot_id = id - 1;
+        snapshot.start_countdown_ticks = ticks;
+        snapshot.match_running = ticks == 0;
+        NetworkEvent event;
+        event.type = NetworkEventType::Received;
+        event.payload = binary::EncodeSnapshotPacket(snapshot);
+        loop->events.push_back(std::move(event));
+    };
+    send(1, 600);
+    const auto json = ServerSnapshotFromJson(ToJson(snapshot));
+    CHECK(json && json->start_countdown_ticks == 600);
+    // A client still loading the map can receive several snapshots at once.
+    send(2, 419);
+    client.Poll();
+    const auto waiting = client.ConsumeLatestSnapshot();
+    CHECK(waiting && !waiting->match_running && waiting->start_countdown_ticks == 419);
+    snapshot.simulation_time_seconds = 0.1f;
+    send(3, 0);
+    client.Poll();
+    const auto playing = client.ConsumeLatestSnapshot();
+    CHECK(playing && playing->match_running && playing->start_countdown_ticks == 0);
+    CHECK(playing->simulation_time_seconds == snapshot.simulation_time_seconds);
+}
+
+void TestHostControl() {
+    auto transport = std::make_unique<Transport>();
+    auto* loop = transport.get();
+    NetworkManager manager(std::move(transport));
+    CHECK(manager.StartHost(0));
+    NetworkEvent event;
+    event.type = NetworkEventType::Connected;
+    event.peer_id = 17;
+    loop->events.push_back(event);
+    manager.Poll();
+    const int human = manager.GetRemotePlayers().at(0).player_id;
+    event.type = NetworkEventType::Received;
+    for (int id : {human, ai::kBotIdBase, 0}) {
+        ClientMoveMessage move;
+        move.player_id = id;
+        event.payload = binary::EncodeClientMovePacket(move);
+        loop->events.push_back(event);
+        ClientActionMessage action;
+        action.player_id = id;
+        event.payload = binary::EncodeClientActionPacket(action);
+        loop->events.push_back(event);
+    }
+    manager.Poll();
+    const auto moves = manager.ConsumeHostMoveInputs();
+    const auto actions = manager.ConsumeHostActionInputs();
+    CHECK(moves.size() == 1 && moves.front().player_id == human);
+    CHECK(actions.size() == 1 && actions.front().player_id == human);
+
+    ServerSnapshotMessage snapshot;
+    Player contributor;
+    contributor.id = ai::kBotIdBase;
+    contributor.castle_energy = 153.25;
+    contributor.kills = 4;
+    contributor.deaths = 2;
+    contributor.assists = 3;
+    snapshot.players.push_back(SnapshotTranslation::BuildPlayerSnapshot(contributor));
+    const auto json = ServerSnapshotFromJson(ToJson(snapshot));
+    CHECK(json && json->players.at(0).castle_energy == contributor.castle_energy);
+    CHECK(json->players.at(0).deaths == 2 && json->players.at(0).assists == 3);
+    snapshot.snapshot_id = 3;
+    snapshot.match_finished = true;
+    manager.BroadcastSnapshot(snapshot);
+    CHECK(loop->reliability == NetworkPacketReliability::Reliable);
+    binary::DecodedPacketHeader header;
+    CHECK(binary::DecodePacketHeader(loop->sent.data(), loop->sent.size(), header));
+    const auto final = binary::DecodeSnapshotPayload(header.payload, header.payload_size);
+    CHECK(final && !final->is_delta && final->match_finished);
+    Player remote;
+    SnapshotTranslation::ApplyPlayerSnapshot(&remote, final->players.at(0), "Bot");
+    CHECK(remote.castle_energy == contributor.castle_energy);
+    CHECK(remote.kills == 4 && remote.deaths == 2 && remote.assists == 3);
+}
+}  // namespace
+
+// Exercise the real host decisions and collision checks with controlled drops and opponents.
+struct BotScenarioTests {
+    static void Run() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        app.bot_profiles_ = ai::LoadProfiles("assets/bot_profiles.json");
+        app.lobby_mode_type_ = MatchModeType::CastleCharge;
+        MapData map;
+        CHECK(app.map_loader_.Load("assets/maps/classic.png", &app.objects_database_, map));
+        auto& state = app.state_;
+        const auto reset = [&](int profile) {
+            state = GameState{};
+            state.map = map;
+            app.bot_slots_ = {{Constants::kTeamRed, profile}};
+            CHECK(app.BeginHostSimulation(42));
+            app.SimulateHostGameplay(float(Constants::kFixedDt)); // Equip the profile's starting rune at home.
+        };
+        constexpr float step = float(Constants::kFixedDt);
+        for (const char* drop : {"sword_item", "hammer_item"}) {
+            for (int i = 0; i < int(app.bot_profiles_.size()); ++i) {
+                reset(i);
+                auto& bot = state.players.front();
+                bot.pos = map.CellCenterWorld({12, 15});
+                const int id = app.SpawnObjectInstanceAtCell(drop, {15, 15});
+                CHECK(id > 0 && !app.CanPlayerPickUpObject(bot, *app.FindMapObjectById(id)));
+                for (int t = 0; t < 20; ++t) app.SimulateHostGameplay(step);
+                CHECK(app.bot_director_.Bots().front().goal.target == id);
+                CHECK(bot.weapon_slots[0].empty());
+                for (int t = 0; t < 240 && bot.weapon_slots[0].empty(); ++t) app.SimulateHostGameplay(step);
+                CHECK(bot.weapon_slots[0] == drop);
+            }
+        }
+
+        reset(ai::ProfileIndex(app.bot_profiles_, "berserker"));
+        state.players.resize(4);
+        state.match.elapsed_seconds = 2.0f; // Reassign roles now that the human runner is present.
+        auto& guard = state.players[0];
+        guard.pos = map.CellCenterWorld({6, 15});
+        guard.weapon_slots[0] = "sword_item";
+        auto& runner = state.players[1];
+        runner.id = 0;
+        runner.team = guard.team;
+        runner.pos = map.CellCenterWorld({58, 15});
+        SetPlayerRuneChargeCount(runner, RuneType::Catalyst, 1);
+        auto& bait = state.players[2];
+        bait.id = 1;
+        bait.team = Constants::kTeamBlue;
+        bait.hp = 1;
+        bait.pos = map.CellCenterWorld({5, 15});
+        auto& thief = state.players[3];
+        thief.id = 2;
+        thief.team = bait.team;
+        thief.pos = map.CellCenterWorld({7, 27});
+        const auto decide = [&]() -> const ai::Brain& {
+            state.match.elapsed_seconds += 0.3f;
+            app.bot_director_.Tick(app, step);
+            return app.bot_director_.Bots().front();
+        };
+        const auto& bot = decide();
+        CHECK(bot.role == ai::Role::Guard && bot.goal.task == ai::Task::Raid);
+        CHECK(app.WorldToCell(bot.goal.point) == app.WorldToCell(thief.pos));
+        SetPlayerRuneChargeCount(thief, RuneType::Catalyst, 1);
+        decide();
+        CHECK(bot.focus == thief.id && bot.goal.task == ai::Task::Hunt && bot.goal.target == thief.id);
+        SetPlayerRuneChargeCount(thief, RuneType::Catalyst, 0);
+        thief.pos = bait.pos;
+        CHECK(decide().goal.task != ai::Task::Hunt);
+        state.match.mode_type = MatchModeType::MostKillsTimed;
+        CHECK(decide().goal.task == ai::Task::Hunt);
+    }
+};
+
+int main() {
+    try {
+        TestTree();
+        BotScenarioTests::Run();
+        TestMatchStart();
+        TestCastlePanels();
+        TestCombatStats();
+        TestMinimap();
+        TestFireBoltTrail();
+        TestMatchRules();
+        TestChargePickup();
+        TestPathfinding();
+        TestRosterAndPackets();
+        TestCountdownSnapshots();
+        TestHostControl();
+    } catch (const std::exception& e) {
+        std::cerr << "Bot rule test failed (" << e.what() << ")\n";
+        return 1;
+    }
+}

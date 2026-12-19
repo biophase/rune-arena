@@ -7,7 +7,7 @@ namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 6;
+constexpr uint16_t kVersion = 9;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
@@ -402,6 +402,7 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
     payload.WriteF32(message.arena_radius_world);
     payload.WriteF32(message.arena_center_world_x);
     payload.WriteF32(message.arena_center_world_y);
+    payload.WriteU16(message.start_countdown_ticks);
     payload.WriteBool(message.match_running);
     payload.WriteBool(message.match_finished);
     payload.WriteI32(message.red_team_kills);
@@ -426,6 +427,9 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteF32(player.aim_dir_y);
         payload.WriteI32(player.hp);
         payload.WriteI32(player.kills);
+        payload.WriteI32(player.deaths);
+        payload.WriteI32(player.assists);
+        payload.WriteF32(player.castle_energy);
         payload.WriteBool(player.alive);
         payload.WriteI32(player.facing);
         payload.WriteI32(player.action_state);
@@ -798,8 +802,8 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         !reader.ReadF32(out.shrink_tiles_per_second) ||
         !reader.ReadF32(out.min_arena_radius_tiles) || !reader.ReadF32(out.arena_radius_tiles) ||
         !reader.ReadF32(out.arena_radius_world) || !reader.ReadF32(out.arena_center_world_x) ||
-        !reader.ReadF32(out.arena_center_world_y) || !reader.ReadBool(out.match_running) ||
-        !reader.ReadBool(out.match_finished) || !reader.ReadI32(out.red_team_kills) ||
+        !reader.ReadF32(out.arena_center_world_y) || !reader.ReadU16(out.start_countdown_ticks) ||
+        !reader.ReadBool(out.match_running) || !reader.ReadBool(out.match_finished) || !reader.ReadI32(out.red_team_kills) ||
         !reader.ReadI32(out.blue_team_kills)) {
         return std::nullopt;
     }
@@ -824,7 +828,9 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         if (!reader.ReadI32(player.id) || !reader.ReadI32(player.team) || !reader.ReadF32(player.pos_x) ||
             !reader.ReadF32(player.pos_y) || !reader.ReadF32(player.vel_x) || !reader.ReadF32(player.vel_y) ||
             !reader.ReadF32(player.aim_dir_x) || !reader.ReadF32(player.aim_dir_y) || !reader.ReadI32(player.hp) ||
-            !reader.ReadI32(player.kills) || !reader.ReadBool(player.alive) || !reader.ReadI32(player.facing) ||
+            !reader.ReadI32(player.kills) || !reader.ReadI32(player.deaths) ||
+            !reader.ReadI32(player.assists) || !reader.ReadF32(player.castle_energy) ||
+            !reader.ReadBool(player.alive) || !reader.ReadI32(player.facing) ||
             !reader.ReadI32(player.action_state) || !reader.ReadF32(player.melee_active_remaining) ||
             !reader.ReadBool(player.rune_placing_mode) || !reader.ReadI32(player.selected_rune_slot) ||
             !reader.ReadI32(player.selected_rune_type)) {
@@ -1289,6 +1295,7 @@ std::vector<uint8_t> EncodeLobbyStatePacket(const LobbyStateMessage& message) {
     for (size_t i = 0; i < message.players.size() && i < 65535; ++i) {
         payload.WriteI32(message.players[i].player_id);
         payload.WriteString(message.players[i].name);
+        payload.WriteI32(message.players[i].team);
     }
     return MakePacket(PacketType::LobbyState, payload.Bytes());
 }
@@ -1310,7 +1317,7 @@ std::optional<LobbyStateMessage> DecodeLobbyStatePayload(const uint8_t* payload_
     out.players.reserve(player_count);
     for (uint16_t i = 0; i < player_count; ++i) {
         LobbyPlayerInfo info;
-        if (!reader.ReadI32(info.player_id) || !reader.ReadString(info.name)) {
+        if (!reader.ReadI32(info.player_id) || !reader.ReadString(info.name) || !reader.ReadI32(info.team)) {
             return std::nullopt;
         }
         out.players.push_back(info);

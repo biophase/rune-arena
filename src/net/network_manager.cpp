@@ -26,7 +26,9 @@ void NetLog(const char* fmt, ...) {
 bool AreEqual(const PlayerSnapshot& a, const PlayerSnapshot& b) {
     return a.id == b.id && a.team == b.team && a.pos_x == b.pos_x && a.pos_y == b.pos_y && a.vel_x == b.vel_x &&
            a.vel_y == b.vel_y && a.aim_dir_x == b.aim_dir_x && a.aim_dir_y == b.aim_dir_y && a.hp == b.hp &&
-           a.kills == b.kills && a.alive == b.alive && a.facing == b.facing && a.action_state == b.action_state &&
+           a.kills == b.kills && a.deaths == b.deaths && a.assists == b.assists &&
+           a.castle_energy == b.castle_energy && a.alive == b.alive &&
+           a.facing == b.facing && a.action_state == b.action_state &&
            a.melee_active_remaining == b.melee_active_remaining && a.rune_placing_mode == b.rune_placing_mode &&
            a.selected_rune_slot == b.selected_rune_slot &&
            a.selected_rune_type == b.selected_rune_type &&
@@ -435,6 +437,7 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     out.snapshot_id = delta.snapshot_id;
     out.base_snapshot_id = 0;
     out.is_delta = false;
+    out.simulation_time_seconds = delta.simulation_time_seconds;
     out.time_remaining = delta.time_remaining;
     out.zone_enabled = delta.zone_enabled;
     out.shrink_tiles_per_second = delta.shrink_tiles_per_second;
@@ -443,6 +446,7 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     out.arena_radius_world = delta.arena_radius_world;
     out.arena_center_world_x = delta.arena_center_world_x;
     out.arena_center_world_y = delta.arena_center_world_y;
+    out.start_countdown_ticks = delta.start_countdown_ticks;
     out.match_running = delta.match_running;
     out.match_finished = delta.match_finished;
     out.red_team_kills = delta.red_team_kills;
@@ -702,11 +706,11 @@ void NetworkManager::Poll() {
                             auto move = binary::DecodeClientMovePayload(header.payload, header.payload_size);
                             if (move.has_value()) {
                                 auto it = peers_.find(event.peer_id);
-                                if (it != peers_.end()) {
+                                if (it != peers_.end() && it->second.player_id == move->player_id) {
                                     it->second.last_acked_snapshot_id =
                                         std::max(it->second.last_acked_snapshot_id, move->last_received_snapshot_id);
+                                    pending_host_moves_.push_back(*move);
                                 }
-                                pending_host_moves_.push_back(*move);
                             }
                             break;
                         }
@@ -714,11 +718,11 @@ void NetworkManager::Poll() {
                             auto action = binary::DecodeClientActionPayload(header.payload, header.payload_size);
                             if (action.has_value()) {
                                 auto it = peers_.find(event.peer_id);
-                                if (it != peers_.end()) {
+                                if (it != peers_.end() && it->second.player_id == action->player_id) {
                                     it->second.last_acked_snapshot_id =
                                         std::max(it->second.last_acked_snapshot_id, action->last_received_snapshot_id);
+                                    pending_host_actions_.push_back(*action);
                                 }
-                                pending_host_actions_.push_back(*action);
                             }
                             break;
                         }
@@ -961,7 +965,9 @@ void NetworkManager::BroadcastSnapshot(const ServerSnapshotMessage& message) {
     const std::vector<uint8_t> full_packet = binary::EncodeSnapshotPacket(full);
 
     for (auto& [peer, peer_info] : peers_) {
-        const bool force_keyframe = (peer_info.last_keyframe_snapshot_id_sent <= 0) ||
+        // The host stops sending snapshots after the result. Losing this packet would
+        // otherwise strand clients in the match, with no later keyframe to recover.
+        const bool force_keyframe = full.match_finished || (peer_info.last_keyframe_snapshot_id_sent <= 0) ||
                                     ((full.snapshot_id - peer_info.last_keyframe_snapshot_id_sent) >=
                                      Constants::kNetworkSnapshotKeyframeIntervalTicks);
         bool sent = false;
@@ -978,7 +984,9 @@ void NetworkManager::BroadcastSnapshot(const ServerSnapshotMessage& message) {
             }
         }
         if (!sent) {
-            SendPacketToPeer(peer, full_packet, NetworkPacketReliability::Unreliable, kChannelRealtime, true);
+            const auto reliability = full.match_finished ? NetworkPacketReliability::Reliable :
+                                                           NetworkPacketReliability::Unreliable;
+            SendPacketToPeer(peer, full_packet, reliability, kChannelRealtime, true);
             telemetry_.keyframe_snapshots_sent_total += 1;
             peer_info.last_keyframe_snapshot_id_sent = full.snapshot_id;
         }
@@ -1137,6 +1145,7 @@ std::vector<RemotePlayerInfo> NetworkManager::GetRemotePlayers() const {
     for (const auto& [_, peer] : peers_) {
         result.push_back({peer.player_id, peer.name});
     }
+    std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.player_id < b.player_id; });
     return result;
 }
 

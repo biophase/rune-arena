@@ -16,6 +16,9 @@ PlayerSnapshot BuildPlayerSnapshot(const Player& player) {
     snapshot.aim_dir_y = player.aim_dir.y;
     snapshot.hp = player.hp;
     snapshot.kills = player.kills;
+    snapshot.deaths = player.deaths;
+    snapshot.assists = player.assists;
+    snapshot.castle_energy = static_cast<float>(player.castle_energy);
     snapshot.alive = player.alive;
     snapshot.facing = static_cast<int>(player.facing);
     snapshot.action_state = static_cast<int>(player.action_state);
@@ -77,6 +80,9 @@ void ApplyPlayerSnapshot(Player* player, const PlayerSnapshot& snapshot, const s
     player->aim_dir = {snapshot.aim_dir_x, snapshot.aim_dir_y};
     player->hp = snapshot.hp;
     player->kills = snapshot.kills;
+    player->deaths = snapshot.deaths;
+    player->assists = snapshot.assists;
+    player->castle_energy = snapshot.castle_energy;
     player->alive = snapshot.alive;
     player->facing = static_cast<FacingDirection>(snapshot.facing);
     player->action_state = static_cast<PlayerActionState>(snapshot.action_state);

@@ -9,7 +9,8 @@
 
 #include "core/constants.h"
 
-ConfigManager::ConfigManager() {
+ConfigManager::ConfigManager(bool use_files) {
+    if (!use_files) return;
     try {
         const std::filesystem::path config_dir =
             std::filesystem::path(sago::getConfigHome()) / Constants::kConfigFolderName;

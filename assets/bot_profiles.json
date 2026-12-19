@@ -1,0 +1,9 @@
+{
+  "balanced":   {"aggression":0.55,"objective":0.78,"control":0.55,"retreat":0.30,"prediction":0.85,"reserve":0.25,"loot":0.58,"dodge":0.75,"water":0.38,"combo":0.70},
+  "guardian":   {"aggression":0.34,"objective":0.98,"control":0.80,"retreat":0.42,"prediction":0.70,"reserve":0.45,"loot":0.42,"dodge":0.78,"water":0.88,"combo":0.46},
+  "berserker":  {"aggression":0.98,"objective":0.36,"control":0.26,"retreat":0.12,"prediction":0.72,"reserve":0.08,"loot":0.95,"dodge":0.50,"water":0.15,"combo":0.34},
+  "pyromancer": {"aggression":0.82,"objective":0.53,"control":0.66,"retreat":0.29,"prediction":0.95,"reserve":0.21,"loot":0.36,"dodge":0.63,"water":0.00,"combo":0.98},
+  "tactician":  {"aggression":0.49,"objective":0.84,"control":0.96,"retreat":0.35,"prediction":0.92,"reserve":0.34,"loot":0.48,"dodge":0.86,"water":0.60,"combo":0.91},
+  "duelist":    {"aggression":0.90,"objective":0.60,"control":0.40,"retreat":0.32,"prediction":0.98,"reserve":0.15,"loot":0.78,"dodge":0.96,"water":0.30,"combo":0.78},
+  "vanguard":   {"aggression":0.32609,"objective":0.79047,"control":0.56083,"retreat":0.3,"prediction":0.82924,"reserve":0.39696,"loot":0.58,"dodge":0.75,"water":0.64853,"combo":0.86644}
+}

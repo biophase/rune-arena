@@ -5,7 +5,10 @@
 
 #include <raylib.h>
 
+#include "net/network_messages.h"
+
 struct LobbyUiResult {
+    bool manage_bots = false;
     bool request_start_match = false;
     bool request_leave = false;
     bool request_toggle_mode_type = false;
@@ -26,7 +29,7 @@ struct LobbyUiResult {
     bool map_dropdown_edit_mode = false;
 };
 
-LobbyUiResult DrawLobby(const std::vector<std::string>& player_names, bool is_host, const std::string& host_display_ip,
+LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_host, const std::string& host_display_ip,
                         int mode_type, int round_time_seconds, int best_of_target_kills,
                         bool zone_enabled, bool allow_cheats, float shrink_tiles_per_second, float shrink_start_seconds,
                         float min_arena_radius_tiles,
