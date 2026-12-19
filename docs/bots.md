@@ -43,7 +43,7 @@ already going for the same drop. They still have to walk into pickup range.
 
 ```sh
 ./build/rune_arena --headless --help
-./build/rune_arena --headless --map classic --mode castle --seed 43 --matches 8 \
+./build/rune_arena --headless --map islands --mode castle --seed 43 --matches 8 \
   --red tactician,duelist --blue balanced,guardian --results build/series.json
 ./build/rune_arena --headless --map islands --mode best --target-kills 5 --seconds 240 \
   --difficulty hard --bot-a pyromancer --bot-b berserker --team-size 2 --no-zone
@@ -93,7 +93,7 @@ vary across toolchains.
 ## Tournaments
 
 ```sh
-python3 tools/bot_lab.py tournament --mode castle --maps classic,islands,twinlane \
+python3 tools/bot_lab.py tournament --mode castle --maps default,islands,twinlane \
   --players balanced+duelist,guardian+berserker,tactician+pyromancer \
   --team-size 2 --rounds 3 --seed 100 --jobs 2 --out build/team-league
 ```
@@ -127,7 +127,7 @@ a different executable. Run either subcommand with `--help` for options.
 ```sh
 python3 tools/bot_lab.py evolve --name prospect --base balanced --team-size 2 \
   --partners duelist --opponents balanced+duelist,guardian+berserker,tactician+pyromancer \
-  --maps classic,twinlane --validation-maps islands,default --seed 5101 --rounds 2 \
+  --maps islands,twinlane --validation-maps default --seed 5101 --rounds 2 \
   --population 8 --generations 5 --validation-rounds 12 --jobs 3 --out build/experiment
 ```
 
@@ -162,7 +162,7 @@ Only the numeric traits change. The behavior tree and rules stay fixed.
 ./build/rune_arena --windowed --profiles build/experiment/profiles.json
 python3 tools/bot_lab.py tournament --profiles build/experiment/profiles.json \
   --players prospect+duelist,balanced+duelist,guardian+tactician --team-size 2 \
-  --maps islands,classic,twinlane,default --rounds 5 --seed 7000 --out build/finals
+  --maps islands,twinlane,default --rounds 5 --seed 7000 --out build/finals
 ```
 
 ### Example of a follow-up tournament

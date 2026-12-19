@@ -251,7 +251,7 @@ void BotDirector::PlanCombat(const GameApp& game, Brain& b, const Player& p, con
     const bool break_vase = !enemy && loot && loot->alive && loot->hp > 0 && loot->state == MapObjectState::Active;
     const auto& traits = b.traits;
     const bool delivering = b.goal.task == Task::Deliver;
-    const auto* weapon = game.GetEquippedPrimaryAttack(p);
+    const auto* weapon = game.GetPrimaryAttack(p);
     if (enemy || break_vase) {
         const auto target = enemy ? Vector2Add(enemy->pos, {0, Constants::kPlayerHitboxOffsetY}) :
                                     map.CellCenterWorld(loot->cell);
@@ -266,7 +266,7 @@ void BotDirector::PlanCombat(const GameApp& game, Brain& b, const Player& p, con
                 return;
             }
         }
-        if (now < b.next_cast || (break_vase && weapon)) return;
+        if (now < b.next_cast || (break_vase && !p.weapon_slots[0].empty())) return;
         const float reserve = delivering ? 6.0f : (enemy && enemy->hp < 35 ? 0 : traits.reserve * 10);
         if (p.mana < reserve + 4 || (delivering && distance > 4 * size)) return;
         // The target may have turned during the first rune's cooldown. Re-score all

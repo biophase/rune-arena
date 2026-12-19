@@ -8,22 +8,24 @@ namespace {
 constexpr double kSprayDuration = 10.0;
 constexpr double kShotInterval = 0.25;
 
-void EmitEarthShot(GameState& state, const MapObjectInstance& earth, const MapObjectInstance& fire) {
+}  // namespace
+
+void GameApp::EmitEarthShot(const MapObjectInstance& earth, const MapObjectInstance& fire) {
     Projectile shot;
-    shot.id = state.next_entity_id++;
+    shot.id = state_.next_entity_id++;
     shot.owner_player_id = earth.owner_player_id;
     shot.owner_team = earth.owner_team;
-    shot.pos = state.map.CellCenterWorld(earth.cell);
-    const Vector2 offset = Vector2Subtract(state.map.CellCenterWorld(fire.cell), shot.pos);
+    shot.pos = state_.map.CellCenterWorld(earth.cell);
+    const Vector2 offset = Vector2Subtract(state_.map.CellCenterWorld(fire.cell), shot.pos);
     shot.distance_to_fire_emitter = Vector2Length(offset);
     shot.vel = Vector2Scale(Vector2Normalize(offset), Constants::kProjectileSpeed);
     shot.animation_key = "earth_projectile";
-    shot.radius = 4.0f;
+    // A 15 px player hitbox centered at the edge of a 32 px lane leaves an 8.5 px gap.
+    shot.radius = 9.0f;
     shot.damage = 3;
-    state.projectiles.push_back(std::move(shot));
+    SpawnEarthProjectileOverlay(shot.pos, shot.vel);
+    state_.projectiles.push_back(std::move(shot));
 }
-
-}  // namespace
 
 bool GameApp::CastHotEarthSpray(const SpellRuntimeMatch& match) {
     if (match.matched_cells.size() != 2 || !FindObjectPrototype("hot-earth-emitter(earth)") ||
@@ -50,15 +52,24 @@ bool GameApp::CastHotEarthSpray(const SpellRuntimeMatch& match) {
     auto* fire = FindMapObjectById(fire_id);
     if (!earth || !fire) return false;
 
+    fire->state = MapObjectState::Spawning;
     earth->owner_player_id = fire->owner_player_id = match.caster_player_id;
     earth->owner_team = fire->owner_team = match.caster_team;
     state_.hot_earth_sprays.push_back({earth_id, fire_id, 0.0, 1});
-    EmitEarthShot(state_, *earth, *fire);
+    EmitEarthShot(*earth, *fire);
     event_queue_.Push(SpellCastEvent{match.caster_player_id, match.spell_name, CellToWorldCenter(earth_cell), match.direction});
     return true;
 }
 
 void GameApp::UpdateHotEarthSprays(float dt) {
+    const auto expire = [this](MapObjectInstance* emitter) {
+        if (!emitter || emitter->state == MapObjectState::Dying) return;
+        const auto* proto = FindObjectPrototype(emitter->prototype_id);
+        emitter->death_duration = proto ? GetMapObjectAnimationDurationSeconds(*proto, proto->death_animation) : 0.0f;
+        emitter->state = MapObjectState::Dying;
+        emitter->state_time = 0.0f;
+        MarkMapObjectRenderCachesDirty();
+    };
     auto& sprays = state_.hot_earth_sprays;
     for (auto& spray : sprays) {
         auto* earth = FindMapObjectById(spray.earth_id);
@@ -68,13 +79,13 @@ void GameApp::UpdateHotEarthSprays(float dt) {
             // Fire at 0, 0.25, ... 9.75 seconds, even if a step straddles a deadline.
             while (spray.shots_fired * kShotInterval < kSprayDuration &&
                    spray.shots_fired * kShotInterval <= spray.elapsed) {
-                EmitEarthShot(state_, *earth, *fire);
+                EmitEarthShot(*earth, *fire);
                 ++spray.shots_fired;
             }
         }
         if (!earth || !fire || spray.elapsed >= kSprayDuration) {
-            if (earth) earth->alive = false;
-            if (fire) fire->alive = false;
+            expire(earth);
+            expire(fire);
             spray.elapsed = kSprayDuration;
         }
     }

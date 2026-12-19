@@ -165,6 +165,8 @@ class GameApp {
     void UpdateEmbersTileModifiers(float dt);
     void UpdatePlayerStatusEffects(Player& player, float dt);
     bool CastHotEarthSpray(const SpellRuntimeMatch& match);
+    void EmitEarthShot(const MapObjectInstance& earth, const MapObjectInstance& fire);
+    void SpawnEarthProjectileOverlay(Vector2 position, Vector2 travel_velocity);
     void UpdateHotEarthSprays(float dt);
     void UpdateProjectiles(float dt);
     void UpdateProjectileTrails(float dt);
@@ -415,8 +417,7 @@ class GameApp {
 
     static FacingDirection AimToFacing(Vector2 aim);
     static const char* FacingToSpriteFacing(FacingDirection facing);
-    bool PlayerHasEquippedWeapon(const Player& player, const char* weapon_id) const;
-    const AttackProfile* GetEquippedPrimaryAttack(const Player& player) const;
+    const AttackProfile* GetPrimaryAttack(const Player& player) const;
     const MobilityProfile* GetEquippedMobility(const Player& player) const;
     void UpdateActiveModularAttackVisuals(float dt);
     std::vector<std::string> GetEquippedModularLayers(const Player& player) const;

@@ -47,6 +47,8 @@ struct EffectSpec {
 
 struct ObjectPrototype {
     std::string id;
+    std::string editor_group;
+    std::string editor_name;
     ObjectType type = ObjectType::Terrain;
 
     bool has_map_key = false;
@@ -59,6 +61,7 @@ struct ObjectPrototype {
     MapObjectSpriteAnchor sprite_anchor = MapObjectSpriteAnchor::CellTopLeft;
     int sprite_offset_x = 0;
     int sprite_offset_y = 0;
+    int sprite_sort_offset_y = 0;
     std::string idle_animation;
     std::string charging_animation;
     std::string born_animation;

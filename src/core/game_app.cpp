@@ -1,5 +1,8 @@
 #include "core/game_app.h"
 
+#include "assets/map_catalog.h"
+#include "game/terrain.h"
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -381,8 +384,10 @@ bool IsEarthSprayShot(const std::string& animation_key) {
     return animation_key == "earth_projectile" || animation_key == "hotEarth_projectile";
 }
 
-bool IsHotEarthEmitter(const MapObjectInstance& object) {
-    return object.prototype_id == "hot-earth-emitter(earth)" || object.prototype_id == "hot-earth-emitter(fire)";
+bool IsActiveHotEarthEmitter(const MapObjectInstance& object) {
+    // Expired emitters remain visible during their outro but release the rune cell immediately.
+    return object.state != MapObjectState::Dying &&
+           (object.prototype_id == "hot-earth-emitter(earth)" || object.prototype_id == "hot-earth-emitter(fire)");
 }
 
 bool IsIceShardProjectileAnimation(const std::string& animation_key) {
@@ -490,6 +495,8 @@ constexpr int kInfluenceDistanceSamplesPerTile = 2;
 constexpr float kInfluenceDistanceOuterTailPx = 6.0f;
 constexpr float kInfluenceDistanceInnerTailPx = 22.0f;
 constexpr int kStaticRenderChunkSizeTiles = 16;
+// Only the east slash has a complete horizontal arc without extra weapon pixels.
+constexpr const char* kWaveFxTag = "wiz_sword_attack_e";
 constexpr const char* kWizardDeathTag = "wiz_death";
 constexpr int kConsoleMaxVisibleLines = 5;
 constexpr int kConsoleCharsPerLine = 48;
@@ -1205,6 +1212,28 @@ Rectangle SnapRect(Rectangle rect) {
     return rect;
 }
 
+void DrawProjectileSprite(const Projectile& projectile, const SpriteMetadataLoader& metadata,
+                          Texture2D texture, Rectangle src, bool large_static) {
+    const bool shard = IsIceShardProjectile(projectile);
+    const bool spray = IsEarthSprayShot(projectile.animation_key);
+    const Color tint = !IsRegularFireBolt(projectile) ? WHITE
+                       : projectile.owner_team == Constants::kTeamRed ? Color{255, 215, 215, 255}
+                                                                       : Color{215, 230, 255, 255};
+    if (large_static || shard || spray) {
+        // Directional sprites use the atlas cell as their canvas, independent of collision radius.
+        const float scale = shard ? Constants::kIceWaveShardScale : 1.0f;
+        const Rectangle dst = {projectile.pos.x, projectile.pos.y, metadata.GetCellWidth() * scale,
+                               metadata.GetCellHeight() * scale};
+        const Vector2 velocity = large_static && projectile.upgrade_pause_remaining > 0.0f
+                                     ? projectile.resume_vel : projectile.vel;
+        DrawTexturePro(texture, src, SnapRect(dst), {dst.width * 0.5f, dst.height * 0.5f}, AimToDegrees(velocity), tint);
+    } else {
+        const float size = projectile.radius * 8.0f;
+        const Rectangle dst = {projectile.pos.x - size * 0.5f, projectile.pos.y - size * 0.5f, size, size};
+        DrawTexturePro(texture, src, SnapRect(dst), {0, 0}, 0.0f, tint);
+    }
+}
+
 Rectangle InsetSourceRect(Rectangle src, float inset_pixels) {
     if (inset_pixels <= 0.0f) {
         return src;
@@ -1302,31 +1331,6 @@ bool IsPngMapFilePath(const std::string& path) {
     return fs::exists(file_path) && fs::is_regular_file(file_path) && (extension == ".png" || extension == ".PNG");
 }
 
-bool IsLayeredMapDirectoryPath(const std::string& path) {
-    namespace fs = std::filesystem;
-    const fs::path map_dir(path);
-    if (!fs::exists(map_dir) || !fs::is_directory(map_dir)) {
-        return false;
-    }
-    const std::string map_name = map_dir.filename().string();
-    return fs::exists(map_dir / "exports" / (map_name + "-terrain.png")) &&
-           fs::exists(map_dir / "exports" / (map_name + "-objects.png"));
-}
-
-std::string BuildLayeredMapTerrainPngPath(const std::string& map_dir_path) {
-    namespace fs = std::filesystem;
-    const fs::path map_dir(map_dir_path);
-    const std::string map_name = map_dir.filename().string();
-    return (map_dir / "exports" / (map_name + "-terrain.png")).string();
-}
-
-std::string BuildLayeredMapObjectsPngPath(const std::string& map_dir_path) {
-    namespace fs = std::filesystem;
-    const fs::path map_dir(map_dir_path);
-    const std::string map_name = map_dir.filename().string();
-    return (map_dir / "exports" / (map_name + "-objects.png")).string();
-}
-
 void AppendU32(std::vector<uint8_t>* out, uint32_t value) {
     if (out == nullptr) {
         return;
@@ -1396,12 +1400,12 @@ bool BuildMapTransferPayload(const std::string& source_path, std::string* out_tr
         return ReadFileBytes(source_path, out_bytes);
     }
 
-    if (!IsLayeredMapDirectoryPath(source_path)) {
+    if (!MapCatalog::IsLayered(source_path)) {
         return false;
     }
 
-    const std::string terrain_path = BuildLayeredMapTerrainPngPath(source_path);
-    const std::string objects_path = BuildLayeredMapObjectsPngPath(source_path);
+    const std::string terrain_path = MapCatalog::Layer(source_path, "terrain.png").string();
+    const std::string objects_path = MapCatalog::Layer(source_path, "objects.png").string();
     std::vector<uint8_t> terrain_bytes;
     std::vector<uint8_t> objects_bytes;
     if (!ReadFileBytes(terrain_path, &terrain_bytes) || !ReadFileBytes(objects_path, &objects_bytes)) {
@@ -1486,7 +1490,7 @@ bool IsRuneTerrain(TileType tile) {
 // Both the placement preview and the host use the same footprint, including multi-cell objects.
 template <typename Visit>
 void ForEachRuneBlockingCell(const MapObjectInstance& object, const ObjectPrototype& proto, Visit visit) {
-    if (!object.alive || (proto.walkable && !IsHotEarthEmitter(object))) {
+    if (!object.alive || (proto.walkable && !IsActiveHotEarthEmitter(object))) {
         return;
     }
     if (!proto.blocked_tiles.empty()) {
@@ -3840,29 +3844,13 @@ void GameApp::RefreshLobbyMapCatalog() {
     lobby_map_catalog_.clear();
 
     const fs::path map_dir = fs::path(resolved_default_map_path_).parent_path();
-    if (!map_dir.empty() && fs::exists(map_dir) && fs::is_directory(map_dir)) {
-        for (const auto& entry : fs::directory_iterator(map_dir)) {
-            LobbyMapEntry map_entry;
-            if (entry.is_regular_file()) {
-                const std::string extension = entry.path().extension().string();
-                if (extension != ".png" && extension != ".PNG") {
-                    continue;
-                }
-                map_entry.key = entry.path().filename().string();
-                map_entry.label = entry.path().stem().string();
-                map_entry.resolved_path = entry.path().string();
-                lobby_map_catalog_.push_back(std::move(map_entry));
-            } else if (entry.is_directory() && IsLayeredMapDirectoryPath(entry.path().string())) {
-                map_entry.key = entry.path().filename().string();
-                map_entry.label = entry.path().filename().string();
-                map_entry.resolved_path = entry.path().string();
-                lobby_map_catalog_.push_back(std::move(map_entry));
-            }
-        }
+    for (const auto& path : MapCatalog::List(map_dir)) {
+        LobbyMapEntry entry;
+        entry.key = path.filename().string();
+        entry.label = fs::is_directory(path) ? entry.key : path.stem().string();
+        entry.resolved_path = path.string();
+        lobby_map_catalog_.push_back(std::move(entry));
     }
-
-    std::sort(lobby_map_catalog_.begin(), lobby_map_catalog_.end(),
-              [](const LobbyMapEntry& a, const LobbyMapEntry& b) { return a.key < b.key; });
 
     if (lobby_map_catalog_.empty() && std::filesystem::exists(std::filesystem::path(resolved_default_map_path_))) {
         const fs::path default_path(resolved_default_map_path_);
@@ -4212,7 +4200,7 @@ bool GameApp::SendSelectedMapToClients(int transfer_id, const std::vector<uint8_
     const uint32_t chunk_count =
         static_cast<uint32_t>((file_bytes.size() + chunk_bytes - 1) / chunk_bytes);
     std::string map_filename = std::filesystem::path(resolved_host_selected_map_path_).filename().string();
-    if (IsLayeredMapDirectoryPath(resolved_host_selected_map_path_)) {
+    if (MapCatalog::IsLayered(resolved_host_selected_map_path_)) {
         map_filename += ".mapbundle";
     }
     const uint32_t checksum = ComputeByteChecksum(file_bytes);
@@ -6342,6 +6330,14 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         bool played_ice_wave_cast = false;
         for (const auto& projectile : state_.projectiles) {
             current_projectile_ids.insert(projectile.id);
+            if (projectile.animation_key == "earth_projectile" && !previous_projectile_positions.count(projectile.id)) {
+                // A cold shot is between adjacent cell centers when first seen by the client.
+                Vector2 center = CellToWorldCenter(WorldToCell(projectile.pos));
+                if (Vector2DotProduct(Vector2Subtract(projectile.pos, center), projectile.vel) < 0.0f) {
+                    center = Vector2Subtract(center, Vector2Scale(Vector2Normalize(projectile.vel), state_.map.cell_size));
+                }
+                SpawnEarthProjectileOverlay(center, projectile.vel);
+            }
             if (previous_projectile_positions.find(projectile.id) == previous_projectile_positions.end() &&
                 projectile.animation_key == "projectile_fire_bolt") {
                 PlaySfxIfVisible(sfx_fireball_created_.sound, sfx_fireball_created_.loaded, projectile.pos);
@@ -6395,6 +6391,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
             }
             if (previous_animation_it != previous_projectile_animation_keys.end() &&
                 IsEarthSprayShot(previous_animation_it->second)) {
+                SpawnEarthProjectileOverlay(projectile_pos, previous_projectile_velocities.at(projectile_id));
                 continue;
             }
             const bool was_static = previous_animation_it != previous_projectile_animation_keys.end() &&
@@ -6562,7 +6559,8 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
                 object.state == MapObjectState::Active) {
                 PlaySfxIfVisible(sfx_earth_rune_impact_.sound, sfx_earth_rune_impact_.loaded, CellToWorldCenter(object.cell));
             }
-            if (previous_state_it->second != MapObjectState::Dying && object.state == MapObjectState::Dying) {
+            if (object.type == ObjectType::Destructible && previous_state_it->second != MapObjectState::Dying &&
+                object.state == MapObjectState::Dying) {
                 PlaySfxIfVisible(sfx_vase_breaking_.sound, sfx_vase_breaking_.loaded, CellToWorldCenter(object.cell));
             }
         }
@@ -7204,7 +7202,7 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
         }
     }
 
-    const AttackProfile* attack_profile = GetEquippedPrimaryAttack(player);
+    const AttackProfile* attack_profile = GetPrimaryAttack(player);
     if (!is_stunned && !is_pulled && !inventory_editing && intent.primary_pressed) {
         if (player.rune_placing_mode) {
             if (TryPlaceRune(player, intent.aim_world)) {
@@ -7214,6 +7212,7 @@ void GameApp::SimulatePlayerFromInput(Player& player, const ClientInputMessage& 
                    player.melee_cooldown_remaining <= 0.0f) {
             if (auto* stats = bot_director_.Stats(player.id)) ++stats->swings;
             player.melee_cooldown_remaining = attack_profile->cooldown_seconds;
+            player.melee_profile_id = attack_profile->id;
             player.melee_active_remaining = attack_profile->active_window_seconds;
             player.melee_hit_target_ids.clear();
             player.melee_hit_object_ids.clear();
@@ -7542,7 +7541,7 @@ float GameApp::GetPlayerBaseAcceleration(const Player& player) const {
 }
 
 float GameApp::GetPlayerAccelerationMultiplier(const Player& player) const {
-    const AttackProfile* attack_profile = GetEquippedPrimaryAttack(player);
+    const AttackProfile* attack_profile = GetPrimaryAttack(player);
     const EquipmentItemDefinition* item =
         equipment_registry_.ResolveEquippedItem(player, EquipmentSlot::PrimaryWeapon);
     if (attack_profile == nullptr || attack_profile->kind != EquipmentActionKind::Melee || item == nullptr ||
@@ -8036,7 +8035,8 @@ bool GameApp::ApplyObjectDamage(int object_instance_id, int amount, int /*source
     object->collision_enabled = false;
 
     const std::vector<LootSpawn> resolved_drops =
-        loot_table_library_.ResolveDrops(object->prototype_id, proto->on_destroy_drops, &loot_quota_remaining_, rng_);
+        loot_table_library_.ResolveDrops(object->prototype_id, proto->on_destroy_drops, &loot_quota_remaining_, rng_,
+                                         state_.map.loot_overrides);
     for (const LootSpawn& drop : resolved_drops) {
         for (int i = 0; i < std::max(1, drop.count); ++i) {
             if (const EquipmentItemDefinition* dropped_item = equipment_registry_.FindItem(drop.object_id);
@@ -9637,6 +9637,17 @@ void GameApp::HandlePlayerDeath(Player& victim, int killer_player_id, bool count
     Player* killer = count_kill_for_attacker && killer_player_id >= 0 && killer_player_id != victim.id
                          ? FindPlayerById(killer_player_id) : nullptr;
     CombatStats::RecordDeath(victim, killer, state_.players, state_.match.elapsed_seconds);
+    if (equipment_registry_.DropPrimaryOnDeath()) {
+        if (victim.ui_dragging_slot && victim.ui_drag_source_family == SlotFamily::Weapon &&
+            victim.ui_drag_source_index == 0) {
+            CancelInventoryDrag(victim, true);
+        }
+        const GridCoord cell = WorldToCell(victim.pos);
+        if (!victim.weapon_slots[0].empty() && state_.map.IsInside(cell)) {
+            SpawnDroppedEquipmentItem(victim.weapon_slots[0], cell);
+            victim.weapon_slots[0].clear();
+        }
+    }
     victim.alive = false;
     victim.hp = 0;
     victim.awaiting_respawn = true;
@@ -10553,7 +10564,9 @@ void GameApp::UpdateProjectiles(float dt) {
         if (destroy_projectile) {
             if (IsIceShardProjectile(projectile)) {
                 SpawnIceShardDeathParticle(projectile.pos, projectile.vel);
-            } else if (!IsEarthSprayShot(projectile.animation_key)) {
+            } else if (IsEarthSprayShot(projectile.animation_key)) {
+                SpawnEarthProjectileOverlay(projectile.pos, projectile.vel);
+            } else {
                 SpawnProjectileExplosion(projectile, excluded_target_id);
             }
             projectile.alive = false;
@@ -10563,6 +10576,16 @@ void GameApp::UpdateProjectiles(float dt) {
     state_.projectiles.erase(std::remove_if(state_.projectiles.begin(), state_.projectiles.end(),
                                             [](const Projectile& projectile) { return !projectile.alive; }),
                              state_.projectiles.end());
+}
+
+void GameApp::SpawnEarthProjectileOverlay(Vector2 position, Vector2 travel_velocity) {
+    if (headless_) return;
+    Particle overlay;
+    overlay.pos = position;
+    overlay.animation_key = "earth_projectile_born_overlay";
+    overlay.rotation_degrees = AimToDegrees(travel_velocity);
+    overlay.alpha = 255;
+    state_.particles.push_back(std::move(overlay));
 }
 
 void GameApp::SpawnIceShardDeathParticle(Vector2 position, Vector2 travel_velocity) {
@@ -11768,7 +11791,7 @@ void GameApp::ResolvePlayerCollisions() {
 }
 
 void GameApp::HandleMeleeHit(Player& attacker) {
-    const AttackProfile* attack_profile = GetEquippedPrimaryAttack(attacker);
+    const AttackProfile* attack_profile = equipment_registry_.FindAttack(attacker.melee_profile_id);
     if (attack_profile == nullptr || attack_profile->kind != EquipmentActionKind::Melee) {
         return;
     }
@@ -11801,7 +11824,20 @@ void GameApp::HandleMeleeHit(Player& attacker) {
             continue;
         }
 
-        ApplyDamageToPlayer(target, attacker.id, attack_profile->damage, "melee", true, attacker.pos);
+        const bool hit = ApplyDamageToPlayer(target, attacker.id, attack_profile->damage, "melee", true, attacker.pos);
+        if (hit && target.alive && attack_profile->knockback_pixels > 0.0f) {
+            Vector2 away = Vector2Normalize(Vector2Subtract(target.pos, attacker.pos));
+            if (Vector2LengthSqr(away) < 0.0001f) away = {std::cos(rotation), std::sin(rotation)};
+            // Small steps keep the push from tunneling through thin obstacles.
+            const int steps = static_cast<int>(std::ceil(attack_profile->knockback_pixels / 4.0f));
+            const Vector2 step = Vector2Scale(away, attack_profile->knockback_pixels / steps);
+            for (int i = 0; i < steps; ++i) {
+                target.pos = Vector2Add(target.pos, step);
+                CollisionWorld::ResolvePlayerVsWorldLocal(state_.map, target, true);
+                ResolvePlayerVsMapObjects(target);
+                ResolvePlayerVsIceWallsLocal(target);
+            }
+        }
         attacker.melee_hit_target_ids.push_back(target.id);
     }
 
@@ -12464,7 +12500,7 @@ bool GameApp::IsTileRunePlaceable(const GridCoord& cell) const {
 
     // Actual casts can happen between frames, before the next render cache rebuild.
     for (const auto& object : state_.map_objects) {
-        if (!object.alive || (object.walkable && !IsHotEarthEmitter(object))) {
+        if (!object.alive || (object.walkable && !IsActiveHotEarthEmitter(object))) {
             continue;
         }
         if (const ObjectPrototype* proto = FindObjectPrototype(object.prototype_id)) {
@@ -13914,10 +13950,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
             const Rectangle aabb = GetMapObjectCollisionAabb(object, proto);
             sort_y = aabb.y + aabb.height;
         }
-        if (object.prototype_id == "vase_1" || object.prototype_id == "vase_2" || object.prototype_id == "vase_3" ||
-            object.prototype_id == "vase_4") {
-            sort_y -= 4.0f;
-        }
+        sort_y += proto->sprite_sort_offset_y;
         items.push_back({RenderKind::MapObject, sort_y, object_index});
     }
 
@@ -14739,33 +14772,7 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                     const Rectangle src = InsetSourceRect(
                         projectile_metadata->GetFrame(projectile.animation_key, "default", render_time_seconds_),
                         Constants::kAtlasSampleInsetPixels);
-                    const float dst_w = use_large_static ? static_cast<float>(projectile_metadata->GetCellWidth())
-                                                         : (IsIceShardProjectile(projectile)
-                                                                ? static_cast<float>(projectile_metadata->GetCellWidth()) *
-                                                                      Constants::kIceWaveShardScale
-                                                                : projectile.radius * 8.0f);
-                    const float dst_h = use_large_static ? static_cast<float>(projectile_metadata->GetCellHeight())
-                                                         : (IsIceShardProjectile(projectile)
-                                                                ? static_cast<float>(projectile_metadata->GetCellHeight()) *
-                                                                      Constants::kIceWaveShardScale
-                                                                : projectile.radius * 8.0f);
-                    const Color tint =
-                        (!IsRegularFireBolt(projectile))
-                            ? WHITE
-                            : (projectile.owner_team == Constants::kTeamRed ? Color{255, 215, 215, 255}
-                                                                            : Color{215, 230, 255, 255});
-                    const Vector2 rotation_vel =
-                        use_large_static && projectile.upgrade_pause_remaining > 0.0f ? projectile.resume_vel : projectile.vel;
-                    const bool oriented_projectile = use_large_static || IsIceShardProjectile(projectile);
-                    Rectangle dst = oriented_projectile
-                                        ? Rectangle{projectile.pos.x, projectile.pos.y, dst_w, dst_h}
-                                        : Rectangle{projectile.pos.x - dst_w * 0.5f, projectile.pos.y - dst_h * 0.5f,
-                                                    dst_w, dst_h};
-                    dst = SnapRect(dst);
-                    const float rotation = oriented_projectile ? AimToDegrees(rotation_vel) : 0.0f;
-                    const Vector2 origin =
-                        oriented_projectile ? Vector2{dst_w * 0.5f, dst_h * 0.5f} : Vector2{0.0f, 0.0f};
-                    DrawTexturePro(*projectile_texture, src, dst, origin, rotation, tint);
+                    DrawProjectileSprite(projectile, *projectile_metadata, *projectile_texture, src, use_large_static);
                 } else {
                     DrawCircleV(projectile.pos, projectile.radius,
                                 projectile.owner_team == Constants::kTeamRed ? Color{255, 92, 48, 255}
@@ -15071,34 +15078,10 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
 
 namespace {
 
-// Terrain layers share a four-corner mask, with the last row/column repeated at map edges.
-struct TerrainCorners {
-    int grass_mask = 0;
-    int stone_mask = 0;
-    bool has_water = false;
-
-    bool UseStoneBase() const { return stone_mask != 0 && !has_water; }
-};
-
 TerrainCorners GetTerrainCorners(const MapData& map, int x, int y) {
-    const int right = std::min(x + 1, map.width - 1);
-    const int bottom = std::min(y + 1, map.height - 1);
-    TerrainCorners corners;
-    const auto sample = [&](int col, int row, int bit) {
-        const TileType tile = map.tiles[static_cast<size_t>(row * map.width + col)];
-        if (tile == TileType::Grass || tile == TileType::SpawnPoint) {
-            corners.grass_mask |= bit;
-        } else if (tile == TileType::StoneTiles) {
-            corners.stone_mask |= bit;
-        } else if (tile == TileType::Water) {
-            corners.has_water = true;
-        }
-    };
-    sample(x, y, 1);
-    sample(right, y, 2);
-    sample(right, bottom, 4);
-    sample(x, bottom, 8);
-    return corners;
+    return ResolveTerrainCorners(map.width, map.height, x, y, [&](int col, int row) {
+        return map.tiles[static_cast<size_t>(row * map.width + col)];
+    });
 }
 
 }  // namespace
@@ -15152,7 +15135,7 @@ void GameApp::RenderMap() {
                     SnapRect({dst.x + half_cell, dst.y + half_cell, dst.width, dst.height});
 
                 const TerrainCorners corners = GetTerrainCorners(state_.map, x, y);
-                const int mask = corners.UseStoneBase() ? corners.stone_mask : corners.grass_mask;
+                const int mask = corners.TransitionMask();
                 Rectangle src = {};
                 if (corners.UseStoneBase() && has_stone_dual_grid &&
                     sprite_metadata_.GetDualGridFrame("stone_tiles", mask, render_time_seconds_,
@@ -15293,7 +15276,7 @@ void GameApp::RenderMapForeground() {
                     SnapRect({dst.x + half_cell, dst.y + half_cell, dst.width, dst.height});
                 const TerrainCorners corners = GetTerrainCorners(state_.map, x, y);
                 const bool use_stone_transition = corners.UseStoneBase() && has_stone_dual_grid;
-                const int mask = use_stone_transition ? corners.stone_mask : corners.grass_mask;
+                const int mask = corners.TransitionMask();
                 // Collect shoreline frames while the mask is available. Draw them once after all land.
                 if (has_terrain_foam_dual_grid && !corners.UseStoneBase() && mask > 0 && mask < 15) {
                     Rectangle foam_src = {};
@@ -15711,7 +15694,7 @@ void GameApp::RenderDebugCollisionOverlay() {
         DrawRectangleLinesEx(GetPlayerCollisionRect(player), 1.0f, player_color);
         DrawCircleV(player.pos, 1.5f, player_outline);
 
-        const AttackProfile* attack_profile = GetEquippedPrimaryAttack(player);
+        const AttackProfile* attack_profile = GetPrimaryAttack(player);
         const HitShapeDefinition* hit_shape =
             attack_profile != nullptr ? hit_shape_library_.FindById(attack_profile->hit_shape_id) : nullptr;
         if (player.melee_active_remaining > 0.0f && attack_profile != nullptr && hit_shape != nullptr) {
@@ -15798,7 +15781,7 @@ void GameApp::RenderMeleeAttacks() {
             continue;
         }
 
-        const AttackProfile* attack_profile = GetEquippedPrimaryAttack(player);
+        const AttackProfile* attack_profile = GetPrimaryAttack(player);
         if (attack_profile == nullptr || attack_profile->kind != EquipmentActionKind::Melee ||
             !sprite_metadata_.HasAnimation(attack_profile->attack_animation)) {
             continue;
@@ -15847,32 +15830,7 @@ void GameApp::RenderProjectiles() {
             const Rectangle src = InsetSourceRect(
                 projectile_metadata->GetFrame(projectile.animation_key, "default", render_time_seconds_),
                 Constants::kAtlasSampleInsetPixels);
-            const float dst_w = use_large_static ? static_cast<float>(projectile_metadata->GetCellWidth())
-                                                 : (IsIceShardProjectile(projectile)
-                                                        ? static_cast<float>(projectile_metadata->GetCellWidth()) *
-                                                              Constants::kIceWaveShardScale
-                                                        : projectile.radius * 8.0f);
-            const float dst_h = use_large_static ? static_cast<float>(projectile_metadata->GetCellHeight())
-                                                 : (IsIceShardProjectile(projectile)
-                                                        ? static_cast<float>(projectile_metadata->GetCellHeight()) *
-                                                              Constants::kIceWaveShardScale
-                                                        : projectile.radius * 8.0f);
-            const Color tint =
-                (!IsRegularFireBolt(projectile))
-                    ? WHITE
-                    : (projectile.owner_team == Constants::kTeamRed ? Color{255, 215, 215, 255}
-                                                                    : Color{215, 230, 255, 255});
-            const Vector2 rotation_vel =
-                use_large_static && projectile.upgrade_pause_remaining > 0.0f ? projectile.resume_vel : projectile.vel;
-            const bool oriented_projectile = use_large_static || IsIceShardProjectile(projectile);
-            Rectangle dst = oriented_projectile
-                                ? Rectangle{projectile.pos.x, projectile.pos.y, dst_w, dst_h}
-                                : Rectangle{projectile.pos.x - dst_w * 0.5f, projectile.pos.y - dst_h * 0.5f, dst_w,
-                                            dst_h};
-            dst = SnapRect(dst);
-            const float rotation = oriented_projectile ? AimToDegrees(rotation_vel) : 0.0f;
-            const Vector2 origin = oriented_projectile ? Vector2{dst_w * 0.5f, dst_h * 0.5f} : Vector2{0.0f, 0.0f};
-            DrawTexturePro(*projectile_texture, src, dst, origin, rotation, tint);
+            DrawProjectileSprite(projectile, *projectile_metadata, *projectile_texture, src, use_large_static);
         } else {
             DrawCircleV(projectile.pos, projectile.radius,
                         projectile.owner_team == Constants::kTeamRed ? Color{255, 92, 48, 255}
@@ -16322,7 +16280,19 @@ void GameApp::RenderBottomHud() {
                                       icon_size};
                 DrawTexturePro(sprite_metadata_.GetTexture(), src, SnapRect(icon_dst), {0, 0}, 0.0f, WHITE);
             }
-            const AttackProfile* attack_profile = GetEquippedPrimaryAttack(*local_player);
+            const AttackProfile* attack_profile = GetPrimaryAttack(*local_player);
+            if (slot_index == 0 && attack_profile && attack_profile->id == "magic_wave") {
+                const auto* fx = modular_player_asset_.GetLayerTexture("fx");
+                if (fx && modular_player_asset_.HasTag("fx", kWaveFxTag)) {
+                    const float impact = modular_player_asset_.GetTagFrameStartSeconds("fx", kWaveFxTag, 3);
+                    const Rectangle frame = modular_player_asset_.GetFrame("fx", kWaveFxTag, impact);
+                    // The slash occupies the right half of the 128 px frame.
+                    const Rectangle arc = {frame.x + frame.width / 2, frame.y + frame.height / 2 - 12, 42, 42};
+                    const float size = std::min(slot.width - 6 * scale, slot.height - 14 * scale);
+                    DrawTexturePro(*fx, arc, SnapRect({slot.x + (slot.width - size) / 2, slot.y + 11 * scale, size, size}),
+                                   {}, 0, WHITE);
+                }
+            }
             const float remaining = slot_index == 0 ? local_player->melee_cooldown_remaining
                                                     : local_player->grappling_cooldown_remaining;
             const float total = std::max(0.001f, slot_index == 0
@@ -16738,14 +16708,7 @@ const char* GameApp::FacingToSpriteFacing(FacingDirection facing) {
     }
 }
 
-bool GameApp::PlayerHasEquippedWeapon(const Player& player, const char* weapon_id) const {
-    if (weapon_id == nullptr || weapon_id[0] == '\0') {
-        return false;
-    }
-    return std::find(player.weapon_slots.begin(), player.weapon_slots.end(), weapon_id) != player.weapon_slots.end();
-}
-
-const AttackProfile* GameApp::GetEquippedPrimaryAttack(const Player& player) const {
+const AttackProfile* GameApp::GetPrimaryAttack(const Player& player) const {
     return equipment_registry_.ResolvePrimaryAttack(player);
 }
 
@@ -16821,14 +16784,14 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
             continue;
         }
 
-        const AttackProfile* attack_profile = GetEquippedPrimaryAttack(player);
+        const AttackProfile* attack_profile = GetPrimaryAttack(player);
         if (attack_profile == nullptr || attack_profile->kind != EquipmentActionKind::Melee) {
             continue;
         }
         const EquipmentItemDefinition* item =
             equipment_registry_.ResolveEquippedItem(player, EquipmentSlot::PrimaryWeapon);
         const bool use_continuous_orientation =
-            item != nullptr && (item->id == "sword_item" || item->id == "hammer_item");
+            item == nullptr || item->id == "sword_item" || item->id == "hammer_item";
         const std::string attack_tag = ResolvePrimaryWeaponAttackModularTag(player);
         if (attack_tag.empty() && !use_continuous_orientation) {
             continue;
@@ -16949,10 +16912,6 @@ std::vector<std::string> GameApp::GetEquippedModularLayers(const Player& player)
 }
 
 std::string GameApp::ResolveSwordAttackModularTag(const Player& player) const {
-    if (!PlayerHasEquippedWeapon(player, "sword_item")) {
-        return "";
-    }
-
     const std::string facing_specific_tag = ModularCharacterAsset::BuildTag("sword_attack", player.facing);
     if (modular_player_asset_.HasTag("main", facing_specific_tag)) {
         return facing_specific_tag;
@@ -16969,10 +16928,7 @@ std::string GameApp::ResolveSwordAttackModularTag(const Player& player) const {
 std::string GameApp::ResolvePrimaryWeaponAttackModularTag(const Player& player) const {
     const EquipmentItemDefinition* item =
         equipment_registry_.ResolveEquippedItem(player, EquipmentSlot::PrimaryWeapon);
-    if (item == nullptr) {
-        return "";
-    }
-    if (item->id == "sword_item") {
+    if (item == nullptr || item->id == "sword_item") {
         return ResolveSwordAttackModularTag(player);
     }
     if (item->id != "hammer_item") {
@@ -17274,9 +17230,15 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
         BeginShaderMode(damage_flash_shader_);
     }
 
+    const auto* swing = FindActiveModularAttackVisual(player.id);
+    const bool wave = player.alive && swing && swing->weapon_item_id.empty();
+    // South and southeast sword body frames still contain palette placeholders.
+    // Use the finished southwest animation and mirror it for southeast.
+    const bool mirror = wave && tag == "wiz_sword_attack_se";
+    const std::string body_tag = (mirror || (wave && tag == "wiz_sword_attack_s")) ? "wiz_sword_attack_sw" : tag;
     const auto draw_layer = [&](const char* layer_name) {
         const bool is_main = std::strcmp(layer_name, "main") == 0;
-        if (!is_main && !modular_player_asset_.HasTag(layer_name, tag)) {
+        if (!modular_player_asset_.HasTag(layer_name, body_tag)) {
             return;
         }
         const int team_index = is_main ? player.team : -1;
@@ -17284,9 +17246,9 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
         if (texture == nullptr) {
             return;
         }
-        const Rectangle src =
-            InsetSourceRect(modular_player_asset_.GetFrame(layer_name, tag, modular_time),
-                            Constants::kAtlasSampleInsetPixels);
+        Rectangle src = InsetSourceRect(modular_player_asset_.GetFrame(layer_name, body_tag, modular_time),
+                                        Constants::kAtlasSampleInsetPixels);
+        if (mirror) src.width = -src.width;
         Rectangle dst = GetPlayerSpriteRect(draw_pos, layer_name);
         const Vector2 origin = {draw_pos.x - dst.x, draw_pos.y - dst.y};
         dst.x += origin.x;
@@ -17297,12 +17259,25 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
     draw_layer("main");
     if (player.alive) {
         for (const std::string& layer_name : GetEquippedModularLayers(player)) {
-            if (layer_name == "main" || layer_name == "shadow") {
+            if (layer_name == "main" || layer_name == "shadow" ||
+                (wave && (layer_name == "sword" || layer_name == "hammer"))) {
                 continue;
             }
             draw_layer(layer_name.c_str());
         }
-        draw_layer("fx");
+        // The south slash FX is blank. Rotate the east arc about the melee origin
+        // for every wave direction, keeping the wizard's directional body frames.
+        const auto* fx = modular_player_asset_.GetLayerTexture("fx");
+        if (wave && fx && modular_player_asset_.HasTag("fx", kWaveFxTag)) {
+            const Rectangle src = modular_player_asset_.GetFrame("fx", kWaveFxTag, modular_time);
+            const float scale = Constants::kPlayerVisualScale * 1.125f;
+            const Rectangle dst = {draw_pos.x, draw_pos.y + Constants::kPlayerHitboxOffsetY - 4.0f,
+                                   src.width * scale, src.height * scale};
+            const Vector2 pivot = {dst.width * 0.5f, dst.height * 0.5f + 8.0f * scale};
+            DrawTexturePro(*fx, src, dst, pivot, swing->locked_target_angle_radians * RAD2DEG, WHITE);
+        } else {
+            draw_layer("fx");
+        }
     }
 
     if (use_damage_flash) {

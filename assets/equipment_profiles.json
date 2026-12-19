@@ -1,6 +1,22 @@
 {
   "schema_version": 1,
+  "drop_primary_on_death": true,
   "attack_profiles": {
+    "magic_wave": {
+      "kind": "melee",
+      "family_type": "magic_wave",
+      "cooldown_seconds": 1.5,
+      "windup_seconds": 0.24,
+      "active_window_seconds": 0.32,
+      "hit_start_seconds": 0.24,
+      "hit_end_seconds": 0.32,
+      "range": 40.0,
+      "damage": 5,
+      "knockback_pixels": 32.0,
+      "hit_shape_id": "magic_wave",
+      "attack_animation": "melee_attack",
+      "action_state": "slashing"
+    },
     "sword_slash_basic": {
       "kind": "melee",
       "family_type": "sword",

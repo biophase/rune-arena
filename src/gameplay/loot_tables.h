@@ -1,11 +1,14 @@
 #pragma once
 
+#include <map>
 #include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "game/map_object.h"
+
+class ObjectsDatabase;
 
 struct LootSpawn {
     std::string object_id;
@@ -24,11 +27,6 @@ class LootTableLibrary {
     const std::string& GetLastError() const { return last_error_; }
 
     LootQuotaPlan BuildMatchQuotaPlan(int player_count) const;
-    std::vector<LootSpawn> ResolveDrops(const std::string& source_object_id, const std::vector<DropEntry>& legacy_drops,
-                                        std::unordered_map<std::string, int>* quota_remaining,
-                                        std::mt19937& rng) const;
-
-  private:
     struct LootItemEntry {
         std::string object_id;
         int min_count = 1;
@@ -51,14 +49,22 @@ class LootTableLibrary {
         std::vector<LootOutcome> outcomes;
     };
 
+    using Overrides = std::map<std::string, LootTable>;
+
     const LootTable* FindTableForSource(const std::string& source_object_id) const;
+    static bool LoadOverrides(const std::string& path, const ObjectsDatabase& objects, Overrides& overrides,
+                              std::string& error);
+    static bool SaveOverrides(const std::string& path, const Overrides& overrides);
+    static std::string ValidateOverride(const LootTable& table, const ObjectsDatabase& objects);
+    std::vector<LootSpawn> ResolveDrops(const std::string& source_object_id, const std::vector<DropEntry>& legacy_drops,
+                                        std::unordered_map<std::string, int>* quota_remaining, std::mt19937& rng,
+                                        const Overrides& overrides = {}) const;
+
+  private:
     static int SampleIntRange(int min_count, int max_count, std::mt19937& rng);
     static int SampleDrawCount(const LootTable& table, std::mt19937& rng);
     static const LootOutcome* SampleOutcome(const LootTable& table, std::mt19937& rng);
-    static void AppendOutcomeSpawns(const LootOutcome& outcome, std::vector<LootSpawn>* out_spawns, std::mt19937& rng);
     static const LootOutcome* SelectQuotaOutcome(const LootTable& table, std::unordered_map<std::string, int>* quota_remaining);
-    static void ConsumeQuotaForOutcome(const LootOutcome& outcome, std::unordered_map<std::string, int>* quota_remaining,
-                                       std::mt19937& rng);
 
     bool loaded_ = false;
     std::string last_error_;

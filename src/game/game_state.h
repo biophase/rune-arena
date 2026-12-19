@@ -25,6 +25,7 @@
 #include "game/projectile.h"
 #include "game/rune.h"
 #include "particles/particle.h"
+#include "gameplay/loot_tables.h"
 
 struct MapData {
     int width = 0;
@@ -34,6 +35,7 @@ struct MapData {
     std::vector<std::string> decorations;
     std::vector<MapObjectSeed> object_seeds;
     std::vector<GridCoord> spawn_points;
+    LootTableLibrary::Overrides loot_overrides;
 
     bool IsInside(const GridCoord& cell) const {
         return cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height;

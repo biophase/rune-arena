@@ -1,6 +1,11 @@
 {
   "schema_version": 1,
   "shapes": {
+    "magic_wave": {
+      "type": "circle",
+      "center": { "x": 26.0, "y": 0.0 },
+      "radius": 20.0
+    },
     "melee_sword_basic": {
       "type": "circle",
       "center": { "x": 22.0, "y": 0.0 },

@@ -1,7 +1,28 @@
 {
   "schema_version": 1,
+  "templates": {
+    "vase": {
+      "editor_group": "Vases",
+      "type": "Destructible",
+      "sprite": { "sheet": "tall32x64", "death": "vase_destroyed", "shadow": "shadow_vase", "sort_offset_y": -4 },
+      "walkable": true,
+      "stops_projectiles": true,
+      "destructible": {
+        "hp": 50,
+        "on_destroy": {
+          "drops": [
+            { "object_id": "sword_item", "chance": 0.3, "min": 1, "max": 1 },
+            { "object_id": "hammer_item", "chance": 0.3, "min": 1, "max": 1 },
+            { "object_id": "health_small", "chance": 0.25, "min": 1, "max": 1 },
+            { "object_id": "mana_small", "chance": 0.25, "min": 1, "max": 1 }
+          ]
+        }
+      }
+    }
+  },
   "objects": {
     "grass": {
+      "editor_group": "Terrain",
       "type": "Terrain",
       "map_key": [0, 255, 0],
       "terrain_tile": "tile_grass",
@@ -10,6 +31,7 @@
       "stops_projectiles": false
     },
     "water": {
+      "editor_group": "Terrain",
       "type": "Terrain",
       "map_key": [0, 0, 255],
       "terrain_tile": "tile_water",
@@ -18,6 +40,8 @@
       "stops_projectiles": false
     },
     "stone_tiles": {
+      "editor_group": "Terrain",
+      "editor_name": "Stone",
       "type": "Terrain",
       "map_key": [198, 197, 193],
       "terrain_tile": "stone_tiles",
@@ -26,6 +50,8 @@
       "stops_projectiles": false
     },
     "team_spawn_point": {
+      "editor_group": "Gameplay",
+      "editor_name": "Team spawn",
       "type": "Terrain",
       "map_key": [255, 255, 255],
       "terrain_tile": "team_spawn_point",
@@ -34,6 +60,7 @@
       "stops_projectiles": false
     },
     "column_1": {
+      "editor_group": "Columns",
       "type": "Decoration",
       "map_key": [170, 17, 173],
       "sprite": { "sheet": "tall32x64", "idle": "column_1", "shadow": "column_shadow_generic", "shadow_sheet": "large128x128" },
@@ -42,6 +69,7 @@
       "stops_projectiles": true
     },
     "column_2": {
+      "editor_group": "Columns",
       "type": "Decoration",
       "map_key": [181, 81, 196],
       "sprite": { "sheet": "tall32x64", "idle": "column_2", "shadow": "column_shadow_generic", "shadow_sheet": "large128x128" },
@@ -50,6 +78,7 @@
       "stops_projectiles": true
     },
     "column_3": {
+      "editor_group": "Columns",
       "type": "Decoration",
       "map_key": [123, 81, 196],
       "sprite": { "sheet": "tall32x64", "idle": "column_3", "shadow": "column_shadow_generic", "shadow_sheet": "large128x128" },
@@ -58,6 +87,7 @@
       "stops_projectiles": true
     },
     "column_4": {
+      "editor_group": "Columns",
       "type": "Decoration",
       "map_key": [85, 48, 166],
       "sprite": { "sheet": "tall32x64", "idle": "column_4", "shadow": "column_shadow_generic", "shadow_sheet": "large128x128" },
@@ -66,6 +96,8 @@
       "stops_projectiles": true
     },
     "tree_1": {
+      "editor_group": "Plants",
+      "editor_name": "Tree",
       "type": "Decoration",
       "map_key": [12, 165, 74],
       "sprite": { "sheet": "large128x128", "idle": "tree", "shadow": "tree_shadow" },
@@ -80,6 +112,7 @@
       "collision_box": { "x": 53, "y": 101, "w": 22, "h": 22 }
     },
     "reeds": {
+      "editor_group": "Plants",
       "type": "Decoration",
       "map_key": [26, 150, 175],
       "terrain_tile": "tile_water",
@@ -93,6 +126,8 @@
       }
     },
     "lilly_pad": {
+      "editor_group": "Plants",
+      "editor_name": "Lily pad",
       "type": "Decoration",
       "map_key": [34, 150, 175],
       "terrain_tile": "tile_water",
@@ -108,6 +143,7 @@
       }
     },
     "flowers_1": {
+      "editor_group": "Plants",
       "type": "Decoration",
       "map_key": [27, 150, 175],
       "sprite": { "sheet": "base32", "idle": "flowers_1" },
@@ -122,6 +158,7 @@
       }
     },
     "flowers_2": {
+      "editor_group": "Plants",
       "type": "Decoration",
       "map_key": [28, 150, 175],
       "sprite": { "sheet": "base32", "idle": "flowers_2" },
@@ -136,6 +173,7 @@
       }
     },
     "flowers_3": {
+      "editor_group": "Plants",
       "type": "Decoration",
       "map_key": [29, 150, 175],
       "sprite": { "sheet": "base32", "idle": "flowers_3" },
@@ -150,6 +188,7 @@
       }
     },
     "flowers_4": {
+      "editor_group": "Plants",
       "type": "Decoration",
       "map_key": [30, 150, 175],
       "sprite": { "sheet": "base32", "idle": "flowers_4" },
@@ -164,6 +203,7 @@
       }
     },
     "stones_1": {
+      "editor_group": "Stones",
       "type": "Decoration",
       "map_key": [31, 150, 175],
       "sprite": { "sheet": "base32", "idle": "stones_1" },
@@ -173,6 +213,7 @@
       "stops_projectiles": false
     },
     "stones_2": {
+      "editor_group": "Stones",
       "type": "Decoration",
       "map_key": [32, 150, 175],
       "sprite": { "sheet": "base32", "idle": "stones_2" },
@@ -182,6 +223,7 @@
       "stops_projectiles": false
     },
     "stones_3": {
+      "editor_group": "Stones",
       "type": "Decoration",
       "map_key": [33, 150, 175],
       "sprite": { "sheet": "base32", "idle": "stones_3" },
@@ -191,6 +233,8 @@
       "stops_projectiles": false
     },
     "altar_rune_slot_generic": {
+      "editor_group": "Gameplay",
+      "editor_name": "Altar slot",
       "type": "Decoration",
       "map_key": [215, 195, 85],
       "sprite": { "sheet": "base32", "idle": "altar_rune_slot_generic" },
@@ -199,6 +243,8 @@
       "stops_projectiles": false
     },
     "altar_output_simple": {
+      "editor_group": "Gameplay",
+      "editor_name": "Altar",
       "type": "Decoration",
       "map_key": [216, 139, 86],
       "sprite": { "sheet": "base32", "idle": "altar_output_simple" },
@@ -207,48 +253,28 @@
       "stops_projectiles": false
     },
     "vase_1": {
-      "type": "Destructible",
+      "template": "vase",
       "map_key": [179, 34, 227],
-      "sprite": { "sheet": "tall32x64", "idle": "vase_1", "death": "vase_destroyed", "shadow": "shadow_vase" },
-      "walkable": true,
-      "stops_projectiles": true,
+      "sprite": { "idle": "vase_1" },
       "destructible": {
-        "hp": 50,
         "on_destroy": {
           "drops": [
             { "object_id": "sword_item", "chance": 0.5, "min": 1, "max": 1 },
             { "object_id": "hammer_item", "chance": 0.5, "min": 1, "max": 1 }
-
           ]
         }
       }
     },
     "vase_2": {
-      "type": "Destructible",
+      "template": "vase",
       "map_key": [107, 88, 40],
-      "sprite": { "sheet": "tall32x64", "idle": "vabse_2", "death": "vase_destroyed", "shadow": "shadow_vase" },
-      "walkable": true,
-      "stops_projectiles": true,
-      "destructible": {
-        "hp": 50,
-        "on_destroy": {
-          "drops": [
-            { "object_id": "sword_item", "chance": 0.3, "min": 1, "max": 1 },
-            { "object_id": "hammer_item", "chance": 0.3, "min": 1, "max": 1 },
-            { "object_id": "health_small", "chance": 0.25, "min": 1, "max": 1 },
-            { "object_id": "mana_small", "chance": 0.25, "min": 1, "max": 1 }
-          ]
-        }
-      }
+      "sprite": { "idle": "vase_2" }
     },
     "vase_3": {
-      "type": "Destructible",
+      "template": "vase",
       "map_key": [41, 50, 179],
-      "sprite": { "sheet": "tall32x64", "idle": "vase_3", "death": "vase_destroyed", "shadow": "shadow_vase" },
-      "walkable": true,
-      "stops_projectiles": true,
+      "sprite": { "idle": "vase_3" },
       "destructible": {
-        "hp": 50,
         "on_destroy": {
           "drops": [
             { "object_id": "health_small", "chance": 0.3, "min": 1, "max": 1 },
@@ -258,24 +284,23 @@
       }
     },
     "vase_4": {
-      "type": "Destructible",
+      "template": "vase",
       "map_key": [42, 50, 179],
-      "sprite": { "sheet": "tall32x64", "idle": "vase_4", "death": "vase_destroyed", "shadow": "shadow_vase" },
-      "walkable": true,
-      "stops_projectiles": true,
-      "destructible": {
-        "hp": 50,
-        "on_destroy": {
-          "drops": [
-            { "object_id": "sword_item", "chance": 0.3, "min": 1, "max": 1 },
-            { "object_id": "hammer_item", "chance": 0.3, "min": 1, "max": 1 },
-            { "object_id": "health_small", "chance": 0.25, "min": 1, "max": 1 },
-            { "object_id": "mana_small", "chance": 0.25, "min": 1, "max": 1 }
-          ]
-        }
-      }
+      "sprite": { "idle": "vase_4" }
+    },
+    "vase_5": {
+      "template": "vase",
+      "map_key": [43, 50, 179],
+      "sprite": { "idle": "vase_5" }
+    },
+    "vase_6": {
+      "template": "vase",
+      "map_key": [44, 50, 179],
+      "sprite": { "idle": "vase_6" }
     },
     "training_dummy": {
+      "editor_group": "Gameplay",
+      "editor_name": "Dummy",
       "type": "Unit",
       "map_key": [135, 112, 49],
       "sprite": { "sheet": "base32", "idle": "training_dummy", "shadow": "shadow_general" },
@@ -288,7 +313,7 @@
     },
     "hot-earth-emitter(earth)": {
       "type": "Decoration",
-      "sprite": { "sheet": "base32", "idle": "earth_rune_idle" },
+      "sprite": { "sheet": "base32", "idle": "earth_emitter", "death": "earth_emitter_death" },
       "flat": true,
       "casts_shadow": false,
       "walkable": true,
@@ -296,7 +321,7 @@
     },
     "hot-earth-emitter(fire)": {
       "type": "Decoration",
-      "sprite": { "sheet": "base32", "idle": "fire_rune" },
+      "sprite": { "sheet": "base32", "born": "fire_emitter_born", "idle": "fire_emitter_idle", "death": "fire_emitter_death" },
       "flat": true,
       "casts_shadow": false,
       "walkable": true,

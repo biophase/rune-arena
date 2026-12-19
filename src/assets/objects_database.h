@@ -11,6 +11,7 @@ class ObjectsDatabase {
   public:
     bool LoadFromFile(const std::string& path);
 
+    const std::vector<ObjectPrototype>& All() const { return prototypes_; }
     bool IsLoaded() const { return loaded_; }
     const std::string& GetPath() const { return path_; }
     const std::string& GetLastError() const { return last_error_; }

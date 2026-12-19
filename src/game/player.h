@@ -66,6 +66,7 @@ struct Player {
     std::vector<StatusEffectInstance> status_effects;
 
     float melee_cooldown_remaining = 0.0f;
+    std::string melee_profile_id; // Host locks the attack through equipment changes during windup.
     float melee_active_remaining = 0.0f;
     float grappling_cooldown_remaining = 0.0f;
     float grappling_cooldown_total = Constants::kGrapplingHookCooldownSeconds;

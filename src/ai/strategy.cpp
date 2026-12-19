@@ -130,7 +130,7 @@ void BotDirector::Decide(const GameApp& game, Brain& b, const Player& p, const P
     };
     const auto recover = [&] {
         if (!enemy || p.hp > Constants::kMaxHp * b.traits.retreat || enemy->hp <= p.hp ||
-            Vector2Distance(p.pos, enemy->pos) >= 3.2f * tile || game.GetEquippedPrimaryAttack(p)) {
+            Vector2Distance(p.pos, enemy->pos) >= 3.2f * tile || !p.weapon_slots[0].empty()) {
             return Status::Failure;
         }
         if (b.goal.task == Task::Recover && match.elapsed_seconds < b.steer_until && b.steer_target == enemy->id &&
@@ -215,7 +215,7 @@ Order BotDirector::ChooseGoal(const GameApp& game, Brain& b, const Player& p, co
     const float now = state.match.elapsed_seconds;
     const bool castle = state.match.mode_type == MatchModeType::CastleCharge;
     const bool runner = b.role == Role::Runner;
-    const bool armed = game.GetEquippedPrimaryAttack(p) != nullptr;
+    const bool armed = !p.weapon_slots[0].empty();
     const bool low_hp = p.hp <= Constants::kMaxHp * traits.retreat;
     const float enemy_distance = enemy ? Vector2Distance(p.pos, enemy->pos) : 1e6f;
 
@@ -286,7 +286,7 @@ Order BotDirector::ChooseGoal(const GameApp& game, Brain& b, const Player& p, co
             for (const auto& other : bots_) {
                 if (other.id == b.id || other.goal.task != Task::Loot || other.goal.target != id) continue;
                 const auto* ally = game.FindPlayerById(other.id);
-                if (ally && ally->alive && ally->team == p.team && !game.GetEquippedPrimaryAttack(*ally) &&
+                if (ally && ally->alive && ally->team == p.team && ally->weapon_slots[0].empty() &&
                     Vector2Distance(ally->pos, position) < distance * tile) claimed = true;
             }
             if (claimed && distance > 1) continue;

@@ -118,8 +118,24 @@ bool ObjectsDatabase::LoadFromFile(const std::string& path) {
             return false;
         }
 
+        // Merge a single family template before the normal schema checks. Per-asset
+        // fields override nested defaults, and arrays (such as drops) replace the list.
+        if (const auto ref = it.value().find("template"); ref != it.value().end()) {
+            const auto templates = json.find("templates");
+            if (!ref->is_string() || templates == json.end() || !templates->is_object() ||
+                !templates->contains(ref->get<std::string>()) || !templates->at(ref->get<std::string>()).is_object()) {
+                last_error_ = "missing or invalid template for " + it.key();
+                TraceLog(LOG_ERROR, "ObjectsDatabase: %s", last_error_.c_str());
+                return false;
+            }
+            auto entry = templates->at(ref->get<std::string>());
+            entry.merge_patch(it.value());
+            it.value() = std::move(entry);
+        }
         ObjectPrototype proto;
         proto.id = it.key();
+        proto.editor_group = it.value().value("editor_group", "Other");
+        proto.editor_name = it.value().value("editor_name", "");
 
         const std::string type_str = it.value().value("type", "");
         bool type_ok = false;
@@ -164,6 +180,7 @@ bool ObjectsDatabase::LoadFromFile(const std::string& path) {
         proto.shadow_animation = sprite_it->value("shadow", "");
         proto.sprite_offset_x = sprite_it->value("offset_x", 0);
         proto.sprite_offset_y = sprite_it->value("offset_y", 0);
+        proto.sprite_sort_offset_y = sprite_it->value("sort_offset_y", 0);
         const std::string anchor_str = sprite_it->value("anchor", "");
         bool anchor_ok = false;
         proto.sprite_anchor = ParseSpriteAnchor(anchor_str, anchor_ok);

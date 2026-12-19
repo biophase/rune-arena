@@ -162,7 +162,7 @@ int HeadlessRunner::Run(int argc, char** argv) {
         for (int i = 1; i < argc; ++i) {
             if (std::string_view(argv[i]) != "--help") continue;
             std::cout << R"(Rune Arena headless matches
-  --map twinlane|classic|default|islands|PATH   --mode castle|kills|best
+  --map twinlane|default|islands|PATH   --mode castle|kills|best
   --red NAME[,NAME...]   --blue NAME[,NAME...]   --team-size 1..4
   --bot-a NAME   --bot-b NAME   (aliases for red and blue)
   --difficulty easy|normal|hard    --profiles FILE

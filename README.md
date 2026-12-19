@@ -15,6 +15,15 @@ menu closes and the round clock starts. Press **Tab** to reopen your loadout
 while near your castle. The HUD and results show teams in map order, left to
 right (top first for vertically aligned castles). Headless matches skip the countdown.
 
+With an empty primary weapon slot, use the primary attack outside rune placement
+to cast **Magic Wave**. It costs no mana, deals 5 damage and pushes enemies up to
+one tile. It reaches 8 pixels farther than a sword and recharges in 1.5 seconds.
+A sword or hammer replaces the wave. A grappling hook leaves it available.
+
+Vases roll their loot tables without reserving equipment for the match. On death,
+you drop your sword or hammer for either team to pick up. You keep your grappling
+hook and potions, and respawn with Magic Wave.
+
 The tables under the castles show kills, deaths and assists. Damaging an enemy
 within 10 seconds of a teammate killing them earns one assist. The minimap shows
 both teams, with a white ring around your wizard and hollow circles for fallen players.
@@ -25,8 +34,27 @@ your own castle. Dying costs you all the Catalyst charges you're carrying.
 Deposited Catalysts keep adding energy, a total of 100 each over 30 seconds. The first
 team to reach level 5 wins. At timeout the higher total energy wins, including
 partial deposits. Equal totals or both castles reaching level 5 on the same tick
-are draws. The zone stays open in this mode. Classic, Twinlane, Islands and Default
+are draws. The zone stays open in this mode. Twinlane, Islands and Default
 have altars. Most Kills and Best Of retain their kill objectives.
+
+## Map editor
+
+Build and launch the standalone window from the project root.
+
+```sh
+cmake -S . -B build
+cmake --build build --target editor --config Release -j4
+./build/editor --map twinlane
+```
+
+With Visual Studio, launch `build\Release\editor.exe --map twinlane`.
+Use **New** or **Save as** to make a copy for experiments. Paint grass, water or
+stone and the edges update as you drag. Pick a vase and choose **Edit drops** to
+customize that variant on this map. Click **Apply**, then **Save**. Other variants
+and maps keep the shared defaults. **F1** shows the controls.
+
+See the [map editor guide](docs/editor.md) for map files, shortcuts, drop chances
+and adding more assets.
 
 ## Run without a display
 
@@ -37,11 +65,11 @@ After building, run these from the project root. On Windows use
 ./build/rune_arena --headless --mode castle --map twinlane --seconds 300 --seed 10 \
   --red balanced,duelist --blue guardian,berserker --results build/match.json --trace build/trace.jsonl
 
-python3 tools/bot_lab.py tournament --players balanced,guardian,duelist --maps classic,twinlane \
+python3 tools/bot_lab.py tournament --players balanced,guardian,duelist --maps islands,twinlane \
   --rounds 2 --team-size 2 --out build/league
 
 python3 tools/bot_lab.py evolve --population 8 --generations 4 --base balanced \
-  --opponents balanced,guardian --maps classic,twinlane --validation-maps islands,default --out build/training
+  --opponents balanced,guardian --maps islands,twinlane --validation-maps default --out build/training
 ./build/rune_arena --profiles build/training/profiles.json --windowed
 ```
 

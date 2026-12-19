@@ -105,7 +105,7 @@ class BotSimulation(unittest.TestCase):
             self.assertIn(solo[0]["target"], targets)
 
     def test_team_play_and_combat(self):
-        game = self.simulate("--map", "twinlane", "--seconds", "180", "--seed", "41",
+        game = self.simulate("--map", "twinlane", "--seconds", "300", "--seed", "41",
                              "--trace", "combat.jsonl", "--trace-hz", "5",
                              "--red", "guardian,duelist,pyromancer,tactician",
                              "--blue", "balanced,berserker,pyromancer,guardian")["matches"][0]

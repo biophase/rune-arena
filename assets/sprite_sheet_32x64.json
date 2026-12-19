@@ -75,6 +75,23 @@
       }
     },
 
+    "vase_5":{
+      "facings":{
+        "default":{
+          "frames": [[2,0]],
+          "fps":1
+        }
+      }
+    },
+    "vase_6":{
+      "facings":{
+        "default":{
+          "frames": [[2,1]],
+          "fps":1
+        }
+      }
+    },
+
     "vase_destroyed":{
       "facings":{
         "default":{

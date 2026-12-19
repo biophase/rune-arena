@@ -1,9 +1,55 @@
 #include "gameplay/loot_tables.h"
 
+#include "assets/objects_database.h"
+
+#include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
+#include <stdexcept>
 
 #include <nlohmann/json.hpp>
+
+namespace {
+
+using Json = nlohmann::json;
+
+int Count(const Json& value) {
+    if (!value.is_number_integer() || value < 0 || value > std::numeric_limits<int>::max()) {
+        throw std::runtime_error("Expected a non-negative integer loot count");
+    }
+    return value.get<int>();
+}
+
+// Keep hundredths authored by the editor readable without rounding other data.
+double SavedWeight(float weight) {
+    const double decimal = std::round(100.0 * weight) / 100.0;
+    return static_cast<float>(decimal) == weight ? decimal : weight;
+}
+
+LootTableLibrary::LootTable ReadTable(const std::string& id, const Json& value) {
+    LootTableLibrary::LootTable table;
+    table.id = id;
+    if (value.contains("draw_counts")) {
+        for (const auto& entry : value.at("draw_counts").get_ref<const Json::array_t&>()) {
+            table.draw_counts.push_back({Count(entry.at("count")), entry.value("weight", 1.0f)});
+        }
+    }
+    for (const auto& row : value.at("outcomes").get_ref<const Json::array_t&>()) {
+        LootTableLibrary::LootOutcome outcome;
+        outcome.weight = row.value("weight", 1.0f);
+        for (const auto& item : row.at("items").get_ref<const Json::array_t&>()) {
+            const int min = item.contains("min") ? Count(item.at("min")) : 1;
+            const int max = item.contains("max") ? Count(item.at("max")) : min;
+            if (min < 1 || max < min) throw std::runtime_error("Invalid item quantity range in " + id);
+            outcome.items.push_back({item.at("object_id").get<std::string>(), min, max});
+        }
+        table.outcomes.push_back(std::move(outcome));
+    }
+    return table;
+}
+
+}  // namespace
 
 bool LootTableLibrary::LoadFromFile(const std::string& path) {
     loaded_ = false;
@@ -18,70 +64,23 @@ bool LootTableLibrary::LoadFromFile(const std::string& path) {
         return false;
     }
 
-    nlohmann::json json;
     try {
+        Json json;
         file >> json;
+        if (json.contains("match_supply_targets")) {
+            for (const auto& [id, value] : json.at("match_supply_targets").items()) {
+                match_supply_targets_per_player_[id] = value.get<float>();
+            }
+        }
+        for (const auto& [id, value] : json.at("tables").items()) {
+            tables_.emplace(id, ReadTable(id, value));
+        }
+        for (const auto& [id, value] : json.at("bindings").items()) {
+            source_bindings_[id] = value.get<std::string>();
+        }
     } catch (const std::exception& ex) {
-        last_error_ = std::string("invalid JSON: ") + ex.what();
+        last_error_ = std::string("Invalid loot tables: ") + ex.what();
         return false;
-    }
-
-    if (const auto targets_it = json.find("match_supply_targets");
-        targets_it != json.end() && targets_it->is_object()) {
-        for (auto it = targets_it->begin(); it != targets_it->end(); ++it) {
-            match_supply_targets_per_player_[it.key()] = it.value().get<float>();
-        }
-    }
-
-    if (const auto tables_it = json.find("tables"); tables_it != json.end() && tables_it->is_object()) {
-        for (auto it = tables_it->begin(); it != tables_it->end(); ++it) {
-            LootTable table;
-            table.id = it.key();
-            const auto& value = it.value();
-            if (const auto draw_counts_it = value.find("draw_counts");
-                draw_counts_it != value.end() && draw_counts_it->is_array()) {
-                for (const auto& entry_json : *draw_counts_it) {
-                    if (!entry_json.is_object()) {
-                        continue;
-                    }
-                    table.draw_counts.push_back(
-                        {entry_json.value("count", 0), entry_json.value("weight", 1.0f)});
-                }
-            }
-            if (const auto outcomes_it = value.find("outcomes"); outcomes_it != value.end() && outcomes_it->is_array()) {
-                for (const auto& outcome_json : *outcomes_it) {
-                    if (!outcome_json.is_object()) {
-                        continue;
-                    }
-                    LootOutcome outcome;
-                    outcome.weight = outcome_json.value("weight", 1.0f);
-                    if (const auto items_it = outcome_json.find("items"); items_it != outcome_json.end() && items_it->is_array()) {
-                        for (const auto& item_json : *items_it) {
-                            if (!item_json.is_object()) {
-                                continue;
-                            }
-                            LootItemEntry item;
-                            item.object_id = item_json.value("object_id", "");
-                            item.min_count = std::max(1, item_json.value("min", 1));
-                            item.max_count = std::max(item.min_count, item_json.value("max", item.min_count));
-                            if (!item.object_id.empty()) {
-                                outcome.items.push_back(item);
-                            }
-                        }
-                    }
-                    if (!outcome.items.empty()) {
-                        table.outcomes.push_back(std::move(outcome));
-                    }
-                }
-            }
-            tables_.emplace(table.id, std::move(table));
-        }
-    }
-
-    if (const auto bindings_it = json.find("bindings"); bindings_it != json.end() && bindings_it->is_object()) {
-        for (auto it = bindings_it->begin(); it != bindings_it->end(); ++it) {
-            source_bindings_[it.key()] = it.value().get<std::string>();
-        }
     }
 
     loaded_ = true;
@@ -130,6 +129,7 @@ int LootTableLibrary::SampleDrawCount(const LootTable& table, std::mt19937& rng)
     std::uniform_real_distribution<float> dist(0.0f, total_weight);
     float cursor = dist(rng);
     for (const auto& entry : table.draw_counts) {
+        if (entry.weight <= 0.0f) continue;
         cursor -= std::max(0.0f, entry.weight);
         if (cursor <= 0.0f) {
             return entry.count;
@@ -152,21 +152,13 @@ const LootTableLibrary::LootOutcome* LootTableLibrary::SampleOutcome(const LootT
     std::uniform_real_distribution<float> dist(0.0f, total_weight);
     float cursor = dist(rng);
     for (const auto& outcome : table.outcomes) {
+        if (outcome.weight <= 0.0f) continue;
         cursor -= std::max(0.0f, outcome.weight);
         if (cursor <= 0.0f) {
             return &outcome;
         }
     }
     return &table.outcomes.back();
-}
-
-void LootTableLibrary::AppendOutcomeSpawns(const LootOutcome& outcome, std::vector<LootSpawn>* out_spawns, std::mt19937& rng) {
-    if (out_spawns == nullptr) {
-        return;
-    }
-    for (const auto& item : outcome.items) {
-        out_spawns->push_back({item.object_id, SampleIntRange(item.min_count, item.max_count, rng)});
-    }
 }
 
 const LootTableLibrary::LootOutcome* LootTableLibrary::SelectQuotaOutcome(
@@ -192,37 +184,31 @@ const LootTableLibrary::LootOutcome* LootTableLibrary::SelectQuotaOutcome(
     return best_outcome;
 }
 
-void LootTableLibrary::ConsumeQuotaForOutcome(const LootOutcome& outcome,
-                                              std::unordered_map<std::string, int>* quota_remaining,
-                                              std::mt19937& rng) {
-    if (quota_remaining == nullptr) {
-        return;
-    }
-    for (const auto& item : outcome.items) {
-        auto quota_it = quota_remaining->find(item.object_id);
-        if (quota_it == quota_remaining->end() || quota_it->second <= 0) {
-            continue;
-        }
-        quota_it->second = std::max(0, quota_it->second - SampleIntRange(item.min_count, item.max_count, rng));
-    }
-}
-
 std::vector<LootSpawn> LootTableLibrary::ResolveDrops(const std::string& source_object_id, const std::vector<DropEntry>& legacy_drops,
                                                       std::unordered_map<std::string, int>* quota_remaining,
-                                                      std::mt19937& rng) const {
+                                                      std::mt19937& rng, const Overrides& overrides) const {
     std::vector<LootSpawn> spawns;
-    if (const LootTable* table = FindTableForSource(source_object_id); table != nullptr) {
+    const auto custom = overrides.find(source_object_id);
+    const LootTable* table = custom == overrides.end() ? FindTableForSource(source_object_id) : &custom->second;
+    if (table) {
+        // Explicit map drops use their own weights from the first draw. They still count toward supply.
         const int draws = std::max(0, SampleDrawCount(*table, rng));
         for (int i = 0; i < draws; ++i) {
-            const LootOutcome* outcome = SelectQuotaOutcome(*table, quota_remaining);
+            const LootOutcome* outcome = custom == overrides.end() ? SelectQuotaOutcome(*table, quota_remaining) : nullptr;
             if (outcome == nullptr) {
                 outcome = SampleOutcome(*table, rng);
             }
             if (outcome == nullptr) {
                 continue;
             }
-            AppendOutcomeSpawns(*outcome, &spawns, rng);
-            ConsumeQuotaForOutcome(*outcome, quota_remaining, rng);
+            for (const auto& item : outcome->items) {
+                const int count = SampleIntRange(item.min_count, item.max_count, rng);
+                spawns.push_back({item.object_id, count});
+                if (quota_remaining) {
+                    auto quota = quota_remaining->find(item.object_id);
+                    if (quota != quota_remaining->end()) quota->second = std::max(0, quota->second - count);
+                }
+            }
         }
         return spawns;
     }
@@ -247,4 +233,82 @@ std::vector<LootSpawn> LootTableLibrary::ResolveDrops(const std::string& source_
         }
     }
     return spawns;
+}
+
+std::string LootTableLibrary::ValidateOverride(const LootTable& table, const ObjectsDatabase& objects) {
+    const auto valid_weight = [](float w) { return std::isfinite(w) && w >= 0 && w <= 10000; };
+    bool any_draw = false;
+    bool any_weight = false;
+    for (const auto& entry : table.draw_counts) {
+        if (entry.count < 0 || entry.count > 16 || !valid_weight(entry.weight)) return "Invalid draw count or weight";
+        any_weight |= entry.weight > 0;
+        any_draw |= entry.weight > 0 && entry.count > 0;
+    }
+    if (!any_weight) return "Give at least one draw count a positive weight";
+    bool has_outcome = false;
+    for (const auto& outcome : table.outcomes) {
+        if (!valid_weight(outcome.weight) || outcome.items.empty() || outcome.items.size() > 16) {
+            return "Each outcome needs a valid weight and 1 to 16 items";
+        }
+        has_outcome |= outcome.weight > 0;
+        for (const auto& item : outcome.items) {
+            const auto* proto = objects.FindById(item.object_id);
+            if (!proto || proto->type != ObjectType::Consumable) return "Unknown drop item " + item.object_id;
+            if (item.min_count < 1 || item.min_count > item.max_count || item.max_count > 16) {
+                return "Item quantities must be between 1 and 16";
+            }
+        }
+    }
+    return any_draw && !has_outcome ? "Give at least one outcome a positive weight" : "";
+}
+
+bool LootTableLibrary::LoadOverrides(const std::string& path, const ObjectsDatabase& objects,
+                                     Overrides& overrides, std::string& error) {
+    try {
+        std::ifstream input(path);
+        nlohmann::json root;
+        input >> root;
+        const auto& entries = root.at("overrides");
+        if (root.at("schema_version") != 1 || !entries.is_object()) {
+            throw std::runtime_error("Unsupported map loot format");
+        }
+        Overrides parsed;
+        for (const auto& [source, value] : entries.items()) {
+            const auto* proto = objects.FindById(source);
+            if (!proto || proto->type != ObjectType::Destructible || !proto->has_map_key) {
+                throw std::runtime_error("Unknown destructible " + source);
+            }
+            auto table = ReadTable(source, value);
+            const auto message = ValidateOverride(table, objects);
+            if (!message.empty()) throw std::runtime_error(message);
+            parsed.emplace(source, std::move(table));
+        }
+        overrides = std::move(parsed);
+        return true;
+    } catch (const std::exception& ex) {
+        error = ex.what();
+        return false;
+    }
+}
+
+bool LootTableLibrary::SaveOverrides(const std::string& path, const Overrides& overrides) {
+    Json root = {{"schema_version", 1}, {"overrides", Json::object()}};
+    for (const auto& [source, table] : overrides) {
+        Json draws = Json::array(), outcomes = Json::array();
+        for (const auto& entry : table.draw_counts) {
+            draws.push_back({{"count", entry.count}, {"weight", SavedWeight(entry.weight)}});
+        }
+        for (const auto& outcome : table.outcomes) {
+            Json items = Json::array();
+            for (const auto& item : outcome.items) {
+                items.push_back({{"object_id", item.object_id}, {"min", item.min_count}, {"max", item.max_count}});
+            }
+            outcomes.push_back({{"weight", SavedWeight(outcome.weight)}, {"items", items}});
+        }
+        root["overrides"][source] = {{"draw_counts", draws}, {"outcomes", outcomes}};
+    }
+    std::ofstream output(path);
+    output << root.dump(2) << '\n';
+    output.close();
+    return output.good();
 }

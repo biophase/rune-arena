@@ -5,6 +5,7 @@
 
 #include <raylib.h>
 
+#include "assets/map_catalog.h"
 #include "core/constants.h"
 
 namespace {
@@ -13,16 +14,6 @@ namespace fs = std::filesystem;
 
 size_t PackWarnColor(const Color& pixel) {
     return (static_cast<size_t>(pixel.r) << 16u) | (static_cast<size_t>(pixel.g) << 8u) | static_cast<size_t>(pixel.b);
-}
-
-std::string BuildLayeredTerrainPath(const fs::path& map_dir) {
-    const std::string map_name = map_dir.filename().string();
-    return (map_dir / "exports" / (map_name + "-terrain.png")).string();
-}
-
-std::string BuildLayeredObjectsPath(const fs::path& map_dir) {
-    const std::string map_name = map_dir.filename().string();
-    return (map_dir / "exports" / (map_name + "-objects.png")).string();
 }
 
 bool LoadImagePixels(const std::string& image_path, Image* out_image, Color** out_pixels) {
@@ -51,9 +42,11 @@ void ResetMapData(int width, int height, MapData& out_map) {
     out_map.decorations.assign(static_cast<size_t>(out_map.width * out_map.height), "");
     out_map.object_seeds.clear();
     out_map.spawn_points.clear();
+    out_map.loot_overrides.clear();
 }
 
-bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects_db, MapData& out_map) {
+bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects_db, MapData& out_map,
+                   std::vector<MapCell>* source) {
     Image map_image = {};
     Color* pixels = nullptr;
     if (!LoadImagePixels(image_path, &map_image, &pixels)) {
@@ -62,6 +55,7 @@ bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects
 
     ResetMapData(map_image.width, map_image.height, out_map);
 
+    if (source) source->assign(out_map.tiles.size(), {});
     const bool objects_loaded = (objects_db != nullptr && objects_db->IsLoaded());
     std::unordered_set<size_t> warned_unknown_colors;
 
@@ -80,6 +74,21 @@ bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects
                     } else {
                         tile = proto->has_terrain_tile_override ? proto->terrain_tile : TileType::Grass;
                         out_map.object_seeds.push_back(MapObjectSeed{proto->id, {x, y}});
+                    }
+                    if (source) {
+                        auto& cell = (*source)[index];
+                        if (proto->type == ObjectType::Terrain && !proto->terrain_is_spawn_point) {
+                            cell.terrain = proto;
+                        } else {
+                            cell.object = proto;
+                            for (const auto& terrain : objects_db->All()) {
+                                if (terrain.has_map_key && terrain.type == ObjectType::Terrain &&
+                                    terrain.terrain_tile == (proto->terrain_is_spawn_point ? TileType::Grass : tile)) {
+                                    cell.terrain = &terrain;
+                                    break;
+                                }
+                            }
+                        }
                     }
                     if (proto->terrain_is_spawn_point || proto->terrain_tile == TileType::SpawnPoint) {
                         out_map.spawn_points.push_back({x, y});
@@ -105,9 +114,10 @@ bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects
     return true;
 }
 
-bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, MapData& out_map) {
-    const std::string terrain_path = BuildLayeredTerrainPath(map_dir);
-    const std::string objects_path = BuildLayeredObjectsPath(map_dir);
+bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, MapData& out_map,
+                   std::vector<MapCell>* source) {
+    const std::string terrain_path = MapCatalog::Layer(map_dir, "terrain.png").string();
+    const std::string objects_path = MapCatalog::Layer(map_dir, "objects.png").string();
 
     Image terrain_image = {};
     Color* terrain_pixels = nullptr;
@@ -134,6 +144,7 @@ bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, 
 
     ResetMapData(terrain_image.width, terrain_image.height, out_map);
 
+    if (source) source->assign(out_map.tiles.size(), {});
     const bool objects_loaded = (objects_db != nullptr && objects_db->IsLoaded());
     std::unordered_set<size_t> warned_unknown_terrain_colors;
     std::unordered_set<size_t> warned_unknown_object_colors;
@@ -148,6 +159,7 @@ bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, 
             if (objects_loaded) {
                 const ObjectPrototype* proto = objects_db->FindByMapKey(pixel.r, pixel.g, pixel.b);
                 if (proto != nullptr && proto->type == ObjectType::Terrain) {
+                    if (source) (*source)[index].terrain = proto;
                     tile = proto->terrain_tile;
                     if (proto->terrain_is_spawn_point || proto->terrain_tile == TileType::SpawnPoint) {
                         out_map.spawn_points.push_back({x, y});
@@ -174,6 +186,14 @@ bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, 
                 }
 
                 const ObjectPrototype* proto = objects_db->FindByMapKey(pixel.r, pixel.g, pixel.b);
+                if (source) {
+                    auto& cell = (*source)[static_cast<size_t>(y * out_map.width + x)];
+                    cell.object = proto;
+                    // Do not let the editor silently overwrite unrecognized pixels.
+                    if (!proto || (proto->type == ObjectType::Terrain && !proto->terrain_is_spawn_point)) {
+                        cell.terrain = nullptr;
+                    }
+                }
                 if (proto == nullptr) {
                     const size_t warn_key = PackWarnColor(pixel);
                     if (warned_unknown_object_colors.insert(warn_key).second) {
@@ -213,10 +233,20 @@ bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, 
 
 }  // namespace
 
-bool MapLoader::Load(const std::string& image_path, const ObjectsDatabase* objects_db, MapData& out_map) const {
+bool MapLoader::Load(const std::string& image_path, const ObjectsDatabase* objects_db, MapData& out_map,
+                     std::vector<MapCell>* source) const {
     const fs::path input_path(image_path);
     if (!image_path.empty() && fs::exists(input_path) && fs::is_directory(input_path)) {
-        return LoadLayeredMap(input_path, objects_db, out_map);
+        if (!LoadLayeredMap(input_path, objects_db, out_map, source)) return false;
+        const auto loot = MapCatalog::Layer(input_path, "loot.json");
+        if (objects_db && fs::exists(loot)) {
+            std::string error;
+            if (!LootTableLibrary::LoadOverrides(loot.string(), *objects_db, out_map.loot_overrides, error)) {
+                TraceLog(LOG_ERROR, "Map loot error: %s (%s)", error.c_str(), loot.string().c_str());
+                return false;
+            }
+        }
+        return true;
     }
-    return LoadLegacyMap(image_path, objects_db, out_map);
+    return LoadLegacyMap(image_path, objects_db, out_map, source);
 }

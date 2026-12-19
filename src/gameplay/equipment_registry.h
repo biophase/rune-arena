@@ -26,6 +26,7 @@ struct AttackProfile {
     float hit_end_seconds = 0.0f;
     float range = 0.0f;
     int damage = 0;
+    float knockback_pixels = 0.0f;
     std::string hit_shape_id;
     std::string attack_animation = "melee_attack";
     PlayerActionState action_state = PlayerActionState::Idle;
@@ -56,6 +57,8 @@ class EquipmentRegistry {
     const std::string& GetLastError() const { return last_error_; }
 
     const EquipmentItemDefinition* FindItem(const std::string& item_id) const;
+    bool DropPrimaryOnDeath() const { return drop_primary_on_death_; }
+    const AttackProfile* FindAttack(const std::string& id) const;
     const AttackProfile* ResolvePrimaryAttack(const Player& player) const;
     const MobilityProfile* ResolveMobility(const Player& player) const;
     const EquipmentItemDefinition* ResolveEquippedItem(const Player& player, EquipmentSlot slot) const;
@@ -76,6 +79,7 @@ class EquipmentRegistry {
         std::string profile_id;
     };
 
+    bool drop_primary_on_death_ = false;
     bool loaded_ = false;
     std::string last_error_;
     std::unordered_map<std::string, EquipmentItemDefinition> items_;

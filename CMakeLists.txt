@@ -18,42 +18,60 @@ add_subdirectory(external/raylib)
 add_subdirectory(external/enet)
 add_subdirectory(external/PlatformFolders)
 
-file(GLOB_RECURSE RUNE_ARENA_SOURCES CONFIGURE_DEPENDS
-    src/*.cpp
+# The editor shares the game's map formats, data and drawing libraries. Building
+# it alone does not compile combat, bots, networking, or the game window.
+set(MAP_SOURCES
+    src/assets/map_catalog.cpp
+    src/assets/map_loader.cpp
+    src/assets/modular_character_asset.cpp
+    src/assets/objects_database.cpp
+    src/assets/sprite_metadata.cpp
+    src/gameplay/loot_tables.cpp
+    src/ui/raygui_impl.cpp
 )
+add_library(rune_map STATIC ${MAP_SOURCES})
+target_include_directories(rune_map PUBLIC src external/raygui/src external/json/single_include)
+target_link_libraries(rune_map PUBLIC raylib)
 
-list(REMOVE_ITEM RUNE_ARENA_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
+file(GLOB_RECURSE RUNE_ARENA_SOURCES RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS src/*.cpp)
+list(REMOVE_ITEM RUNE_ARENA_SOURCES src/main.cpp ${MAP_SOURCES})
 add_library(rune_arena_core STATIC ${RUNE_ARENA_SOURCES})
-
-target_include_directories(rune_arena_core PUBLIC
-    src
-    external/raygui/src
-    external/json/single_include
-    external/enet/include
-)
-
-target_link_libraries(rune_arena_core PUBLIC
-    raylib
-    enet
-    platform_folders
-)
+target_include_directories(rune_arena_core PUBLIC external/enet/include)
+target_link_libraries(rune_arena_core PUBLIC rune_map enet platform_folders)
 
 if(WIN32)
     target_link_libraries(rune_arena_core PUBLIC ws2_32)
-    target_compile_definitions(rune_arena_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_definitions(rune_map PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX)
 endif()
 
 add_executable(rune_arena src/main.cpp)
 target_link_libraries(rune_arena PRIVATE rune_arena_core)
 
-add_custom_command(TARGET rune_arena POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_SOURCE_DIR}/assets
-            $<TARGET_FILE_DIR:rune_arena>/assets
+add_library(editor_model STATIC editor/document.cpp editor/map_save.cpp)
+target_include_directories(editor_model PUBLIC editor)
+target_link_libraries(editor_model PUBLIC rune_map)
+
+add_executable(editor editor/main.cpp editor/window.cpp editor/canvas.cpp editor/loot_dialog.cpp)
+target_link_libraries(editor PRIVATE editor_model)
+target_include_directories(editor PRIVATE external/raygui/styles)
+
+add_custom_target(rune_assets
+    COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/assets"
+            "-DDEST=$<TARGET_FILE_DIR:rune_arena>/assets"
+            "-DSTAMPS=${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/map_stamps/$<CONFIG>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/StageAssets.cmake"
+    VERBATIM
 )
+add_dependencies(rune_arena rune_assets)
+add_dependencies(editor rune_assets)
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(editor_tests tests/editor_tests.cpp)
+    target_link_libraries(editor_tests PRIVATE editor_model)
+    add_test(NAME map_editor COMMAND editor_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME map_staging COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage_editor_maps.cmake")
+
     add_executable(bot_tests tests/bot_tests.cpp)
     target_link_libraries(bot_tests PRIVATE rune_arena_core)
     add_test(NAME bot_rules COMMAND bot_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

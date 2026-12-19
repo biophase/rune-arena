@@ -92,6 +92,7 @@ bool EquipmentRegistry::LoadFromFile(const std::string& path) {
         return false;
     }
 
+    drop_primary_on_death_ = json.value("drop_primary_on_death", false);
     if (const auto attack_profiles_it = json.find("attack_profiles");
         attack_profiles_it != json.end() && attack_profiles_it->is_object()) {
         for (auto it = attack_profiles_it->begin(); it != attack_profiles_it->end(); ++it) {
@@ -107,6 +108,7 @@ bool EquipmentRegistry::LoadFromFile(const std::string& path) {
             profile.hit_end_seconds = value.value("hit_end_seconds", profile.active_window_seconds);
             profile.range = value.value("range", 0.0f);
             profile.damage = value.value("damage", 0);
+            profile.knockback_pixels = std::clamp(value.value("knockback_pixels", 0.0f), 0.0f, 256.0f);
             profile.hit_shape_id = value.value("hit_shape_id", "");
             profile.attack_animation = value.value("attack_animation", "melee_attack");
             profile.action_state = ParsePlayerActionState(value.value("action_state", "idle"));
@@ -198,7 +200,13 @@ const EquipmentItemDefinition* EquipmentRegistry::ResolveEquippedItem(const Play
     return FindItem(player.weapon_slots[index]);
 }
 
+const AttackProfile* EquipmentRegistry::FindAttack(const std::string& id) const {
+    const auto it = attack_profiles_.find(id);
+    return it == attack_profiles_.end() ? nullptr : &it->second;
+}
+
 const AttackProfile* EquipmentRegistry::ResolvePrimaryAttack(const Player& player) const {
+    if (player.weapon_slots[0].empty()) return FindAttack("magic_wave");
     const EquipmentItemDefinition* item = ResolveEquippedItem(player, EquipmentSlot::PrimaryWeapon);
     if (item == nullptr || item->weapon_family_id.empty()) {
         return nullptr;
@@ -207,11 +215,7 @@ const AttackProfile* EquipmentRegistry::ResolvePrimaryAttack(const Player& playe
     if (family_it == weapon_families_.end()) {
         return nullptr;
     }
-    const auto profile_it = attack_profiles_.find(family_it->second.attack_profile_id);
-    if (profile_it == attack_profiles_.end()) {
-        return nullptr;
-    }
-    return &profile_it->second;
+    return FindAttack(family_it->second.attack_profile_id);
 }
 
 const MobilityProfile* EquipmentRegistry::ResolveMobility(const Player& player) const {

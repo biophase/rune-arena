@@ -408,7 +408,196 @@ void TestHostControl() {
 
 // Exercise the real host decisions and collision checks with controlled drops and opponents.
 struct BotScenarioTests {
+    static void CheckWeaponDrops() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 10;
+        state.map.tiles.assign(100, TileType::Grass);
+        state.players.resize(3);
+        for (int i = 0; i < 3; ++i) {
+            auto& player = state.players[i];
+            player.id = i;
+            player.pos = state.map.CellCenterWorld({2 + i, 3});
+            const std::string weapon = i == 0 ? "sword_item" : i == 1 ? "hammer_item" : "";
+            player.weapon_slots = {weapon, "grappling_hook_item"};
+            player.item_slots[0] = "health_small";
+            player.item_slot_counts[0] = 2;
+            if (i == 1) app.BeginInventoryDrag(player, SlotFamily::Weapon, 0);
+            const auto before = app.pending_object_spawns_.size();
+            app.HandlePlayerDeath(player, -1, false);
+            app.HandlePlayerDeath(player, -1, false);
+            CHECK(player.weapon_slots[0].empty() && player.weapon_slots[1] == "grappling_hook_item");
+            CHECK(player.item_slots[0] == "health_small" && player.item_slot_counts[0] == 2);
+            CHECK(app.pending_object_spawns_.size() == before + (weapon.empty() ? 0 : 1));
+            if (!weapon.empty()) {
+                const auto& drop = app.pending_object_spawns_.back();
+                CHECK(drop.prototype_id == weapon && drop.cell == app.WorldToCell(player.pos));
+            }
+        }
+        app.UpdateRespawns(Constants::kRespawnDelaySeconds + 0.1f);
+        for (const auto& player : state.players) {
+            CHECK(player.alive && app.GetPrimaryAttack(player)->id == "magic_wave");
+        }
+    }
+
+    static void CheckMagicWave() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 10;
+        state.map.tiles.assign(100, TileType::Grass);
+        state.players.resize(4);
+        auto& caster = state.players[0];
+        auto& enemy = state.players[1];
+        auto& ally = state.players[2];
+        auto& distant = state.players[3];
+        for (int i = 0; i < 4; ++i) {
+            state.players[i].id = i;
+            state.players[i].team = i % 2;
+            state.players[i].pos = {145, 96};
+        }
+        caster.pos = {96, 96};
+        distant.pos.x = 152;
+        caster.weapon_slots[1] = "grappling_hook_item";
+        const auto* wave = app.GetPrimaryAttack(caster);
+        CHECK(wave && wave->id == "magic_wave");
+        CHECK(app.GetEquippedModularLayers(caster) == std::vector<std::string>{"ghook"});
+        ClientInputMessage input;
+        input.primary_pressed = true;
+        input.aim_x = 200;
+        input.aim_y = 96;
+        const auto swing = [&]() {
+            app.SimulatePlayerFromInput(caster, input, float(Constants::kFixedDt));
+            CHECK(caster.action_state == PlayerActionState::Slashing);
+            app.HandleMeleeHit(caster);
+            CHECK(enemy.hp == Constants::kMaxHp);
+            caster.melee_active_remaining = 0.06f;
+        };
+        swing();
+        CHECK(caster.melee_cooldown_remaining == 1.5f);
+        CHECK(app.TryEquipItem(caster, "sword_item")); // Pickup during windup must not change this hit.
+        const auto* sword = app.GetPrimaryAttack(caster);
+        CHECK(sword && sword->range < wave->range && sword->cooldown_seconds < wave->cooldown_seconds);
+        app.HandleMeleeHit(caster);
+        CHECK(enemy.hp == Constants::kMaxHp - 5 && enemy.pos.x == 177);
+        CHECK(ally.hp == Constants::kMaxHp && ally.pos.x == 145);
+        CHECK(distant.hp == Constants::kMaxHp && distant.pos.x == 152);
+        enemy.pos.x = 145;
+        app.HandleMeleeHit(caster);
+        CHECK(enemy.hp == Constants::kMaxHp - 5 && enemy.pos.x == 145);
+        caster.melee_active_remaining = 0;
+        app.SimulatePlayerFromInput(caster, input, float(Constants::kFixedDt));
+        CHECK(caster.melee_active_remaining == 0);
+        enemy.hp = Constants::kMaxHp;
+        caster.melee_cooldown_remaining = 0;
+        swing();
+        app.HandleMeleeHit(caster);
+        CHECK(enemy.hp == Constants::kMaxHp); // Outside sword reach.
+        caster.weapon_slots[0] = "hammer_item";
+        CHECK(app.GetPrimaryAttack(caster)->family_type == "hammer");
+        caster.weapon_slots[0].clear();
+        caster.melee_cooldown_remaining = caster.melee_active_remaining = 0;
+        state.map.tiles[3 * state.map.width + 5] = TileType::Water;
+        swing();
+        app.HandleMeleeHit(caster);
+        CHECK(enemy.hp == Constants::kMaxHp - 5);
+        CHECK(enemy.pos.x > 145 && enemy.pos.x <= 160 - Constants::kPlayerHitboxWidth / 2);
+    }
+
+    static void CheckSprayLaneCoverage() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 10;
+        state.map.tiles.assign(100, TileType::Grass);
+        MapObjectInstance earth, fire;
+        earth.cell = {4, 4};
+        earth.owner_player_id = 1;
+        earth.owner_team = 1;
+        const Vector2 origin = state.map.CellCenterWorld(earth.cell);
+        for (auto dir : {GridCoord{1, 0}, GridCoord{-1, 0}, GridCoord{0, 1}, GridCoord{0, -1}}) {
+            fire.cell = {4 + dir.x, 4 + dir.y};
+            for (float distance : {18.0f, 64.0f}) {
+                for (float offset : {-16.0f, 16.0f, 32.0f}) {
+                    state.projectiles.clear();
+                    app.EmitEarthShot(earth, fire);
+                    Player target;
+                    target.id = 2;
+                    target.team = 2;
+                    target.pos = {origin.x + dir.x * distance - dir.y * offset,
+                                  origin.y + dir.y * distance + dir.x * offset - Constants::kPlayerHitboxOffsetY};
+                    state.players = {target};
+                    for (int i = 0; i < 12; ++i) app.UpdateProjectiles(float(Constants::kFixedDt));
+                    const int damage = offset == 32.0f ? 0 : (distance < 32.0f ? 3 : 8);
+                    CHECK(state.players.front().hp == target.hp - damage);
+                }
+            }
+        }
+    }
+
+    static void CheckSprayAnimations() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 10;
+        state.map.tiles.assign(100, TileType::Grass);
+        SpellRuntimeMatch match;
+        match.cast_origin = {4, 4};
+        match.matched_cells = {{4, 4}, {5, 4}};
+        CHECK(app.CastHotEarthSpray(match));
+        const auto animation = [&](size_t index) {
+            const auto& object = state.map_objects.at(index);
+            return app.ResolveMapObjectAnimation(object, *app.FindObjectPrototype(object.prototype_id),
+                                                 app.sprite_metadata_, nullptr);
+        };
+        CHECK(animation(0) == "earth_emitter" && animation(1) == "fire_emitter_born");
+        app.UpdateMapObjects(0.5f);
+        CHECK(animation(1) == "fire_emitter_idle");
+        CHECK(!app.IsTileRunePlaceable(match.cast_origin));
+        app.UpdateHotEarthSprays(10.0f);
+        CHECK(state.projectiles.size() == 40 && state.hot_earth_sprays.empty());
+        CHECK(app.IsTileRunePlaceable(match.cast_origin));
+        CHECK(animation(0) == "earth_emitter_death" && animation(1) == "fire_emitter_death");
+        app.UpdateMapObjects(0.51f);
+        CHECK(state.map_objects.size() == 1 && animation(0) == "fire_emitter_death");
+        app.UpdateMapObjects(0.1f);
+        CHECK(state.map_objects.empty());
+    }
+
+    static void CheckMapVaseDrops() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        app.bot_profiles_ = ai::LoadProfiles("assets/bot_profiles.json");
+        app.bot_slots_ = {{Constants::kTeamRed, 0}, {Constants::kTeamBlue, 1}};
+        auto& map = app.state_.map;
+        map.width = 20;
+        map.height = 12;
+        map.tiles.assign(map.width * map.height, TileType::Grass);
+        map.spawn_points = {{2, 6}, {17, 6}};
+        map.object_seeds = {{"vase_5", {8, 6}}, {"vase_6", {11, 6}}};
+        map.loot_overrides["vase_5"] = {"vase_5", {{1, 1}}, {{1, {{"health_small", 2, 2}}}}};
+        map.loot_overrides["vase_6"] = {"vase_6", {{0, 1}}, {}};
+        CHECK(app.BeginHostSimulation(42));
+        int broken = 0;
+        for (const auto& object : app.state_.map_objects) {
+            if (object.prototype_id != "vase_5" && object.prototype_id != "vase_6") continue;
+            const size_t before = app.pending_object_spawns_.size();
+            CHECK(app.ApplyObjectDamage(object.id, 1000, app.state_.players.front().id, "melee"));
+            const size_t drops = app.pending_object_spawns_.size() - before;
+            CHECK(drops == (object.prototype_id == "vase_5" ? 2 : 0));
+            ++broken;
+        }
+        CHECK(broken == 2);
+        for (const auto& item : app.pending_object_spawns_) CHECK(item.prototype_id == "health_small");
+    }
+
     static void Run() {
+        CheckWeaponDrops();
+        CheckMagicWave();
+        CheckMapVaseDrops();
+        CheckSprayLaneCoverage();
+        CheckSprayAnimations();
         GameApp app(false, true);
         app.InitializeHeadlessAssets();
         app.bot_profiles_ = ai::LoadProfiles("assets/bot_profiles.json");

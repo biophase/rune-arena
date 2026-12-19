@@ -41,7 +41,7 @@ def arguments():
     common.add_argument("--profiles", type=Path,
                         help="bot catalog (default game assets, or saved catalog with --resume)")
     common.add_argument("--out", type=Path, required=True, help="empty output directory")
-    common.add_argument("--maps", type=csv, default=["classic", "twinlane"])
+    common.add_argument("--maps", type=csv, default=["islands", "twinlane"])
     common.add_argument("--mode", choices=["castle", "kills", "best"], default="castle")
     common.add_argument("--difficulty", choices=["easy", "normal", "hard"], default="normal")
     common.add_argument("--rounds", type=int, default=1, help="seeds per map, both colors per seed")
