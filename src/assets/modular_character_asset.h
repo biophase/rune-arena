@@ -8,6 +8,9 @@
 
 #include "game/game_types.h"
 
+// Caller owns the image. Only the first frame of an untrimmed Aseprite tag is copied.
+Image LoadAsepriteTile(const std::string& json_path, const std::string& tag_name);
+
 struct ModularFrameRange {
     std::vector<Rectangle> frames;
     std::vector<float> frame_durations_seconds;

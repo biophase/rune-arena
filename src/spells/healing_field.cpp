@@ -11,11 +11,25 @@ namespace {
 constexpr float kDiagonal = 0.70710678f;
 // Half the diagonal between adjacent cell centers, plus one tile at each end.
 constexpr float kHalfLength = 1.0f + kDiagonal;
+constexpr float kHealDuration = Constants::kPotionSmallRegenDurationSeconds;
+constexpr float kHealPerSecond = HealingField::kTotalHeal / kHealDuration;
 
 Vector2 FieldAxis(const HealingFieldCast& cast) {
     return {kDiagonal, cast.descending ? kDiagonal : -kDiagonal};
 }
 }  // namespace
+
+HealingField HealingField::Between(Vector2 a, Vector2 b) {
+    HealingField field;
+    field.cast.center = Vector2Lerp(a, b, 0.5f);
+    field.cast.descending = (a.x < b.x) == (a.y < b.y);
+    return field;
+}
+
+bool HealingField::CanHeal(int player_id, int team, float now) const {
+    return cast.team == team && now >= cast.start_seconds && now - cast.start_seconds < kDuration &&
+           std::find(recipients.begin(), recipients.end(), player_id) == recipients.end();
+}
 
 bool HealingField::Contains(Vector2 position, float tile) const {
     const Vector2 offset = Vector2Subtract(position, cast.center);
@@ -28,10 +42,12 @@ bool GameApp::CastHealingField(const SpellRuntimeMatch& match) {
     if (match.matched_cells.size() != 2) return false;
     const auto a = match.matched_cells[0], b = match.matched_cells[1];
     if (std::abs(a.x - b.x) != 1 || std::abs(a.y - b.y) != 1) return false;
-    const Vector2 center = Vector2Lerp(CellToWorldCenter(a), CellToWorldCenter(b), 0.5f);
-    const HealingFieldCast cast{state_.next_entity_id++, match.caster_team, center,
-                                (a.x < b.x) == (a.y < b.y), state_.match.elapsed_seconds};
-    state_.healing_fields.push_back({cast, {}, {}});
+    auto& field = state_.healing_fields.emplace_back(HealingField::Between(CellToWorldCenter(a), CellToWorldCenter(b)));
+    field.cast.id = state_.next_entity_id++;
+    field.cast.team = match.caster_team;
+    field.cast.start_seconds = state_.match.elapsed_seconds;
+    field.caster_id = match.caster_player_id;
+    const auto center = field.cast.center;
     PlaySfxIfVisible(sfx_healing_field_start_.sound, sfx_healing_field_start_.loaded, center);
     event_queue_.Push(SpellCastEvent{match.caster_player_id, match.spell_name, center, match.direction});
     return true;
@@ -43,15 +59,17 @@ void GameApp::UpdateHealingFields() {
         return state_.match.elapsed_seconds - field.cast.start_seconds >= HealingField::kVisualDuration;
     }), fields.end());
     for (auto& field : fields) {
-        if (state_.match.elapsed_seconds - field.cast.start_seconds >= HealingField::kDuration) continue;
         for (auto& player : state_.players) {
-            if (!player.alive || player.team != field.cast.team || !field.Contains(player.pos, state_.map.cell_size))
-                continue;
-            auto& ids = field.recipients;
-            if (std::find(ids.begin(), ids.end(), player.id) != ids.end()) continue;
-            ids.push_back(player.id);
-            AddRegenerationStatus(player, Constants::kPotionSmallRegenDurationSeconds,
-                                  Constants::kPotionSmallRegenPerSecond / 3.0f);
+            if (!player.alive || !field.CanHeal(player.id, player.team, state_.match.elapsed_seconds) ||
+                !field.Contains(player.pos, state_.map.cell_size)) continue;
+            field.recipients.push_back(player.id);
+            if (auto* stats = bot_director_.Stats(player.id)) {
+                ++stats->field_buffs;
+                if (field.caster_id != player.id) ++stats->allied_field_buffs;
+            }
+            auto& effect = AddRegenerationStatus(player, kHealDuration, kHealPerSecond);
+            effect.source_id = field.cast.id;
+            effect.source_owner_player_id = field.caster_id;
         }
     }
 }
@@ -93,14 +111,15 @@ void HealingField::GeneratePillars(float tile) {
 void HealingField::DrawGlow(float tile, float age) const {
     const float fade = std::clamp(std::min(age, kDuration - age) / 0.3f, 0.0f, 1.0f);
     if (fade <= 0) return;
-    // Three gentle pulses over the active field, synchronized to the cast.
-    const float intensity = fade * (1.0f + 0.15f * std::sin(2 * PI * 3 * age / kDuration));
-    // Interpolate the pillar green across the footprint and a soft fringe outside it.
-    constexpr float x[] = {-kHalfLength - 0.8f, -kHalfLength, 0, kHalfLength, kHalfLength + 0.8f};
-    constexpr float y[] = {-1.3f, -0.5f, 0, 0.5f, 1.3f};
+    // Keep the inner glow aligned with the healing area and pulse the fringe in tiles.
+    const float pulse = 0.5f + 0.5f * std::sin(2 * PI * 3 * age / kDuration);
+    const float alpha = fade * (19.0f + 44.0f * pulse);
+    const float fringe = 0.44f + 0.72f * pulse;
+    const float x[] = {-kHalfLength - fringe, -kHalfLength, 0, kHalfLength, kHalfLength + fringe};
+    const float y[] = {-0.5f - fringe, -0.5f, 0, 0.5f, 0.5f + fringe};
     constexpr float falloff[] = {0, 0.6f, 1, 0.6f, 0};
     const auto color = [&](int i, int j) {
-        return Color{100, 219, 124, static_cast<unsigned char>(36 * intensity * falloff[i] * falloff[j])};
+        return Color{100, 219, 124, static_cast<unsigned char>(alpha * falloff[i] * falloff[j])};
     };
     rlPushMatrix();
     rlTranslatef(cast.center.x, cast.center.y, 0);
@@ -128,24 +147,26 @@ void GameApp::RenderHealingPillar(const HealingPillar& pillar, float age) {
     if (height * growth < 0.5f) return;
     // Sample a fixed curve along the full stalk. Growth scales it around the base.
     const float spatial_frequency = 0.28f * pillar.frequency;
-    const float u0 = (src.x + src.width * 0.5f - 4) / texture.width;
-    const float u1 = (src.x + src.width * 0.5f + 4) / texture.width;
+    const float half_width = src.width * 0.5f;
+    const float u0 = src.x / texture.width;
+    const float u1 = (src.x + src.width) / texture.width;
     rlSetTexture(texture.id);
     rlBegin(RL_QUADS);
     rlColor4ub(255, 255, 255, 255);
     constexpr int strips = 8;
-    Vector2 prev = pillar.base;
-    float v = (src.y + src.height * 0.5f) / texture.height;
-    for (int i = 1; i <= strips; ++i) {
+    // Draw the lower half as one flat quad up to the pivot (i = 0), then bend the stalk.
+    Vector2 prev{pillar.base.x, pillar.base.y + height * growth};
+    float v = (src.y + src.height) / texture.height;
+    for (int i = 0; i <= strips; ++i) {
         const float t = static_cast<float>(i) / strips;
         const float h = height * t;
         const float bend = 3.5f * t * std::sin(pillar.phase - h * spatial_frequency);
         const Vector2 next{pillar.base.x + bend * growth, pillar.base.y - h * growth};
         const float next_v = (src.y + src.height * 0.5f * (1 - t)) / texture.height;
-        rlTexCoord2f(u0, next_v); rlVertex2f(next.x - 4, next.y);
-        rlTexCoord2f(u0, v);      rlVertex2f(prev.x - 4, prev.y);
-        rlTexCoord2f(u1, v);      rlVertex2f(prev.x + 4, prev.y);
-        rlTexCoord2f(u1, next_v); rlVertex2f(next.x + 4, next.y);
+        rlTexCoord2f(u0, next_v); rlVertex2f(next.x - half_width, next.y);
+        rlTexCoord2f(u0, v);      rlVertex2f(prev.x - half_width, prev.y);
+        rlTexCoord2f(u1, v);      rlVertex2f(prev.x + half_width, prev.y);
+        rlTexCoord2f(u1, next_v); rlVertex2f(next.x + half_width, next.y);
         prev = next;
         v = next_v;
     }

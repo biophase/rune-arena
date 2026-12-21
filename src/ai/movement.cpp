@@ -86,7 +86,7 @@ void BotDirector::Evade(const GameApp& game, Brain& b, const Player& p) {
 void BotDirector::Move(const GameApp& game, Brain& b, const Player& p, ClientInputMessage& input) {
     const float now = game.state_.match.elapsed_seconds;
     const float distance = Vector2Distance(p.pos, b.goal.point);
-    const bool precise = b.goal.task == Task::Collect || b.goal.task == Task::Attune || b.goal.task == Task::Loot;
+    const bool precise = b.goal.task == Task::Heal || b.goal.task == Task::Collect || b.goal.task == Task::Attune || b.goal.task == Task::Loot;
     const float arrive = precise ? 7.0f : 14.0f;
     // Short, clear approaches need no waypoint snapping. This also keeps up with
     // moving targets that change direction between two full path searches.

@@ -16,9 +16,9 @@ bool BotDirector::AreaCast(const GameApp& game, Brain& b, const Player& p, const
     const auto& map = state.map;
     const auto* home = game.GetAlliedCastleForPlayer(p);
     const float now = state.match.elapsed_seconds;
-    const auto feasible = [&](int index, GridCoord center, bool execute) {
+    const auto feasible = [&](int index, GridCoord center, bool execute, float& cost) {
         const auto& recipe = area_recipes_[index];
-        float cost = 0;
+        cost = 0;
         RuneType next = RuneType::None;
         GridCoord next_cell{};
         for (const auto& [rune, offset] : recipe.steps) {
@@ -46,12 +46,13 @@ bool BotDirector::AreaCast(const GameApp& game, Brain& b, const Player& p, const
         }
         return true;
     };
+    float cost = 0;
     if (b.area.recipe >= 0) {
-        if (now < b.area.expires && feasible(b.area.recipe, b.area.center, true)) return true;
+        if (now < b.area.expires && feasible(b.area.recipe, b.area.center, true, cost)) return true;
         b.area = {};
         return false;
     }
-    if (!enemy || !home || p.hp < 32 || p.mana < 15 || !game.IsRuneAvailableToPlayer(p, RuneType::Fire)) return false;
+    if (!enemy || !home || p.hp < 32 || !game.IsRuneAvailableToPlayer(p, RuneType::Fire)) return false;
     // Leave early upgrades to the castle unless the circle already cut it off
     // or a specialist has enough mana for a full storm.
     if (!game.IsOutsideArena(map.CellCenterWorld(home->cell)) && home->level < 3 &&
@@ -63,7 +64,7 @@ bool BotDirector::AreaCast(const GameApp& game, Brain& b, const Player& p, const
         const auto& recipe = area_recipes_[i];
         const bool storm = recipe.name == "fire_storm";
         if (!storm && !game.IsRuneAvailableToPlayer(p, RuneType::Earth)) continue;
-        if (storm && (p.mana < 26 || b.traits.combo < 0.65f)) continue;
+        if (storm && b.traits.combo < 0.65f) continue;
         for (int y = -2; y <= 2; ++y) {
             for (int x = -2; x <= 2; ++x) {
                 const GridCoord center{point.x + x, point.y + y};
@@ -73,8 +74,15 @@ bool BotDirector::AreaCast(const GameApp& game, Brain& b, const Player& p, const
                     return Vector2Distance(position, map.CellCenterWorld(castle.cell)) <=
                            Constants::kCastleInteractionRangeTiles * map.cell_size;
                 })) continue;
-                const float score = (storm ? b.traits.combo : 0.5f + b.traits.control) - (x*x + y*y) * 0.15f;
-                if (score <= best || !feasible(i, center, false)) continue;
+                if (!feasible(i, center, false, cost)) continue;
+                // Value one likely follow-up from the storm or the flower, then
+                // charge only for missing runes, including volatile placement.
+                const float value = storm
+                    ? b.traits.combo * (Constants::kProjectileDamage + Constants::kStaticFireBoltStunSeconds * 6)
+                    : (0.5f + b.traits.control) * (Constants::kFireSpiritExplosionDamage +
+                        Constants::kBurningDamagePerSecond * Constants::kBurningStatusDurationSeconds);
+                const float score = value - ManaPenalty(p, b.traits, cost) - (x*x + y*y) * 4;
+                if (score <= 0 || score <= best) continue;
                 best = score;
                 b.area = {i, center, now + 8.0f};
             }
@@ -82,7 +90,7 @@ bool BotDirector::AreaCast(const GameApp& game, Brain& b, const Player& p, const
     }
     if (b.area.recipe < 0) return false;
     b.combo = {};
-    return feasible(b.area.recipe, b.area.center, true);
+    return feasible(b.area.recipe, b.area.center, true, cost);
 }
 
 }  // namespace ai

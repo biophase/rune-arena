@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <map>
 #include <random>
 
@@ -13,13 +14,14 @@ class GameApp;
 namespace ai {
 
 enum class Role { Runner, Guard, Hunter, Support };
-enum class Task { Idle, Deliver, Collect, Attune, Escort, Defend, Hunt, Loot, Upgrade, Escape, Recover, Patrol, Raid, Setup };
+enum class Task { Idle, Deliver, Collect, Attune, Escort, Defend, Hunt, Loot, Upgrade, Escape, Recover, Heal, Patrol, Raid, Setup };
 const char* RoleName(Role role);
 const char* TaskName(Task task);
 
 struct Metrics {
     int deaths = 0, damage = 0, taken = 0, melee_hits = 0, swings = 0;
     int charges = 0, deposits = 0, pickups = 0, potions = 0;
+    int field_buffs = 0, allied_field_buffs = 0, field_hp = 0, allied_field_hp = 0;
     int control_runes = 0, altar_runes = 0, grapples = 0;
     int dodges = 0, rune_casts = 0, role_changes = 0, replans = 0;
     float distance = 0.0f, stuck_seconds = 0.0f, immobilized_seconds = 0.0f, mana_spent = 0.0f;
@@ -38,6 +40,19 @@ struct Combo {
     GridCoord cell{}, anchor{};
     std::string spell;
     float expires = 0.0f;
+};
+
+// Score mana in terms of the time needed to replace it. The reserve trait
+// controls how reluctant this bot is to spend mana on marginal casts.
+inline float ManaPenalty(const Player& player, const Profile& traits, float cost) {
+    return cost * (0.65f + 0.4f * traits.reserve) / std::max(0.5f, player.mana_regen_per_second);
+}
+
+struct SpellChoice {
+    float score = 0;
+    RuneType first = RuneType::None;
+    GridCoord cell{};
+    Combo followup;
 };
 
 struct AreaRecipe {
@@ -103,7 +118,10 @@ class BotDirector {
     void RefreshWorld(const GameApp& game);
     void AssignRoles(const GameApp& game);
     void Decide(const GameApp& game, Brain& brain, const Player& player, const Player* enemy, ClientInputMessage& input);
+    Order SeekHealing(const GameApp& game, const Brain& brain, const Player& player, const Player* enemy) const;
     Order ChooseGoal(const GameApp& game, Brain& brain, const Player& player, const Player* enemy);
+    SpellChoice PlanHealing(const GameApp& game, const Brain& brain, const Player& player,
+                            const ClientInputMessage& input, float reserve) const;
     void PlanCombat(const GameApp& game, Brain& brain, const Player& player, const Player* enemy, ClientInputMessage& input);
     bool AreaCast(const GameApp& game, Brain& brain, const Player& player, const Player* enemy,
                   ClientInputMessage& input);

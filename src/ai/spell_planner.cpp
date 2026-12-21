@@ -61,7 +61,7 @@ bool BotDirector::IsAltarCell(GridCoord cell) const {
 
 bool BotDirector::WouldTrigger(const GameState& state, GridCoord cell, RuneType rune, bool altar_only) const {
     for (const auto& other : state.runes) {
-        if (std::abs(other.cell.x - cell.x) + std::abs(other.cell.y - cell.y) != 1) continue;
+        if (std::abs(other.cell.x - cell.x) > 1 || std::abs(other.cell.y - cell.y) > 1) continue;
         if (altar_only && !IsAltarCell(other.cell)) continue;
         for (const auto& recipe : recipes_) {
             if (recipe.last == rune && recipe.first == other.rune_type &&
@@ -252,38 +252,41 @@ void BotDirector::PlanCombat(const GameApp& game, Brain& b, const Player& p, con
     const auto& traits = b.traits;
     const bool delivering = b.goal.task == Task::Deliver;
     const auto* weapon = game.GetPrimaryAttack(p);
-    if (enemy || break_vase) {
-        const auto target = enemy ? Vector2Add(enemy->pos, {0, Constants::kPlayerHitboxOffsetY}) :
-                                    map.CellCenterWorld(loot->cell);
-        const auto velocity = enemy ? enemy->vel : Vector2{};
-        const float distance = Vector2Distance(target, p.pos);
-        if (weapon && weapon->kind == EquipmentActionKind::Melee && p.melee_cooldown_remaining <= 0) {
-            const auto future = Vector2Add(target, Vector2Scale(velocity, weapon->hit_start_seconds * traits.prediction));
-            const float reach = weapon->range + (weapon->family_type == "hammer" ? 45 : 10);
-            if (distance <= reach || (distance <= reach + 26 && Vector2Distance(future, p.pos) < reach)) {
-                b.aim = future;
-                input.primary_pressed = true;
-                return;
-            }
+    const bool target_available = enemy || break_vase;
+    const auto target = enemy ? Vector2Add(enemy->pos, {0, Constants::kPlayerHitboxOffsetY}) :
+                        break_vase ? map.CellCenterWorld(loot->cell) : p.pos;
+    const auto velocity = enemy ? enemy->vel : Vector2{};
+    const float distance = Vector2Distance(target, p.pos);
+    if (target_available && weapon && weapon->kind == EquipmentActionKind::Melee && p.melee_cooldown_remaining <= 0) {
+        const auto future = Vector2Add(target, Vector2Scale(velocity, weapon->hit_start_seconds * traits.prediction));
+        const float reach = weapon->range + (weapon->family_type == "hammer" ? 45 : 10);
+        if (distance <= reach || (distance <= reach + 26 && Vector2Distance(future, p.pos) < reach)) {
+            b.aim = future;
+            input.primary_pressed = true;
+            return;
         }
-        if (now < b.next_cast || (break_vase && !p.weapon_slots[0].empty())) return;
-        const float reserve = delivering ? 6.0f : (enemy && enemy->hp < 35 ? 0 : traits.reserve * 10);
-        if (p.mana < reserve + 4 || (delivering && distance > 4 * size)) return;
-        // The target may have turned during the first rune's cooldown. Re-score all
-        // four directions when ready instead of firing blindly down the original line.
-        const bool continuing = b.combo.next != RuneType::None && now < b.combo.expires &&
-                                game.IsCellOccupiedByRune(b.combo.anchor);
-        if (continuing && GetPlayerRuneCooldownRemaining(p, b.combo.next) > 0) return;
-        if (!continuing) b.combo = {};
+    }
+    if (now < b.next_cast) return;
+    const float reserve = delivering ? GetRuneManaCost(RuneType::Catalyst) * Constants::kRuneVolatileManaMultiplier :
+                          (enemy && enemy->hp <= Constants::kProjectileDamage ? 0 : traits.reserve * 10);
+    if (p.mana < reserve) return;
+    const bool continuing = b.combo.next != RuneType::None && now < b.combo.expires &&
+                            game.IsCellOccupiedByRune(b.combo.anchor);
+    if (continuing && GetPlayerRuneCooldownRemaining(p, b.combo.next) > 0) return;
+    if (!continuing) b.combo = {};
+
+    // Compare useful healing and expected combat impact in HP-equivalent units.
+    SpellChoice best = PlanHealing(game, b, p, input, reserve);
+    const bool attack = target_available && !(break_vase && !p.weapon_slots[0].empty()) &&
+                        !(delivering && distance > 4 * size);
+    if (attack) {
         // Predict through setup, activation and flight. Evaluate both completing an existing
         // pattern (including a teammate's) and constructing one from two empty cells.
+        const bool can_slow = enemy && std::none_of(enemy->status_effects.begin(), enemy->status_effects.end(),
+            [](const auto& status) { return status.type == StatusEffectType::Frozen && status.remaining_seconds > 0; });
         const float error = !enemy ? 0 : b.skill == Skill::Easy ? 21 : b.skill == Skill::Normal ? 9 : 3;
         std::uniform_real_distribution<float> jitter(-error, error);
         const Vector2 aim = Vector2Add(target, {jitter(b.random), jitter(b.random)});
-        float best = -1e6f;
-        RuneType first = RuneType::None;
-        GridCoord first_cell{};
-        Combo followup;
         for (const auto& recipe : recipes_) {
             const bool wave = recipe.name == "ice_wave";
             const bool spray = recipe.name == "hot_earth_spray";
@@ -323,21 +326,51 @@ void BotDirector::PlanCombat(const GameApp& game, Brain& b, const Player& p, con
                         WallThreatensAlly(state, p.team, anchor, last, delay + activation)) return;
                 } else {
                     if (along < (wave ? 12 : -5) || along > (wave ? Constants::kIceWaveRangeTiles : 14) * size) return;
-                    if (miss > (wave ? 16 + along * 0.26f : 20) || BlocksShot(projectile_blocks_, origin, predicted)) return;
+                    const float tolerance = wave ? Constants::kPlayerHitboxWidth / 2 + Constants::kIceWaveShardCollisionRadius +
+                        along * std::tan(Constants::kIceWaveFanAngleDegrees * DEG2RAD * 0.5f) :
+                        (spray ? Constants::kEarthShotRadius : Constants::kFireBoltCollisionRadius) +
+                            Constants::kPlayerHitboxWidth / 2 + 5;
+                    if (miss > tolerance || BlocksShot(projectile_blocks_, origin, predicted)) return;
                 }
-                float score = 80 - cost * 1.1f - miss * (wave ? 0.6f : 1.5f) - std::abs(along - 42) * 0.12f;
-                if (setup) score -= 32 - traits.combo * 18;
-                if (!setup && continuing && anchor == b.combo.anchor && recipe.name == b.combo.spell) {
-                    score += 12 + (last == b.combo.cell ? 4 : 0);
+                float value = 0;
+                if (wall) {
+                    // A barrier buys time during a retreat, but cannot deal a finishing hit.
+                    value = Constants::kIceWallMaxHp * 0.3f * (0.65f + traits.control);
+                } else {
+                    float damage = Constants::kProjectileDamage;
+                    float control = storm_anchor ? Constants::kStaticFireBoltStunSeconds * 6 : 0;
+                    if (wave) {
+                        const float spread = along * std::tan(Constants::kIceWaveFanAngleDegrees * DEG2RAD * 0.5f);
+                        const float radius = Constants::kPlayerHitboxWidth / 2 +
+                                             Constants::kIceWaveShardCollisionRadius * Constants::kIceWaveShardScale;
+                        const float fraction = std::min(1.0f, radius / std::max(radius, spread));
+                        damage = Constants::kIceWaveShardDamage * Constants::kIceWaveShardCount * fraction;
+                        if (can_slow)
+                            control = Constants::kFrozenStatusDurationSeconds * (1 - Constants::kFrozenMovementSpeedMultiplier) * 9;
+                    } else if (spray) {
+                        const float lateral = std::abs(direction.x * velocity.y - direction.y * velocity.x);
+                        const float dwell = break_vase ? 1.0f : std::min(0.65f, size / std::max(1.0f, lateral));
+                        const float shots = 1 + std::min(dwell, float(Constants::kSprayDuration)) /
+                                                  float(Constants::kSprayShotInterval);
+                        damage = shots * (along < size ? Constants::kEarthShotDamage : Constants::kHotEarthShotDamage);
+                        if (!break_vase) control = traits.control * (b.goal.task == Task::Defend ? 14 : 6);
+                    }
+                    const float hp = enemy ? float(enemy->hp) : loot->hp;
+                    const float finish = damage >= hp ? 18.0f : 0.0f;
+                    const float accuracy = std::clamp(1 - miss / (wave ? 50 + along * 0.3f : 28), 0.2f, 1.0f);
+                    value = (std::min(damage, hp) + finish + control) * accuracy;
+                    if (wave) value *= 0.85f + 0.4f * traits.water;
+                    if (enemy) value *= 0.8f + 0.4f * traits.aggression;
                 }
-                if (spray) score += (break_vase || b.goal.task == Task::Defend ? 28 : 5) + traits.control * 10;
-                if (wall) score += 35;
-                if (wave) score += 12 * traits.water;
-                if (score <= best) return;
-                best = score;
-                first = setup ? recipe.first : recipe.last;
-                first_cell = setup ? anchor : last;
-                followup = setup ? Combo{recipe.last, last, anchor, recipe.name, now + delay + 0.85f} : Combo{};
+                // Long setups and flights give moving targets more time to change course.
+                const float wait = delay + activation + (wall ? Constants::kIceWallMaterializeSeconds : travel);
+                float score = value - ManaPenalty(p, traits, cost) -
+                              wait * (enemy ? 6 - 3 * traits.combo : 1);
+                if (!setup && continuing && anchor == b.combo.anchor && recipe.name == b.combo.spell)
+                    score += last == b.combo.cell ? 4 : 2;
+                if (score <= best.score) return;
+                best = {score, setup ? recipe.first : recipe.last, setup ? anchor : last,
+                        setup ? Combo{recipe.last, last, anchor, recipe.name, now + delay + 0.85f} : Combo{}};
             };
             for (const auto& rune : state.runes) {
                 if (!rune.active || rune.castle_charging || rune.rune_type != recipe.first) continue;
@@ -352,24 +385,27 @@ void BotDirector::PlanCombat(const GameApp& game, Brain& b, const Player& p, con
                 continue;
             }
             if (GetPlayerRuneCooldownRemaining(p, recipe.first) > 0) continue;
-            const float setup = recipe.first == recipe.last ? GetRuneCooldownSeconds(recipe.first) :
-                                Constants::kRuneMinCrossCooldownSeconds;
-            const auto predicted = Vector2Add(aim, Vector2Scale(velocity, (setup + 0.32f) * traits.prediction));
+            const float setup = std::max(GetPlayerRuneCooldownRemaining(p, recipe.last),
+                recipe.first == recipe.last ? GetRuneCooldownSeconds(recipe.first) : Constants::kRuneMinCrossCooldownSeconds);
+            const float lead = setup + GetRuneActivationSeconds(recipe.last) + size / Constants::kProjectileSpeed;
+            const auto predicted = Vector2Add(aim, Vector2Scale(velocity, lead * traits.prediction));
             const auto cell = game.WorldToCell(predicted);
             for (int back = 1; back <= 4; ++back) evaluate({cell.x - back * off.x, cell.y - back * off.y}, true);
         }
-        if (first != RuneType::None) {
-            Cast(b, input, first, map.CellCenterWorld(first_cell));
-            b.combo = followup;
-            b.next_cast = now + 0.12f;
-            return;
-        }
-        if (enemy && !delivering && !IsAltarCell(game.WorldToCell(aim)) &&
-            !WouldTrigger(state, game.WorldToCell(aim), RuneType::Earth, true) &&
-            CanPlace(game, p, RuneType::Earth, game.WorldToCell(aim))) {
-            Cast(b, input, RuneType::Earth, map.CellCenterWorld(game.WorldToCell(aim)));
-            return;
-        }
+    }
+    if (best.first != RuneType::None) {
+        Cast(b, input, best.first, map.CellCenterWorld(best.cell));
+        b.combo = best.followup;
+        b.next_cast = now + 0.12f;
+        return;
+    }
+    b.combo = {};
+    if (enemy && !delivering) {
+        const auto cell = game.WorldToCell(target);
+        if (!IsAltarCell(cell) && !WouldTrigger(state, cell, RuneType::Earth) &&
+            CanPlace(game, p, RuneType::Earth, cell) &&
+            game.GetRunePlacementManaCost(p, RuneType::Earth, cell) + reserve <= p.mana)
+            Cast(b, input, RuneType::Earth, map.CellCenterWorld(cell));
     }
 }
 

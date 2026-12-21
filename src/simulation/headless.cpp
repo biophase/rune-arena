@@ -146,6 +146,8 @@ Json Telemetry(const GameState& state, const ai::BotDirector& bots, bool trace) 
             entry.update({{"role_ticks", m.role_ticks}, {"task_ticks", m.task_ticks}, {"role_changes", m.role_changes},
                           {"damage_taken", m.taken}, {"damage_by_source", m.damage_by_source}, {"spells", m.spells},
                           {"melee_hits", m.melee_hits}, {"swings", m.swings}, {"equipment_pickups", m.pickups},
+                          {"field_hp", m.field_hp}, {"allied_field_hp", m.allied_field_hp},
+                          {"field_buffs", m.field_buffs}, {"allied_field_buffs", m.allied_field_buffs},
                           {"potions", m.potions}, {"control_runes", m.control_runes}, {"altar_runes", m.altar_runes},
                           {"grapples", m.grapples}, {"dodges", m.dodges}, {"runes", m.rune_casts}, {"mana_spent", Round(m.mana_spent)},
                           {"tiles_moved", Round(m.distance / state.map.cell_size)}, {"stuck_seconds", Round(m.stuck_seconds)},

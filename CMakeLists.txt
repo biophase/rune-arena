@@ -55,6 +55,12 @@ add_executable(editor editor/main.cpp editor/window.cpp editor/canvas.cpp editor
 target_link_libraries(editor PRIVATE editor_model)
 target_include_directories(editor PRIVATE external/raygui/styles)
 
+# Standalone shader study. Read GLSL directly from the checkout for live edits.
+add_executable(water_demo EXCLUDE_FROM_ALL water_demo/main.cpp water_demo/map_preview.cpp)
+target_link_libraries(water_demo PRIVATE rune_arena_core)
+target_compile_definitions(water_demo PRIVATE
+    WATER_SHADERS="${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/water")
+
 add_custom_target(rune_assets
     COMMAND ${CMAKE_COMMAND} "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/assets"
             "-DDEST=$<TARGET_FILE_DIR:rune_arena>/assets"
@@ -64,6 +70,7 @@ add_custom_target(rune_assets
 )
 add_dependencies(rune_arena rune_assets)
 add_dependencies(editor rune_assets)
+add_dependencies(water_demo rune_assets)
 
 include(CTest)
 if(BUILD_TESTING)

@@ -3,13 +3,6 @@
 #include <algorithm>
 #include <raymath.h>
 
-namespace {
-
-constexpr double kSprayDuration = 10.0;
-constexpr double kShotInterval = 0.25;
-
-}  // namespace
-
 void GameApp::EmitEarthShot(const MapObjectInstance& earth, const MapObjectInstance& fire) {
     Projectile shot;
     shot.id = state_.next_entity_id++;
@@ -21,8 +14,8 @@ void GameApp::EmitEarthShot(const MapObjectInstance& earth, const MapObjectInsta
     shot.vel = Vector2Scale(Vector2Normalize(offset), Constants::kProjectileSpeed);
     shot.animation_key = "earth_projectile";
     // A 15 px player hitbox centered at the edge of a 32 px lane leaves an 8.5 px gap.
-    shot.radius = 9.0f;
-    shot.damage = 3;
+    shot.radius = Constants::kEarthShotRadius;
+    shot.damage = Constants::kEarthShotDamage;
     SpawnEarthProjectileOverlay(shot.pos, shot.vel);
     state_.projectiles.push_back(std::move(shot));
 }
@@ -77,19 +70,19 @@ void GameApp::UpdateHotEarthSprays(float dt) {
         spray.elapsed += dt;
         if (earth && fire) {
             // Fire at 0, 0.25, ... 9.75 seconds, even if a step straddles a deadline.
-            while (spray.shots_fired * kShotInterval < kSprayDuration &&
-                   spray.shots_fired * kShotInterval <= spray.elapsed) {
+            while (spray.shots_fired * Constants::kSprayShotInterval < Constants::kSprayDuration &&
+                   spray.shots_fired * Constants::kSprayShotInterval <= spray.elapsed) {
                 EmitEarthShot(*earth, *fire);
                 ++spray.shots_fired;
             }
         }
-        if (!earth || !fire || spray.elapsed >= kSprayDuration) {
+        if (!earth || !fire || spray.elapsed >= Constants::kSprayDuration) {
             expire(earth);
             expire(fire);
-            spray.elapsed = kSprayDuration;
+            spray.elapsed = Constants::kSprayDuration;
         }
     }
     sprays.erase(std::remove_if(sprays.begin(), sprays.end(), [](const HotEarthSpray& spray) {
-        return spray.elapsed >= kSprayDuration;
+        return spray.elapsed >= Constants::kSprayDuration;
     }), sprays.end());
 }

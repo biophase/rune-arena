@@ -32,6 +32,7 @@ const char* TaskName(Task task) {
         case Task::Upgrade: return "upgrade";
         case Task::Escape: return "escape";
         case Task::Recover: return "recover";
+        case Task::Heal: return "heal";
         case Task::Patrol: return "patrol";
         case Task::Raid: return "raid";
         case Task::Setup: return "setup";
@@ -116,15 +117,26 @@ void BotDirector::Reset(const GameApp& game, uint32_t seed) {
                     area_recipes_.push_back(std::move(recipe));
                     continue;
                 }
-                if (grid.empty() || grid.size() * grid.front().size() != 2) continue;
-                const auto a = game.spell_patterns_.GetSymbolInfo(grid.front().front());
-                const auto b = game.spell_patterns_.GetSymbolInfo(grid.back().back());
-                if (!a || !b || a->placement_constraint == b->placement_constraint) continue;
-                const bool latest_first = a->placement_constraint == PlacementConstraint::Latest;
-                const int sign = latest_first ? 1 : -1;
-                recipes_.push_back({pattern.spell_name, latest_first ? b->rune_type : a->rune_type,
-                                    latest_first ? a->rune_type : b->rune_type,
-                                    {grid.size() == 1 ? sign : 0, grid.size() == 2 ? sign : 0}});
+                // Diagonals have two occupied cells inside a 2x2 grid.
+                GridCoord first{}, last{};
+                RuneType old = RuneType::None, latest = RuneType::None;
+                int count = 0;
+                for (int y = 0; y < int(grid.size()); ++y) {
+                    for (int x = 0; x < int(grid[y].size()); ++x) {
+                        const auto info = game.spell_patterns_.GetSymbolInfo(grid[y][x]);
+                        if (!info) continue;
+                        ++count;
+                        if (info->placement_constraint == PlacementConstraint::Latest) {
+                            latest = info->rune_type;
+                            last = {x, y};
+                        } else if (info->placement_constraint == PlacementConstraint::Old) {
+                            old = info->rune_type;
+                            first = {x, y};
+                        }
+                    }
+                }
+                if (count == 2 && old != RuneType::None && latest != RuneType::None)
+                    recipes_.push_back({pattern.spell_name, old, latest, {first.x - last.x, first.y - last.y}});
             }
         }
     }

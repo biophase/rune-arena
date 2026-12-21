@@ -262,9 +262,7 @@ void DrawMatchHud(const GameState& state) {
                                  ? static_cast<int>(rect.x + rect.width - 12.0f - MeasureText(energy_text.c_str(), 16))
                                  : static_cast<int>(bar_x + bar_w + 8.0f);
         DrawText(energy_text.c_str(), energy_x, static_cast<int>(rect.y + 8.0f), 16, RAYWHITE);
-        const std::string level_text = castle_mode
-            ? TextFormat("%s  Lv %d   %.2f", TeamDisplayName(castle->team), castle->level, castle->total_energy)
-            : TextFormat("%s Castle  Lv %d", TeamDisplayName(castle->team), castle->level);
+        const std::string level_text = TextFormat("%s Castle  Lv %d", TeamDisplayName(castle->team), castle->level);
         const int level_x = right_align
                                 ? static_cast<int>(rect.x + rect.width - 12.0f - MeasureText(level_text.c_str(), 18))
                                 : static_cast<int>(rect.x + 12.0f);
@@ -294,6 +292,14 @@ void DrawMatchHud(const GameState& state) {
         TextFormat("%s %d  %s %d", TeamDisplayName(left_team), kills(left_team), TeamDisplayName(right_team), kills(right_team));
     DrawText(objective, (screen_w - MeasureText(objective, 14)) / 2, static_cast<int>(center_panel.y + 43.0f), 14,
              RAYWHITE);
+    if (castle_mode) {
+        for (const auto& player : state.players) {
+            if (player.id != state.local_player_id || !player.awaiting_respawn) continue;
+            const int seconds = std::max(1, static_cast<int>(std::ceil(player.respawn_remaining)));
+            TableText(TextFormat("Respawn in %ds", seconds), screen_w / 2, kTableTop, 20, RAYWHITE, true);
+            break;
+        }
+    }
 }
 
 namespace {

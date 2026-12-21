@@ -130,6 +130,49 @@ void TestCastlePanels() {
     CHECK(CastleTeamOrder(state) == islands);
 }
 
+void TestShallowWaterTile() {
+    Image tile = LoadAsepriteTile("assets/sprite_sheet_aseprite.json", "shallow_water");
+    CHECK(tile.data && tile.width == 32 && tile.height == 32);
+    CHECK(GetImageAlphaBorder(tile, 0).width > 0);
+    UnloadImage(tile);
+}
+
+void TestWaterSampleTime() {
+    water::Settings settings;
+    settings.updateFps = 8;
+    CHECK(settings.SampleTime(1.124f) == 1.0f);
+    CHECK(settings.SampleTime(1.125f) == 1.125f);
+    CHECK(settings.SampleTime(12.37f) == 12.25f);
+    for (int fps : {1, 4, 8, 24, 60}) {
+        settings.updateFps = float(fps);
+        CHECK(settings.SampleTime(10.0f) == 10.0f);
+        int changes = 0;
+        for (int i = 1; i <= 120; ++i) {
+            changes += settings.SampleTime(i / 120.f) != settings.SampleTime((i - 1) / 120.f);
+        }
+        CHECK(changes == fps);
+    }
+    settings.updateFps = 0;
+    CHECK(settings.SampleTime(1.013f) == 1.013f);
+}
+
+void TestHealthDamageBar() {
+    HealthDamageBar bar;
+    CHECK(!bar.Observe(80, 0.0f));
+    CHECK(bar.Edge(0.0f) == 80);
+    CHECK(bar.Observe(40, 1.0f));
+    CHECK(bar.Edge(1.09f) == 80);
+    const float halfway = bar.Edge(1.375f);
+    CHECK(std::fabs(halfway - 70.0f) < 0.01f);
+    CHECK(bar.Observe(20, 1.375f));
+    CHECK(bar.Edge(1.4f) == halfway);
+    CHECK(!bar.Observe(35, 1.5f));
+    CHECK(bar.Edge(2.1f) == 35);
+    CHECK(bar.Observe(0, 2.2f));
+    CHECK(!bar.Observe(100, 2.3f));
+    CHECK(bar.Edge(2.3f) == 100);
+}
+
 void TestFireBoltTrail() {
     constexpr float spacing = Constants::kFireBoltTrailBasePointSpacing;
     const std::vector<ProjectileTrailSample> launch{{{-spacing, 0}, 0}, {{0, 0}, 0}};
@@ -455,6 +498,53 @@ struct BotScenarioTests {
         CHECK(trails.empty());
     }
 
+    static void CheckCastleZonesAndRespawns() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        app.bot_profiles_ = ai::LoadProfiles("assets/bot_profiles.json");
+        auto& state = app.state_;
+        MapData map;
+        CHECK(app.map_loader_.Load("assets/maps/classic.png", &app.objects_database_, map));
+        map.spawn_points = {{6, 7}, {24, 7}};
+        app.bot_slots_ = {{Constants::kTeamRed, 0}};
+        for (auto mode : {MatchModeType::MostKillsTimed, MatchModeType::BestOfKills, MatchModeType::CastleCharge}) {
+            state.map = map;
+            app.lobby_mode_type_ = mode;
+            CHECK(app.BeginHostSimulation(42));
+            CHECK(state.castles.size() == 2);
+            CHECK(state.influence_zones.size() == 2 * 81);
+            auto& player = state.players.front();
+            for (const auto& castle : state.castles) {
+                const GridCoord edge{castle.cell.x + 3, castle.cell.y + 4};
+                const GridCoord outside{castle.cell.x + 4, castle.cell.y + 4};
+                CHECK(app.IsVolatileCastCellForPlayer(player, edge) == (castle.team != player.team));
+                CHECK(!app.IsVolatileCastCellForPlayer(player, outside));
+            }
+            const auto* enemy = app.FindCastleByTeam(Constants::kTeamBlue);
+            CHECK(enemy);
+            Rune rune;
+            rune.id = 42;
+            rune.active = rune.volatile_cast = true;
+            rune.creates_influence_zone = false;
+            rune.owner_team = player.team;
+            rune.cell = {enemy->cell.x + 5, enemy->cell.y};
+            state.runes.push_back(rune);
+            app.RebuildInfluenceZones();
+            CHECK(!app.IsVolatileCastCellForPlayer(player, rune.cell));
+            state.runes.clear();
+            app.RebuildInfluenceZones();
+            CHECK(app.IsVolatileCastCellForPlayer(player, rune.cell));
+
+            app.HandlePlayerDeath(player, -1, false);
+            const float delay = mode == MatchModeType::CastleCharge ? 10.0f : 3.0f;
+            CHECK(player.respawn_remaining == delay);
+            app.UpdateRespawns(delay - 0.25f);
+            CHECK(!player.alive && player.awaiting_respawn);
+            app.UpdateRespawns(0.25f);
+            CHECK(player.alive && !player.awaiting_respawn);
+        }
+    }
+
     static void CheckWeaponDrops() {
         GameApp app(false, true);
         app.InitializeHeadlessAssets();
@@ -465,6 +555,8 @@ struct BotScenarioTests {
         for (int i = 0; i < 3; ++i) {
             auto& player = state.players[i];
             player.id = i;
+            player.max_mana = 60.0f + i;
+            player.mana = 2.0f;
             player.pos = state.map.CellCenterWorld({2 + i, 3});
             const std::string weapon = i == 0 ? "sword_item" : i == 1 ? "hammer_item" : "";
             player.weapon_slots = {weapon, "grappling_hook_item"};
@@ -485,6 +577,7 @@ struct BotScenarioTests {
         app.UpdateRespawns(Constants::kRespawnDelaySeconds + 0.1f);
         for (const auto& player : state.players) {
             CHECK(player.alive && app.GetPrimaryAttack(player)->id == "magic_wave");
+            CHECK(player.mana == player.max_mana * 0.5f);
         }
     }
 
@@ -702,10 +795,136 @@ struct BotScenarioTests {
         app.UpdateHealingFields();
         CHECK(state.healing_fields.empty());
         for (int i = 0; i < 360; ++i) app.UpdatePlayerStatusEffects(ally, 1.0f / 60);
-        CHECK(ally.hp == 62);
+        CHECK(ally.hp == 70);
         place(1, 1, true);
         app.UpdateHealingFields();
         CHECK(caster.status_effects.size() == 2);
+    }
+
+    static void CheckBotHealing() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        app.bot_profiles_ = ai::LoadProfiles("assets/bot_profiles.json");
+        app.bot_slots_ = {{Constants::kTeamRed, ai::ProfileIndex(app.bot_profiles_, "guardian")}};
+        auto& state = app.state_;
+        constexpr float step = float(Constants::kFixedDt);
+        const auto reset = [&] {
+            state = {};
+            state.map.width = state.map.height = 24;
+            state.map.tiles.assign(24 * 24, TileType::Grass);
+            state.match.match_running = true;
+            state.match.zone_enabled = false;
+            state.match.arena_center_world = state.map.CellCenterWorld({12, 12});
+            state.players.resize(2);
+            for (auto& player : state.players) {
+                player.pos = state.match.arena_center_world;
+                player.team = Constants::kTeamRed;
+                player.hp = Constants::kMaxHp;
+                player.mana = player.max_mana;
+            }
+            state.players[0].id = ai::kBotIdBase;
+            state.players[0].rune_slots = {RuneType::Water, RuneType::Earth, RuneType::Catalyst, RuneType::None};
+            state.players[1].id = 0;
+            state.players[1].pos = state.map.CellCenterWorld({16, 12});
+            app.bot_director_.Reset(app, 42);
+        };
+        const auto run = [&](int ticks) {
+            for (int i = 0; i < ticks; ++i) app.SimulateHostGameplay(step);
+        };
+        reset();
+        run(60);
+        CHECK(state.runes.empty() && state.healing_fields.empty());
+        state.players[1].hp = 45;
+        run(100);
+        CHECK(state.healing_fields.size() == 1);
+        CHECK(state.healing_fields[0].recipients == std::vector<int>{0});
+        CHECK(app.bot_director_.Bots()[0].metrics.spells.at("healing_field") == 1);
+
+        reset();
+        state.players[0].hp = 60;
+        run(1);
+        CHECK(state.runes.size() == 1 && state.runes[0].rune_type == RuneType::Water);
+        run(95);
+        CHECK(state.healing_fields.size() == 1 && state.players[0].hp > 60);
+        CHECK(app.bot_director_.Bots()[0].metrics.field_buffs == 1);
+        CHECK(app.bot_director_.Bots()[0].metrics.field_hp == state.players[0].hp - 60);
+        CHECK(app.bot_director_.Bots()[0].metrics.allied_field_hp == 0);
+
+        // A pre-existing Water anchor removes both the setup delay and Water cost.
+        for (int dx : {-1, 1}) for (int dy : {-1, 1}) {
+            reset();
+            auto& bot = state.players[0];
+            bot.hp = 60;
+            bot.rune_slots[0] = RuneType::None;
+            bot.mana = 12;
+            state.runes.push_back({state.next_entity_id++, 0, bot.team, {12 + dx, 12 + dy},
+                                   RuneType::Water, state.next_rune_placement_order++, true});
+            run(1);
+            CHECK(state.runes.size() == 2 && state.runes[1].rune_type == RuneType::Earth);
+            run(20);
+            CHECK(state.healing_fields.size() == 1 && state.healing_fields[0].Contains(bot.pos, state.map.cell_size));
+        }
+        reset();
+        state.players[0].hp = 50;
+        state.players[0].mana = GetRuneManaCost(RuneType::Water) + GetRuneManaCost(RuneType::Earth) - 1;
+        run(1);
+        CHECK(state.runes.empty());
+
+        // With identical health and enough mana, the cost of replacing that mana
+        // changes whether a modest heal is worthwhile.
+        for (const float regen : {0.5f, 2.0f}) {
+            reset();
+            state.players[0].mana_regen_per_second = regen;
+            state.players[0].hp = Constants::kMaxHp - 14;
+            run(1);
+            CHECK(state.runes.size() == (regen > 1 ? 1u : 0u));
+        }
+
+        // Re-evaluate the patient after Water. Don't spend Earth if healing is no longer needed.
+        reset();
+        state.players[1].hp = 40;
+        run(1);
+        CHECK(state.runes.size() == 1 && state.runes.front().rune_type == RuneType::Water);
+        state.players[1].hp = Constants::kMaxHp;
+        run(70);
+        CHECK(state.healing_fields.empty() && state.runes.size() == 1);
+
+        reset();
+        state.players[0].hp = 80;
+        app.AddRegenerationStatus(state.players[0], 6, 6);
+        run(20);
+        CHECK(state.runes.empty());
+
+        reset();
+        state.players[0].hp = 50;
+        state.players[0].mana = 0;
+        SpellRuntimeMatch cast;
+        cast.spell_name = "healing_field";
+        cast.caster_team = Constants::kTeamRed;
+        cast.caster_player_id = 0;
+        cast.matched_cells = {{15, 11}, {16, 12}};
+        CHECK(app.CastHealingField(cast));
+        run(1);
+        CHECK(app.bot_director_.Bots()[0].goal.task == ai::Task::Heal);
+        run(100);
+        CHECK(app.bot_director_.Bots()[0].metrics.allied_field_buffs == 1);
+        CHECK(app.bot_director_.Bots()[0].metrics.allied_field_hp == state.players[0].hp - 50);
+        CHECK(state.players[0].hp > 50);
+        CHECK(app.bot_director_.Bots()[0].goal.task != ai::Task::Heal);
+        CHECK(state.runes.empty());
+
+        reset();
+        state.players[0].hp = 50;
+        state.players[0].mana = 0;
+        cast.caster_team = Constants::kTeamBlue;
+        CHECK(app.CastHealingField(cast));
+        cast.caster_team = Constants::kTeamRed;
+        CHECK(app.CastHealingField(cast));
+        state.match.elapsed_seconds = HealingField::kDuration - 0.1f;
+        cast.caster_team = Constants::kTeamBlue;
+        CHECK(app.CastHealingField(cast));
+        run(1);
+        CHECK(app.bot_director_.Bots()[0].goal.task != ai::Task::Heal);
     }
 
     static void CheckSprayLaneCoverage() {
@@ -797,11 +1016,13 @@ struct BotScenarioTests {
 
     static void Run() {
         CheckFireBoltTrailSpeed();
+        CheckCastleZonesAndRespawns();
         CheckWeaponDrops();
         CheckMagicWave();
         CheckKnockbackPrediction();
         CheckMapVaseDrops();
         CheckHealingField();
+        CheckBotHealing();
         CheckSprayLaneCoverage();
         CheckSprayAnimations();
         GameApp app(false, true);
@@ -881,6 +1102,9 @@ int main() {
         TestCastlePanels();
         TestCombatStats();
         TestMinimap();
+        TestWaterSampleTime();
+        TestShallowWaterTile();
+        TestHealthDamageBar();
         TestFireBoltTrail();
         TestMatchRules();
         TestChargePickup();

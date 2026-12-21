@@ -221,6 +221,39 @@ bool CollectFrameEntries(const nlohmann::json& frames_json, std::vector<ModularF
 
 }  // namespace
 
+Image LoadAsepriteTile(const std::string& json_path, const std::string& tag_name) {
+    std::ifstream input(json_path);
+    if (!input) return {};
+    try {
+        const auto json = nlohmann::json::parse(input);
+        const auto& meta = json.at("meta");
+        for (const auto& tag : meta.at("frameTags")) {
+            if (tag.value("name", "") != tag_name) continue;
+            const int index = tag.at("from").get<int>();
+            std::vector<ModularFrameEntry> frames;
+            if (!CollectFrameEntries(json.at("frames"), frames) || index < 0 || size_t(index) >= frames.size()) return {};
+            const auto& entry = *frames[index].frame_json;
+            if (entry.value("rotated", false) || entry.value("trimmed", false)) return {};
+            const auto& rect = entry.at("frame");
+            const Rectangle src{rect.at("x").get<float>(), rect.at("y").get<float>(),
+                                rect.at("w").get<float>(), rect.at("h").get<float>()};
+            const auto path = std::filesystem::path(json_path).parent_path() / meta.at("image").get<std::string>();
+            Image sheet = LoadImage(path.string().c_str());
+            if (!sheet.data) return {};
+            Image tile{};
+            if (src.x >= 0 && src.y >= 0 && src.width > 0 && src.height > 0 &&
+                src.x + src.width <= sheet.width && src.y + src.height <= sheet.height) {
+                tile = ImageFromImage(sheet, src);
+            }
+            UnloadImage(sheet);
+            return tile;
+        }
+    } catch (const nlohmann::json::exception& e) {
+        TraceLog(LOG_WARNING, "Invalid Aseprite tile %s: %s", tag_name.c_str(), e.what());
+    }
+    return {};
+}
+
 ModularCharacterAsset::~ModularCharacterAsset() { Unload(); }
 
 bool ModularCharacterAsset::LoadLayer(const std::string& layer_name, const std::string& json_path,

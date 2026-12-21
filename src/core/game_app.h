@@ -14,6 +14,8 @@
 
 #include <raylib.h>
 
+#include "render/map_water.h"
+#include "ui/health_damage_bar.h"
 #include "ai/bot_director.h"
 #include "assets/map_loader.h"
 #include "assets/composite_effects_loader.h"
@@ -78,6 +80,7 @@ class GameApp {
   private:
     friend class ai::BotDirector;
     friend class HeadlessRunner;
+    friend class WaterMapPreview;
     friend struct BotScenarioTests;
     bool headless_ = false;
     bool IsSimulationHost() const { return headless_ || network_manager_.IsHost(); }
@@ -304,7 +307,7 @@ class GameApp {
     void ApplyInventoryLayoutSync(Player& player, const ClientActionMessage& action);
     bool PendingLocalInventorySyncMatches(const Player& player) const;
     bool TryDropDraggedSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance);
-    void AddRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
+    StatusEffectInstance& AddRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
     void AddManaRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
     void AddStunnedStatus(Player& player, float duration_seconds);
     void AddFrozenStatus(Player& player, float duration_seconds);
@@ -348,7 +351,8 @@ class GameApp {
     void RenderIceWalls();
     void RenderPlayerOverlays();
     void RenderPlayerOverheadUi(const Player& player, Vector2 draw_pos);
-    void RenderOverheadResourceBar(const Rectangle& bar, float value, float max_value, Color fill_color) const;
+    void RenderOverheadResourceBar(const Rectangle& bar, float value, float max_value, Color fill_color,
+                                   float damage_edge = 0.0f) const;
     void RenderMeleeAttacks();
     void RenderGrapplingHooks();
     void RenderProjectile(const Projectile& projectile);
@@ -406,6 +410,8 @@ class GameApp {
     const ActiveModularAttackVisual* FindActiveModularAttackVisual(int player_id) const;
     float GetPlayerLockedMeleeAimRadians(const Player& player) const;
     float GetPlayerAttackVisualRotationDegrees(const Player& player) const;
+    void LoadMapGraphics();
+    void UnloadMapGraphics();
     void LoadRenderShaders();
     void UnloadRenderShaders();
     void UpdateDamageFlashVisuals(float dt);
@@ -566,7 +572,7 @@ class GameApp {
         float offset_y = 0.0f;
     };
     std::vector<PlayerAttachedAnimation> player_attached_animations_;
-    std::unordered_map<int, int> previous_player_hp_;
+    std::unordered_map<int, HealthDamageBar> health_bars_;
     std::unordered_map<int, float> player_damage_flash_remaining_;
     std::unordered_map<int, int> previous_object_hp_;
     std::unordered_map<int, float> object_damage_flash_remaining_;
@@ -806,6 +812,7 @@ class GameApp {
     bool has_shadow_layer_target_ = false;
     Shader occluder_reveal_shader_ = {};
     bool has_occluder_reveal_shader_ = false;
+    water::MapWater map_water_;
     Shader water_gradient_shader_ = {};
     bool has_water_gradient_shader_ = false;
     Shader zone_post_process_shader_ = {};

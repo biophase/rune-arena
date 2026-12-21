@@ -46,6 +46,18 @@ namespace {
 
 float ClampDt(float dt) { return std::min(dt, 0.1f); }
 
+float RespawnDelaySeconds(MatchModeType mode) {
+    return mode == MatchModeType::CastleCharge ? Constants::kCastleChargeRespawnDelaySeconds
+                                               : Constants::kRespawnDelaySeconds;
+}
+
+bool InCastleChargeRange(GridCoord cell, const CastleState& castle) {
+    const float dx = cell.x - castle.cell.x;
+    const float dy = cell.y - castle.cell.y;
+    constexpr float radius = Constants::kCastleInteractionRangeTiles;
+    return dx * dx + dy * dy <= radius * radius;
+}
+
 float ComputeDamageFlashAmount(float remaining_seconds) {
     if (remaining_seconds <= 0.0f) {
         return 0.0f;
@@ -1679,42 +1691,18 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     resolved_host_selected_map_path_ = resolved_default_map_path_;
     resolved_objects_config_path_ = ResolveRuntimePath(Constants::kObjectsConfigPath);
     resolved_composite_effects_path_ = ResolveRuntimePath(Constants::kCompositeEffectsPath);
-    resolved_sprite_metadata_path_ = ResolveRuntimePath(Constants::kSpriteMetadataPath);
-    resolved_sprite_metadata_tall_path_ = ResolveRuntimePath(Constants::kSpriteMetadataTallPath);
-    resolved_sprite_metadata_96x96_path_ = ResolveRuntimePath(Constants::kSpriteMetadata96x96Path);
-    resolved_sprite_metadata_128x128_path_ = ResolveRuntimePath(Constants::kSpriteMetadata128x128Path);
     resolved_modular_player_main_path_ = ResolveRuntimePath(Constants::kModularPlayerMainMetadataPath);
     resolved_modular_player_shadow_path_ = ResolveRuntimePath(Constants::kModularPlayerShadowMetadataPath);
     const std::string resolved_modular_player_sword_path = ResolveRuntimePath(Constants::kModularPlayerSwordMetadataPath);
     const std::string resolved_modular_player_hammer_path = ResolveRuntimePath(Constants::kModularPlayerHammerMetadataPath);
     const std::string resolved_modular_player_ghook_path = ResolveRuntimePath(Constants::kModularPlayerGhookMetadataPath);
     const std::string resolved_modular_player_fx_path = ResolveRuntimePath(Constants::kModularPlayerFxMetadataPath);
-    resolved_modular_tree_canopy_background_path_ =
-        ResolveRuntimePath(Constants::kModularTreeCanopyBackgroundMetadataPath);
-    resolved_modular_tree_trunk_path_ = ResolveRuntimePath(Constants::kModularTreeTrunkMetadataPath);
-    resolved_modular_tree_canopy_foreground_path_ =
-        ResolveRuntimePath(Constants::kModularTreeCanopyForegroundMetadataPath);
-    resolved_modular_tree_shadow_path_ = ResolveRuntimePath(Constants::kModularTreeShadowMetadataPath);
-    resolved_modular_tree_outline_mask_path_ = ResolveRuntimePath(Constants::kModularTreeOutlineMaskMetadataPath);
-    resolved_modular_tree_asset_metadata_path_ = ResolveRuntimePath(Constants::kModularTreeAssetMetadataPath);
     resolved_spell_pattern_path_ = ResolveRuntimePath(Constants::kSpellPatternPath);
     resolved_castle_level_requirements_path_ = ResolveRuntimePath(Constants::kCastleLevelRequirementsPath);
     resolved_equipment_profiles_path_ = ResolveRuntimePath(Constants::kEquipmentProfilesPath);
     resolved_hit_shapes_path_ = ResolveRuntimePath(Constants::kHitShapesPath);
     resolved_loot_tables_path_ = ResolveRuntimePath(Constants::kLootTablesPath);
     resolved_menu_background_path_ = ResolveRuntimePath(Constants::kMenuBackgroundPath);
-    resolved_occluder_reveal_shader_path_ = ResolveRuntimePath(Constants::kOccluderRevealShaderPath);
-    resolved_water_gradient_shader_path_ = ResolveRuntimePath(Constants::kWaterGradientShaderPath);
-    resolved_zone_post_process_shader_path_ = ResolveRuntimePath(Constants::kZonePostProcessShaderPath);
-    resolved_zone_fill_overlay_shader_path_ = ResolveRuntimePath(Constants::kZoneFillOverlayShaderPath);
-    resolved_zone_border_overlay_shader_path_ = ResolveRuntimePath(Constants::kZoneBorderOverlayShaderPath);
-    resolved_map_bounds_fade_shader_path_ = ResolveRuntimePath(Constants::kMapBoundsFadeShaderPath);
-    resolved_influence_zone_overlay_shader_path_ = ResolveRuntimePath(Constants::kInfluenceZoneOverlayShaderPath);
-    resolved_damage_flash_shader_path_ = ResolveRuntimePath(Constants::kDamageFlashShaderPath);
-    resolved_tree_composite_shader_path_ = ResolveRuntimePath(Constants::kTreeCompositeShaderPath);
-    resolved_tree_composite_no_reveal_shader_path_ = ResolveRuntimePath(Constants::kTreeCompositeNoRevealShaderPath);
-    resolved_tree_wind_shader_path_ = ResolveRuntimePath(Constants::kTreeWindShaderPath);
-
     objects_database_.LoadFromFile(resolved_objects_config_path_);
     composite_effects_loader_.LoadFromFile(resolved_composite_effects_path_);
 
@@ -1731,21 +1719,7 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     RefreshLobbyMapCatalog();
     SetSelectedLobbyMapIndex(lobby_selected_map_index_);
 
-    sprite_metadata_.LoadFromFile(resolved_sprite_metadata_path_);
-    sprite_metadata_tall_.LoadFromFile(resolved_sprite_metadata_tall_path_);
-    sprite_metadata_96x96_.LoadFromFile(resolved_sprite_metadata_96x96_path_);
-    sprite_metadata_128x128_.LoadFromFile(resolved_sprite_metadata_128x128_path_);
-    UnloadTextureVector(&sprite_sheet_128x128_team_variants_);
-    std::vector<std::unordered_map<ColorKey, Color>> castle_palette_maps;
-    if (BuildPaletteReplacementMaps(ResolveRuntimePath(Constants::kPlayerColorsMapPath), Constants::kTeamCount,
-                                    Constants::kTeamBlue, &castle_palette_maps)) {
-        const std::string castle_texture_path = ResolveRuntimePath(Constants::kSpriteSheet128x128TexturePath);
-        sprite_sheet_128x128_team_variants_.resize(static_cast<size_t>(Constants::kTeamCount));
-        for (int team_index = 0; team_index < Constants::kTeamCount; ++team_index) {
-            sprite_sheet_128x128_team_variants_[static_cast<size_t>(team_index)] =
-                CreateRemappedTextureVariant(castle_texture_path, castle_palette_maps[static_cast<size_t>(team_index)]);
-        }
-    }
+    LoadMapGraphics();
     ModularLayerLoadOptions modular_player_main_options;
     modular_player_main_options.generate_team_variants = true;
     modular_player_main_options.palette_map_path = ResolveRuntimePath(Constants::kPlayerColorsMapPath);
@@ -1765,14 +1739,6 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     wave_options.skip_empty_tags = true;
     modular_player_asset_.LoadLayer(kWaveFxLayer, ResolveRuntimePath(Constants::kModularPlayerWaveFxMetadataPath),
                                     wave_options);
-    modular_tree_asset_.LoadLayer("canopy_background", resolved_modular_tree_canopy_background_path_);
-    modular_tree_asset_.LoadLayer("trunk", resolved_modular_tree_trunk_path_);
-    modular_tree_asset_.LoadLayer("canopy_foreground", resolved_modular_tree_canopy_foreground_path_);
-    modular_tree_asset_.LoadLayer("shadow", resolved_modular_tree_shadow_path_);
-    if (FileExists(resolved_modular_tree_outline_mask_path_.c_str())) {
-        modular_tree_asset_.LoadLayer("outline_mask", resolved_modular_tree_outline_mask_path_);
-    }
-    LoadModularTreeAssetMetadata();
     castle_level_energy_requirements_ =
         LoadCastleLevelRequirementsOrDefault(resolved_castle_level_requirements_path_, castle_level_energy_requirements_);
     spell_patterns_.LoadFromFile(resolved_spell_pattern_path_);
@@ -1908,28 +1874,13 @@ void GameApp::Shutdown() {
     network_manager_.Stop();
     UnloadAudioAssets();
     UnloadRenderShaders();
-    sprite_metadata_.Unload();
-    sprite_metadata_tall_.Unload();
-    sprite_metadata_96x96_.Unload();
-    sprite_metadata_128x128_.Unload();
-    UnloadTextureVector(&sprite_sheet_128x128_team_variants_);
+    UnloadMapGraphics();
     modular_player_asset_.Unload();
-    modular_tree_asset_.Unload();
     if (has_menu_background_texture_) {
         UnloadTexture(menu_background_texture_);
         has_menu_background_texture_ = false;
     }
     ClearLobbyMapPreviewTexture();
-    if (has_shadow_layer_target_) {
-        UnloadRenderTexture(shadow_layer_target_);
-        shadow_layer_target_ = {};
-        has_shadow_layer_target_ = false;
-    }
-    if (has_world_layer_target_) {
-        UnloadRenderTexture(world_layer_target_);
-        world_layer_target_ = {};
-        has_world_layer_target_ = false;
-    }
     if (has_fire_spirit_trail_target_) {
         UnloadRenderTexture(fire_spirit_trail_target_);
         fire_spirit_trail_target_ = {};
@@ -1967,8 +1918,77 @@ void GameApp::Shutdown() {
     CloseWindow();
 }
 
+void GameApp::LoadMapGraphics() {
+    resolved_sprite_metadata_path_ = ResolveRuntimePath(Constants::kSpriteMetadataPath);
+    resolved_sprite_metadata_tall_path_ = ResolveRuntimePath(Constants::kSpriteMetadataTallPath);
+    resolved_sprite_metadata_96x96_path_ = ResolveRuntimePath(Constants::kSpriteMetadata96x96Path);
+    resolved_sprite_metadata_128x128_path_ = ResolveRuntimePath(Constants::kSpriteMetadata128x128Path);
+    resolved_modular_tree_canopy_background_path_ =
+        ResolveRuntimePath(Constants::kModularTreeCanopyBackgroundMetadataPath);
+    resolved_modular_tree_trunk_path_ = ResolveRuntimePath(Constants::kModularTreeTrunkMetadataPath);
+    resolved_modular_tree_canopy_foreground_path_ =
+        ResolveRuntimePath(Constants::kModularTreeCanopyForegroundMetadataPath);
+    resolved_modular_tree_shadow_path_ = ResolveRuntimePath(Constants::kModularTreeShadowMetadataPath);
+    resolved_modular_tree_outline_mask_path_ = ResolveRuntimePath(Constants::kModularTreeOutlineMaskMetadataPath);
+    resolved_modular_tree_asset_metadata_path_ = ResolveRuntimePath(Constants::kModularTreeAssetMetadataPath);
+    sprite_metadata_.LoadFromFile(resolved_sprite_metadata_path_);
+    sprite_metadata_tall_.LoadFromFile(resolved_sprite_metadata_tall_path_);
+    sprite_metadata_96x96_.LoadFromFile(resolved_sprite_metadata_96x96_path_);
+    sprite_metadata_128x128_.LoadFromFile(resolved_sprite_metadata_128x128_path_);
+    UnloadTextureVector(&sprite_sheet_128x128_team_variants_);
+    std::vector<std::unordered_map<ColorKey, Color>> castle_palette_maps;
+    if (BuildPaletteReplacementMaps(ResolveRuntimePath(Constants::kPlayerColorsMapPath), Constants::kTeamCount,
+                                    Constants::kTeamBlue, &castle_palette_maps)) {
+        const std::string castle_texture_path = ResolveRuntimePath(Constants::kSpriteSheet128x128TexturePath);
+        sprite_sheet_128x128_team_variants_.resize(static_cast<size_t>(Constants::kTeamCount));
+        for (int team_index = 0; team_index < Constants::kTeamCount; ++team_index) {
+            sprite_sheet_128x128_team_variants_[static_cast<size_t>(team_index)] =
+                CreateRemappedTextureVariant(castle_texture_path, castle_palette_maps[static_cast<size_t>(team_index)]);
+        }
+    }
+    modular_tree_asset_.LoadLayer("canopy_background", resolved_modular_tree_canopy_background_path_);
+    modular_tree_asset_.LoadLayer("trunk", resolved_modular_tree_trunk_path_);
+    modular_tree_asset_.LoadLayer("canopy_foreground", resolved_modular_tree_canopy_foreground_path_);
+    modular_tree_asset_.LoadLayer("shadow", resolved_modular_tree_shadow_path_);
+    if (FileExists(resolved_modular_tree_outline_mask_path_.c_str())) {
+        modular_tree_asset_.LoadLayer("outline_mask", resolved_modular_tree_outline_mask_path_);
+    }
+    LoadModularTreeAssetMetadata();
+}
+
+void GameApp::UnloadMapGraphics() {
+    sprite_metadata_.Unload();
+    sprite_metadata_tall_.Unload();
+    sprite_metadata_96x96_.Unload();
+    sprite_metadata_128x128_.Unload();
+    UnloadTextureVector(&sprite_sheet_128x128_team_variants_);
+    modular_tree_asset_.Unload();
+    if (has_shadow_layer_target_) {
+        UnloadRenderTexture(shadow_layer_target_);
+        shadow_layer_target_ = {};
+        has_shadow_layer_target_ = false;
+    }
+    if (has_world_layer_target_) {
+        UnloadRenderTexture(world_layer_target_);
+        world_layer_target_ = {};
+        has_world_layer_target_ = false;
+    }
+}
+
 void GameApp::LoadRenderShaders() {
     UnloadRenderShaders();
+    resolved_occluder_reveal_shader_path_ = ResolveRuntimePath(Constants::kOccluderRevealShaderPath);
+    resolved_water_gradient_shader_path_ = ResolveRuntimePath(Constants::kWaterGradientShaderPath);
+    resolved_zone_post_process_shader_path_ = ResolveRuntimePath(Constants::kZonePostProcessShaderPath);
+    resolved_zone_fill_overlay_shader_path_ = ResolveRuntimePath(Constants::kZoneFillOverlayShaderPath);
+    resolved_zone_border_overlay_shader_path_ = ResolveRuntimePath(Constants::kZoneBorderOverlayShaderPath);
+    resolved_map_bounds_fade_shader_path_ = ResolveRuntimePath(Constants::kMapBoundsFadeShaderPath);
+    resolved_influence_zone_overlay_shader_path_ = ResolveRuntimePath(Constants::kInfluenceZoneOverlayShaderPath);
+    resolved_damage_flash_shader_path_ = ResolveRuntimePath(Constants::kDamageFlashShaderPath);
+    resolved_tree_composite_shader_path_ = ResolveRuntimePath(Constants::kTreeCompositeShaderPath);
+    resolved_tree_composite_no_reveal_shader_path_ = ResolveRuntimePath(Constants::kTreeCompositeNoRevealShaderPath);
+    resolved_tree_wind_shader_path_ = ResolveRuntimePath(Constants::kTreeWindShaderPath);
+
     const auto trail_vs = ResolveRuntimePath("assets/shaders/firebolt_trail.vs");
     const auto trail_fs = ResolveRuntimePath("assets/shaders/firebolt_trail.fs");
     if (FileExists(trail_vs.c_str()) && FileExists(trail_fs.c_str())) {
@@ -1989,6 +2009,7 @@ void GameApp::LoadRenderShaders() {
         }
     }
 
+    map_water_.Load(ResolveRuntimePath("assets/shaders/water"));
     if (FileExists(resolved_water_gradient_shader_path_.c_str())) {
         water_gradient_shader_ = LoadShader(nullptr, resolved_water_gradient_shader_path_.c_str());
         has_water_gradient_shader_ = (water_gradient_shader_.id != 0);
@@ -2163,6 +2184,7 @@ void GameApp::UnloadRenderShaders() {
     }
     occluder_reveal_shader_ = {};
     has_occluder_reveal_shader_ = false;
+    map_water_.Unload();
     if (has_water_gradient_shader_) {
         UnloadShader(water_gradient_shader_);
     }
@@ -4069,6 +4091,7 @@ bool GameApp::RebuildLobbyMapPreview() {
                          static_cast<float>(preview_render_height) / std::max(1.0f, world_height));
             camera_ = preview_camera;
 
+            map_water_.Prepare(camera_, preview_render_width, preview_render_height, render_time_seconds_);
             BeginTextureMode(preview_target);
             ClearBackground(Color{12, 14, 18, 255});
             BeginMode2D(camera_);
@@ -4811,15 +4834,13 @@ void GameApp::UpdateDamageFlashVisuals(float dt) {
     seen_player_ids.reserve(state_.players.size());
     for (const Player& player : state_.players) {
         seen_player_ids.insert(player.id);
-        auto previous_it = previous_player_hp_.find(player.id);
-        if (previous_it != previous_player_hp_.end() && player.hp < previous_it->second) {
+        if (health_bars_[player.id].Observe(player.hp, render_time_seconds_)) {
             player_damage_flash_remaining_[player.id] = max_flash;
         }
-        previous_player_hp_[player.id] = player.hp;
     }
-    for (auto it = previous_player_hp_.begin(); it != previous_player_hp_.end();) {
+    for (auto it = health_bars_.begin(); it != health_bars_.end();) {
         if (seen_player_ids.count(it->first) == 0) {
-            it = previous_player_hp_.erase(it);
+            it = health_bars_.erase(it);
         } else {
             ++it;
         }
@@ -5530,6 +5551,7 @@ bool GameApp::BeginHostSimulation(uint32_t seed) {
         return false;
     }
     InitializeCastlesFromSpawnPoints();
+    RebuildInfluenceZones();
 
     for (size_t i = 0; i < state_.players.size(); ++i) {
         const CastleState* team_castle = FindCastleByTeam(state_.players[i].team);
@@ -6164,7 +6186,6 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         rune.castle_charge_elapsed_seconds = rune_snapshot.castle_charge_elapsed_seconds;
         state_.runes.push_back(rune);
     }
-    RebuildInfluenceZones();
     if (!network_manager_.IsHost()) {
         for (const auto& rune : state_.runes) {
             const bool is_new_rune = previous_rune_ids.find(rune.id) == previous_rune_ids.end();
@@ -6638,6 +6659,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         castle.charge_port_offset_y = castle_snapshot.charge_port_offset_y;
         state_.castles.push_back(castle);
     }
+    RebuildInfluenceZones();
     if (state_.match.mode_type == MatchModeType::CastleCharge) CastleChargeMode::RecordProgress(state_);
     if (!network_manager_.IsHost() && sfx_castle_level_up_.loaded) {
         for (const auto& castle : state_.castles) {
@@ -7480,6 +7502,7 @@ void GameApp::UpdateRespawns(float dt) {
         player.awaiting_respawn = false;
         player.alive = true;
         player.hp = Constants::kMaxHp;
+        player.mana = player.max_mana * 0.5f;
         player.vel = {0.0f, 0.0f};
         player.rune_placing_mode = false;
         player.melee_active_remaining = 0.0f;
@@ -7520,7 +7543,14 @@ void GameApp::UpdatePlayerStatusEffects(Player& player, float dt) {
                 const int whole_heal = static_cast<int>(std::floor(status.accumulated_magnitude + 0.0001f));
                 if (whole_heal > 0) {
                     status.accumulated_magnitude -= static_cast<float>(whole_heal);
+                    const int before = player.hp;
                     ApplyImmediateHeal(player, whole_heal);
+                    if (status.source_id >= 0) {
+                        if (auto* stats = bot_director_.Stats(player.id)) {
+                            stats->field_hp += player.hp - before;
+                            if (status.source_owner_player_id != player.id) stats->allied_field_hp += player.hp - before;
+                        }
+                    }
                 }
                 break;
             }
@@ -8681,7 +8711,7 @@ bool GameApp::PendingLocalInventorySyncMatches(const Player& player) const {
            player.item_slot_cooldown_total == pending.item_slot_cooldown_total;
 }
 
-void GameApp::AddRegenerationStatus(Player& player, float duration_seconds, float amount_per_second) {
+StatusEffectInstance& GameApp::AddRegenerationStatus(Player& player, float duration_seconds, float amount_per_second) {
     StatusEffectInstance status;
     status.type = StatusEffectType::Regeneration;
     status.remaining_seconds = std::max(0.0f, duration_seconds);
@@ -8691,7 +8721,7 @@ void GameApp::AddRegenerationStatus(Player& player, float duration_seconds, floa
     status.visible = true;
     status.is_buff = true;
     status.composite_effect_id = "heal_effect";
-    player.status_effects.push_back(status);
+    return player.status_effects.emplace_back(std::move(status));
 }
 
 void GameApp::AddManaRegenerationStatus(Player& player, float duration_seconds, float amount_per_second) {
@@ -9824,7 +9854,7 @@ void GameApp::HandlePlayerDeath(Player& victim, int killer_player_id, bool count
     victim.alive = false;
     victim.hp = 0;
     victim.awaiting_respawn = true;
-    victim.respawn_remaining = Constants::kRespawnDelaySeconds;
+    victim.respawn_remaining = RespawnDelaySeconds(state_.match.mode_type);
     SetPlayerRuneChargeCount(victim, RuneType::Catalyst, 0);
     victim.rune_placing_mode = false;
     victim.melee_active_remaining = 0.0f;
@@ -10145,7 +10175,6 @@ void GameApp::UpdateCastles(float dt) {
         RefreshCastleDerivedState(castle);
     }
 
-    const float charge_radius_world = Constants::kCastleInteractionRangeTiles * static_cast<float>(state_.map.cell_size);
     const double energy_per_second = static_cast<double>(Constants::kCastleChargeEnergyPerRune) /
                                      Constants::kCastleChargeDurationSeconds;
 
@@ -10162,9 +10191,8 @@ void GameApp::UpdateCastles(float dt) {
             rune.castle_charging = false;
             rune.castle_id = -1;
             rune.castle_charge_elapsed_seconds = 0.0f;
-            const Vector2 rune_world = CellToWorldCenter(rune.cell);
             for (auto& castle : state_.castles) {
-                if (Vector2Distance(rune_world, CellToWorldCenter(castle.cell)) <= charge_radius_world) {
+                if (InCastleChargeRange(rune.cell, castle)) {
                     if (auto* stats = bot_director_.Stats(rune.owner_player_id)) ++stats->deposits;
                     rune.castle_charging = true;
                     rune.castle_id = castle.id;
@@ -10371,24 +10399,36 @@ void GameApp::RebuildInfluenceZones() {
     }
 
     std::vector<InfluenceZoneCell> rebuilt_zones;
+    std::vector<int> cell_indices(static_cast<size_t>(state_.map.width) * state_.map.height, -1);
+    auto claim = [&](GridCoord cell, int team, int rune_id) {
+        if (!state_.map.IsInside(cell)) return;
+        int& index = cell_indices[cell.y * state_.map.width + cell.x];
+        if (index < 0) {
+            index = static_cast<int>(rebuilt_zones.size());
+            rebuilt_zones.push_back({rune_id, team, cell});
+        } else if (rune_id >= 0) {
+            rebuilt_zones[index] = {rune_id, team, cell};
+        }
+    };
+
+    // First castle in range receives the charge. Runes can contest this base layer as usual.
+    constexpr int radius = static_cast<int>(Constants::kCastleInteractionRangeTiles);
+    for (const auto& castle : state_.castles) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            for (int dx = -radius; dx <= radius; ++dx) {
+                const GridCoord cell{castle.cell.x + dx, castle.cell.y + dy};
+                if (InCastleChargeRange(cell, castle)) claim(cell, castle.team, -1);
+            }
+        }
+    }
+
     for (const auto& rune : state_.runes) {
         if (!rune.active || !rune.creates_influence_zone) {
             continue;
         }
         for (int dy = -1; dy <= 1; ++dy) {
             for (int dx = -1; dx <= 1; ++dx) {
-                const GridCoord cell = {rune.cell.x + dx, rune.cell.y + dy};
-                if (!state_.map.IsInside(cell)) {
-                    continue;
-                }
-                auto it = std::find_if(rebuilt_zones.begin(), rebuilt_zones.end(),
-                                       [&](const InfluenceZoneCell& zone) { return zone.cell == cell; });
-                if (it != rebuilt_zones.end()) {
-                    it->team = rune.owner_team;
-                    it->source_rune_id = rune.id;
-                } else {
-                    rebuilt_zones.push_back(InfluenceZoneCell{rune.id, rune.owner_team, cell});
-                }
+                claim({rune.cell.x + dx, rune.cell.y + dy}, rune.owner_team, rune.id);
             }
         }
     }
@@ -10569,7 +10609,7 @@ void GameApp::UpdateProjectiles(float dt) {
             projectile.distance_to_fire_emitter -= Vector2Length(step);
             if (projectile.distance_to_fire_emitter <= 0.0f) {
                 projectile.animation_key = "hotEarth_projectile";
-                projectile.damage = 8;
+                projectile.damage = Constants::kHotEarthShotDamage;
             }
         }
 
@@ -13044,6 +13084,8 @@ void GameApp::RenderWorld() {
         return;
     }
 
+    map_water_.Prepare(camera_, world_layer_target_.texture.width, world_layer_target_.texture.height,
+                       render_time_seconds_);
     BeginTextureMode(world_layer_target_);
     ClearBackground(BLANK);
 
@@ -15291,7 +15333,12 @@ void GameApp::RenderMap() {
     const bool has_water_animation = has_texture && sprite_metadata_.HasAnimation("tile_water");
     const bool has_stone_dual_grid = has_texture && sprite_metadata_.HasDualGridAnimation("stone_tiles");
     const bool has_stone_animation = has_texture && sprite_metadata_.HasAnimation("stone_tiles");
-    if (has_water_gradient_shader_) {
+    const bool procedural_water = map_water_.Ready() && has_grass_dual_grid;
+    if (procedural_water) {
+        const float cell = static_cast<float>(state_.map.cell_size);
+        // The dual grid starts half a tile in. Stone, land and foam still draw over the water.
+        map_water_.Draw({0.5f * cell, 0.5f * cell, state_.map.width * cell, state_.map.height * cell});
+    } else if (has_water_gradient_shader_) {
         const float screen_height = static_cast<float>(GetRenderHeight());
         const float gradient_start[4] = {
             static_cast<float>(Constants::kWaterOverlayStartR) / 255.0f,
@@ -15326,6 +15373,7 @@ void GameApp::RenderMap() {
                 const TerrainCorners corners = GetTerrainCorners(state_.map, x, y);
                 const int mask = corners.TransitionMask();
                 Rectangle src = {};
+                if (procedural_water && !corners.UseStoneBase()) continue;
                 if (corners.UseStoneBase() && has_stone_dual_grid &&
                     sprite_metadata_.GetDualGridFrame("stone_tiles", mask, render_time_seconds_,
                                                       SpriteFrameLayer::Background, src)) {
@@ -15370,7 +15418,7 @@ void GameApp::RenderMap() {
         }
     }
 
-    if (has_water_gradient_shader_) {
+    if (!procedural_water && has_water_gradient_shader_) {
         EndShaderMode();
     }
 
@@ -15793,21 +15841,30 @@ void GameApp::RenderPlayerOverlays() {
     }
 }
 
-void GameApp::RenderOverheadResourceBar(const Rectangle& bar, float value, float max_value, Color fill_color) const {
+namespace {
+void DrawResourceFill(Rectangle bar, float value, float maximum, Color color, float damage_edge) {
+    if (maximum <= 0.0f) return;
+    const auto width = [&](float amount) {
+        return std::roundf(bar.width * std::clamp(amount / maximum, 0.0f, 1.0f));
+    };
+    const float filled = width(value);
+    if (filled > 0) DrawRectangleRec({bar.x, bar.y, filled, bar.height}, color);
+    if (damage_edge > value) {
+        const float lost = width(damage_edge) - filled;
+        if (lost > 0) DrawRectangleRec({bar.x + filled, bar.y, lost, bar.height}, WHITE);
+    }
+}
+}  // namespace
+
+void GameApp::RenderOverheadResourceBar(const Rectangle& bar, float value, float max_value, Color fill_color,
+                                        float damage_edge) const {
     const Color bar_missing = {static_cast<unsigned char>(Constants::kPlayerHealthBarMissingR),
                                static_cast<unsigned char>(Constants::kPlayerHealthBarMissingG),
                                static_cast<unsigned char>(Constants::kPlayerHealthBarMissingB), 255};
     const Rectangle snapped_bar = SnapRect(bar);
     DrawRectangleRec(snapped_bar, bar_missing);
 
-    const float ratio = (max_value > 0.0f) ? std::clamp(value / max_value, 0.0f, 1.0f) : 0.0f;
-    if (ratio > 0.0f) {
-        Rectangle fill = snapped_bar;
-        fill.width = std::roundf(fill.width * ratio);
-        if (fill.width > 0.0f) {
-            DrawRectangleRec(fill, fill_color);
-        }
-    }
+    DrawResourceFill(snapped_bar, value, max_value, fill_color, damage_edge);
     DrawRectangleLinesEx(snapped_bar, 1.0f, BLACK);
 }
 
@@ -15822,7 +15879,7 @@ void GameApp::RenderPlayerOverheadUi(const Player& player, Vector2 draw_pos) {
                                 health_bar.height};
 
     RenderOverheadResourceBar(health_bar, static_cast<float>(player.hp), static_cast<float>(Constants::kMaxHp),
-                              TeamUiColor(player.team));
+                              TeamUiColor(player.team), health_bars_[player.id].Edge(render_time_seconds_));
     RenderOverheadResourceBar(mana_bar, player.mana, player.max_mana,
                               Color{static_cast<unsigned char>(Constants::kHudManaBarR),
                                     static_cast<unsigned char>(Constants::kHudManaBarG),
@@ -16211,15 +16268,10 @@ void GameApp::RenderBottomHud() {
     DrawRectangleLinesEx(panel, std::max(1.0f, scale), Color{70, 82, 104, 255});
 
     auto draw_bar = [&](float x, float y, float width, float height, float value, float max_value, Color fill_color,
-                        const char* label) {
+                        const char* label, float damage_edge = 0.0f) {
         const Rectangle bg = {x, y, width, height};
         DrawRectangleRec(bg, Color{66, 72, 82, 255});
-        const float ratio = (max_value > 0.0f) ? std::clamp(value / max_value, 0.0f, 1.0f) : 0.0f;
-        Rectangle fill = bg;
-        fill.width = std::roundf(fill.width * ratio);
-        if (fill.width > 0.0f) {
-            DrawRectangleRec(fill, fill_color);
-        }
+        DrawResourceFill(bg, value, max_value, fill_color, damage_edge);
         DrawRectangleLinesEx(bg, std::max(1.0f, scale * 0.6f), Color{16, 18, 24, 255});
         const int font_size = static_cast<int>(std::roundf(8.0f * scale));
         const int text_width = MeasureText(label, font_size);
@@ -16234,7 +16286,8 @@ void GameApp::RenderBottomHud() {
              Color{static_cast<unsigned char>(Constants::kPlayerHealthBarFillR),
                    static_cast<unsigned char>(Constants::kPlayerHealthBarFillG),
                    static_cast<unsigned char>(Constants::kPlayerHealthBarFillB), 255},
-             TextFormat("%d / %d", local_player->hp, Constants::kMaxHp));
+             TextFormat("%d / %d", local_player->hp, Constants::kMaxHp),
+             health_bars_[local_player->id].Edge(render_time_seconds_));
     draw_bar(hud_x + 12.0f * scale, hud_y + 18.0f * scale, panel_width - 24.0f * scale,
              Constants::kHudBarHeight * scale,
              local_player->mana, local_player->max_mana,
@@ -17470,7 +17523,7 @@ float GameApp::ResolvePlayerModularTime(const Player& player) const {
     if (!player.alive) {
         // GetFrame loops at the tag duration. Hold the final pose until respawn.
         const float duration = modular_player_asset_.GetTagDurationSeconds("main", kWizardDeathTag);
-        const float elapsed = Constants::kRespawnDelaySeconds - player.respawn_remaining;
+        const float elapsed = RespawnDelaySeconds(state_.match.mode_type) - player.respawn_remaining;
         return std::clamp(elapsed, 0.0f, std::nextafter(duration, 0.0f));
     }
     if (const auto active_it = active_modular_attack_visuals_.find(player.id);

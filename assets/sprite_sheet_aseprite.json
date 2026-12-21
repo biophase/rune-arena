@@ -5049,8 +5049,8 @@
    }
  },
  "meta": {
-  "app": "https://www.aseprite.org/",
-  "version": "1.3.17-arm64",
+  "app": "http://www.aseprite.org/",
+  "version": "1.3.18.7-x64",
   "image": "sprite_sheet.png",
   "format": "RGBA8888",
   "size": { "w": 128, "h": 5056 },
@@ -5172,7 +5172,8 @@
    { "name": "earth_projectile", "from": 585, "to": 592, "direction": "forward", "color": "#000000ff" },
    { "name": "hotEarth_projectile", "from": 594, "to": 601, "direction": "forward", "color": "#000000ff" },
    { "name": "earth_projectile_born_overlay", "from": 603, "to": 607, "direction": "forward", "color": "#000000ff" },
-   { "name": "healing_field_pillar", "from": 609, "to": 621, "direction": "forward", "color": "#000000ff" }
+   { "name": "healing_field_pillar", "from": 609, "to": 621, "direction": "forward", "color": "#000000ff" },
+   { "name": "shallow_water", "from": 623, "to": 623, "direction": "forward", "color": "#000000ff" }
   ],
   "layers": [
    { "name": "glow/shadow", "opacity": 36, "blendMode": "normal" },

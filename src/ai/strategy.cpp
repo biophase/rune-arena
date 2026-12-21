@@ -128,6 +128,10 @@ void BotDirector::Decide(const GameApp& game, Brain& b, const Player& p, const P
         b.extra_charge_altar = -1;
         return move_to({Task::Deliver, base, home->id});
     };
+    const auto heal = [&] {
+        const auto order = SeekHealing(game, b, p, enemy);
+        return order.task == Task::Heal ? move_to(order) : Status::Failure;
+    };
     const auto recover = [&] {
         if (!enemy || p.hp > Constants::kMaxHp * b.traits.retreat || enemy->hp <= p.hp ||
             Vector2Distance(p.pos, enemy->pos) >= 3.2f * tile || !p.weapon_slots[0].empty()) {
@@ -181,12 +185,13 @@ void BotDirector::Decide(const GameApp& game, Brain& b, const Player& p, const P
         b.area = {};
         b.seek_cast_until = 0;
     }
-    Selector(escape, area_spell, seek_cast, deliver, recover, [&] { return move_to(ChooseGoal(game, b, p, enemy)); });
+    Selector(escape, area_spell, seek_cast, deliver, heal, recover, [&] { return move_to(ChooseGoal(game, b, p, enemy)); });
 
     if (!input.primary_pressed) b.aim = enemy ? enemy->pos : b.goal.point;
     for (size_t i = 0; i < p.item_slots.size(); ++i) {
         if (p.item_slot_counts[i] <= 0 || p.item_slot_cooldown_remaining[i] > 0) continue;
-        if ((p.item_slots[i] == "health_small" && p.hp < Constants::kMaxHp * 0.7f) ||
+        if ((p.item_slots[i] == "health_small" && p.hp < Constants::kMaxHp * 0.7f &&
+             (b.goal.task != Task::Heal || p.hp <= Constants::kMaxHp * b.traits.retreat)) ||
             (p.item_slots[i] == "mana_small" && p.mana < p.max_mana * 0.45f)) {
             input.request_item_id = p.item_slots[i];
             break;
