@@ -1,5 +1,6 @@
 {
   "texture": "sprite_sheet_32x64.png",
+  "modular_sheets": ["water_plants_modular/exports/water_plants_32x64-plants.json"],
   "cell_width": 32,
   "cell_height": 64,
   "num_columns" : 4,

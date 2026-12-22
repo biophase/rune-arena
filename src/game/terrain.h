@@ -1,8 +1,40 @@
 #pragma once
 
 #include <algorithm>
+#include <vector>
 
+#include "core/constants.h"
 #include "game/game_types.h"
+
+// Depth is a visual layer. Both water types use the same 32px collision terrain.
+struct WaterFloorGrid {
+    static constexpr int pixels = Constants::kWaterFloorPixels;
+    static_assert(pixels > 0 && pixels % Constants::kRuneCellSize == 0);
+    static constexpr int step = pixels / Constants::kRuneCellSize;
+    static constexpr int Blocks(int cells) { return (cells + step - 1) / step; }
+
+    int width = 0, height = 0;
+    std::vector<unsigned char> deep;
+
+    void Mark(int cols, int rows, int x, int y) {
+        if (deep.empty()) {
+            width = Blocks(cols);
+            height = Blocks(rows);
+            deep.resize(width * height);
+        }
+        deep[(y / step) * width + x / step] = 1;
+    }
+
+    // The exported frames count clockwise from top left, with bits for shallow corners.
+    int Mask(int x, int y) const {
+        if (deep.empty()) return 15;
+        const auto shallow = [&](int col, int row) {
+            return !deep[std::clamp(row, 0, height - 1) * width + std::clamp(col, 0, width - 1)];
+        };
+        return shallow(x, y) | (shallow(x + 1, y) << 1) |
+               (shallow(x + 1, y + 1) << 2) | (shallow(x, y + 1) << 3);
+    }
+};
 
 // Terrain layers share a four-corner mask, with the last row/column repeated at map edges.
 struct TerrainCorners {

@@ -12,7 +12,35 @@ cmake --build build --target water_demo
 
 The demo opens on Twinlane using the live game preset. The game renderer draws the terrain, foliage, objects and shadows without running a match. Drag the map or use the arrow keys to pan, scroll over the map to zoom, and press Home to restore the starting view.
 
-Click **Twinlane** or **Water only**, or press M, to switch backgrounds while keeping your settings. Launch with `--plane` to start on the open surface. D restores the same saved defaults in either view. Edits stay in the demo.
+Click **Twinlane**, **Water only** or **Plants** to switch backgrounds while keeping your water settings. M switches between the map and open water. P opens the pond. Launch with `--plane` to start on the open surface. D restores defaults. Edits stay in the demo.
+
+In Twinlane, press **Space** to freeze the map and **F8** to compare original and projected scenery shadows. Projected scenery shadows are on by default. Launch with `--original-shadows` to capture the original version. Shadows ease down to a 16-pixel offset over the first eight pixels of water. The shoreline mask prevents the land shadow from repeating below the bank.
+
+Press **F9** on Twinlane to compare caustics in shade while keeping the shadows
+visible. Dimming starts enabled. Use `--no-shadow-caustics` for a capture with
+full light. At full coverage, trees transmit about 25% of the caustic light
+and solid scenery about 10%. The water pass reuses the bloom scratch texture
+to draw the rippled silhouettes before shading. It scales only the caustic
+light before bloom and skips the mask when no scenery shadows reach water.
+
+## Plant contact study
+
+Run `./build/water_demo --plants` to see the 24 plants over the game's shallow water. Hold **B** for the original sprites, press **F** to toggle foam or **S** to toggle shadows. Press **Space** to freeze time and compare the same frame. Scroll to zoom, drag to pan, and press **Home** to fit the pond. R reloads the shaders and modular sheets in `assets/water_plants_modular/exports/`.
+
+The demo builds a distance field from each plant's opaque pixels. Floating leaves use their outline, stems use their bottom rows, and submerged fronds cast faint shadows without surface foam. Small glints and expanding arcs follow that field. The plant's silhouette also projects up and right like the tree canopies with extra displacement for taller stems. The shader softens and distorts that shadow. This approximates a shallow floor of constant depth. The overlay darkens the rendered water including its caustics.
+
+**Reach** changes how far ripples travel. **Motion** sets the speed of both effects. **Offset** moves the projected shadows and **Refraction** changes their wobble. Effects run at 320×192 regardless of window size and share the water update rate. The demo caches the mask until reload and the overlay between updates. Wind bends upright plants by up to two pixels at the tips. Their bases stay fixed. Hold **B** to stop the sway and hide contacts.
+
+[Open the layered Aseprite example](../assets/water_plants_modular/water-contacts.aseprite) to inspect the two transparent effects separately. It has a four-column grid of 80×80 cells and a six-second loop at 10 fps. Rows contain pads and lotuses, other floating plants, duckweed and pollen, tall reeds and flowers, shorter shore plants, then submerged grasses. This sample is independent of the live shader.
+
+For a fixed-time comparison, run
+
+```sh
+./build/water_demo --plants --clean --time 2 --capture after.png
+./build/water_demo --plants --clean --time 2 --no-foam --no-shadows --capture before.png
+```
+
+## Capture options
 
 For a repeatable comparison, capture the same time with different options. Captures use a hidden window and still need a working display.
 
@@ -37,7 +65,7 @@ Drag a slider or scroll over it. Hold left Shift while scrolling for finer adjus
 
 ## Shallow water texture
 
-The game and both previews load the first frame tagged `shallow_water` in `assets/sprite_sheet_aseprite.json`. The 32 × 32 tile repeats once per terrain tile, anchored in world space. Its RGB values feed the same shading and tone mapping as the color sliders. The final pixel size and caustics can soften its fine details.
+The game and all previews load the first frame tagged `shallow_water` in `assets/sprite_sheet_aseprite.json`. The 32 × 32 tile repeats once per terrain tile, anchored in world space. Its RGB values feed the same shading and tone mapping as the color sliders. The final pixel size and caustics can soften its fine details.
 
 **Texture mix** blends the Base RGB sliders (0) with the painted tile (1, the default). Press T to compare the two or start with `--solid`. Transparent pixels and missing tiles use the solid color. For a clear view of the artwork, set Gain and noise Strength to zero, then set Pixel size to 5 in Twinlane.
 
@@ -68,6 +96,6 @@ Two octaves evaluate 54 candidate points per water pixel. Set Detail to zero to 
 
 ## In-game scale
 
-The game and study share the shaders in `assets/shaders/water/` and the HDR passes in `src/render/water_pipeline.cpp`. The game uses a flat, world-aligned surface. The game and both demo views share the defaults in `src/render/water_pipeline.h`. Increasing scale makes the web finer.
+The game and study share the shaders in `assets/shaders/water/` and the HDR passes in `src/render/water_pipeline.cpp`. The game uses a flat, world-aligned surface. The game and all demo views share the defaults in `src/render/water_pipeline.h`. Increasing scale makes the web finer.
 
 Five study pixels map to one world pixel. At scale 1.40 the primary cell spacing is about 11 world pixels, or 22 screen pixels at normal zoom. At the saved Pixel size of 6, each water texel spans 1.2 sprite pixels (2.4 screen pixels on average at normal zoom). Set Pixel size to 5 for exact sprite-pixel alignment. Each texel uses four field samples and a reduced-resolution bloom pass. The block grid stays fixed on the map when the camera moves. If the shaders or HDR targets are unavailable, the game falls back to the original animated tiles.

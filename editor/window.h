@@ -10,6 +10,8 @@
 #include "assets/modular_character_asset.h"
 #include "assets/sprite_metadata.h"
 #include "document.h"
+#include "render/map_water.h"
+#include "render/static_shadows.h"
 
 namespace editor {
 namespace fs = std::filesystem;
@@ -47,6 +49,10 @@ class Window {
     fs::path root_;
     SpriteMetadataLoader base_, tall_, large_;
     ModularCharacterAsset tree_;
+    StaticShadows static_shadows_;
+    water::MapWater water_;
+    WaterFloorGrid depth_;
+    size_t depth_version_ = 0;
     Vector2 tree_anchor_{};
     std::map<Asset, Rectangle> thumbnails_;
 
@@ -54,6 +60,8 @@ class Window {
     Tool tool_ = Tool::Brush;
     int radius_ = 0;
     bool mirror_x_ = false, mirror_y_ = false, grid_ = false, show_objects_ = true;
+    bool depth_grid_ = true;
+    bool& ActiveGrid() { return brush_->IsDeepWater() ? depth_grid_ : grid_; }
     Rectangle canvas_{};
     Camera2D camera_{};
     RenderTexture2D scene_{};
@@ -108,9 +116,10 @@ class Window {
     void Stroke(GridCoord cell);
     void FinishStroke();
     void DrawBoard();
-    void RenderScene();
+    void PrepareSceneryShadows(float time);
+    void RenderScene(float time);
     void DrawOverview(Rectangle rect);
-    void DrawTerrain(TerrainCorners corners, Rectangle dst, float time) const;
+    void DrawTerrain(TerrainCorners corners, Rectangle dst, float time, bool draw_water = true) const;
     const SpriteMetadataLoader& Sheet(SpriteSheetType type) const;
     void DrawTree(Rectangle dst, float time, Color tint = WHITE) const;
     void Preview(Asset asset, Rectangle box);

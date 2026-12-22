@@ -5,11 +5,60 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
 namespace {
+
+// Pack untrimmed Aseprite frames after the authored rows. Keep original UVs
+// intact and center smaller art (e.g. duckweed) without stretching it.
+void AppendModularSheet(const std::filesystem::path& path, Image& atlas, int cell_w, int cell_h,
+                        int columns, nlohmann::json& animations) {
+    std::ifstream input(path);
+    if (!input || columns <= 0 || cell_w <= 0 || cell_h <= 0)
+        throw std::runtime_error("Invalid modular sheet " + path.string());
+    const auto json = nlohmann::json::parse(input);
+    const auto& meta = json.at("meta");
+    const auto& frames = json.at("frames");
+    const int row = atlas.height / cell_h;
+    for (const auto& tag : meta.at("frameTags")) {
+        const auto name = tag.at("name").get<std::string>();
+        const int from = tag.at("from"), to = tag.at("to");
+        if (animations.contains(name) || from < 0 || from > to || to >= int(frames.size()))
+            throw std::runtime_error("Invalid or duplicate modular tag " + name);
+        auto& facing = animations[name]["facings"]["default"];
+        for (int i = from; i <= to; ++i) facing["frames"].push_back({row + i / columns, i % columns});
+        facing["fps"] = 1000.f / std::max(1, frames.at(from).value("duration", 100));
+    }
+    if (!atlas.data) return; // Headless consumers only need animation metadata.
+    const int width = meta.at("size").at("w"), height = meta.at("size").at("h");
+    std::vector<Rectangle> sources;
+    for (const auto& frame : frames) {
+        const auto& r = frame.at("frame");
+        Rectangle src{r.at("x"), r.at("y"), r.at("w"), r.at("h")};
+        if (frame.value("rotated", false) || frame.value("trimmed", false) ||
+            src.x < 0 || src.y < 0 || src.width <= 0 || src.height <= 0 || src.width > cell_w ||
+            src.height > cell_h || src.x + src.width > width || src.y + src.height > height)
+            throw std::runtime_error("Invalid frame in " + path.string());
+        sources.push_back(src);
+    }
+    Image sheet = LoadImage((path.parent_path() / meta.at("image").get<std::string>()).string().c_str());
+    if (!sheet.data || sheet.width != width || sheet.height != height || atlas.width != columns * cell_w ||
+        atlas.height != row * cell_h) {
+        UnloadImage(sheet);
+        throw std::runtime_error("Invalid dimensions for " + path.string());
+    }
+    ImageResizeCanvas(&atlas, atlas.width, (row + (int(sources.size()) + columns - 1)/columns)*cell_h, 0, 0, BLANK);
+    for (int i = 0; i < int(sources.size()); ++i) {
+        const Rectangle src = sources[i];
+        const float x = i % columns * cell_w + (cell_w - src.width)/2;
+        const float y = (row + i / columns) * cell_h + (cell_h - src.height)/2;
+        ImageDraw(&atlas, sheet, src, {x,y,src.width,src.height}, WHITE);
+    }
+    UnloadImage(sheet);
+}
 
 void ParseFrameList(const nlohmann::json& json_node, const char* key, int cell_width, int cell_height, int num_columns,
                     int num_rows, const char* animation_name, const char* variant_name,
@@ -216,20 +265,33 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_
     num_columns_ = json.value("num_columns", 0);
 
     // Spell, wall and attack durations use frame counts even without a graphics context.
+    const std::filesystem::path json_file_path(json_path);
+    Image source_image{};
     if (load_textures) {
-        const std::filesystem::path json_file_path(json_path);
         const std::filesystem::path texture_path =
             json_file_path.parent_path() / json.value("texture", std::string("sprite_sheet.png"));
 
-        Image source_image = LoadImage(texture_path.string().c_str());
+        source_image = LoadImage(texture_path.string().c_str());
         if (source_image.data == nullptr) {
             TraceLog(LOG_ERROR, "Failed to load sprite sheet image: %s", texture_path.string().c_str());
             return false;
         }
-
+    }
+    try {
+        if (json.contains("modular_sheets")) {
+            for (const auto& path : json.at("modular_sheets"))
+                AppendModularSheet(json_file_path.parent_path() / path.get<std::string>(), source_image,
+                                   cell_width_, cell_height_, num_columns_, json.at("animations"));
+        }
+    } catch (const std::exception& e) {
+        TraceLog(LOG_ERROR, "Modular sprites: %s", e.what());
+        UnloadImage(source_image);
+        return false;
+    }
+    if (load_textures) {
         texture_ = LoadTextureFromImage(source_image);
         if (texture_.id == 0) {
-            TraceLog(LOG_ERROR, "Failed to create sprite sheet texture: %s", texture_path.string().c_str());
+            TraceLog(LOG_ERROR, "Failed to create sprite sheet texture: %s", json_path.c_str());
             UnloadImage(source_image);
             return false;
         }

@@ -30,7 +30,8 @@ bool AreEqual(const PlayerSnapshot& a, const PlayerSnapshot& b) {
            a.kills == b.kills && a.deaths == b.deaths && a.assists == b.assists &&
            a.castle_energy == b.castle_energy && a.alive == b.alive &&
            a.facing == b.facing && a.action_state == b.action_state &&
-           a.melee_active_remaining == b.melee_active_remaining && a.rune_placing_mode == b.rune_placing_mode &&
+           a.melee_active_remaining == b.melee_active_remaining &&
+           a.melee_cooldown_remaining == b.melee_cooldown_remaining && a.rune_placing_mode == b.rune_placing_mode &&
            a.selected_rune_slot == b.selected_rune_slot &&
            a.selected_rune_type == b.selected_rune_type &&
            a.rune_slots == b.rune_slots &&

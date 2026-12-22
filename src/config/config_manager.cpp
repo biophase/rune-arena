@@ -45,8 +45,6 @@ bool ConfigManager::Load(UserSettings& settings) const {
     settings.show_fps = json.value("show_fps", settings.show_network_debug_panel);
     settings.show_collision_shapes = json.value("show_collision_shapes", settings.show_collision_shapes);
     settings.show_trail_geometry = json.value("show_trail_geometry", settings.show_trail_geometry);
-    settings.auto_pick_replace_equipment =
-        json.value("auto_pick_replace_equipment", settings.auto_pick_replace_equipment);
     settings.hide_own_influence_zones = json.value("hide_own_influence_zones", settings.hide_own_influence_zones);
     settings.enable_influence_zone_system =
         json.value("enable_influence_zone_system", settings.enable_influence_zone_system);
@@ -79,7 +77,6 @@ bool ConfigManager::Save(const UserSettings& settings) const {
     json["show_fps"] = settings.show_fps;
     json["show_collision_shapes"] = settings.show_collision_shapes;
     json["show_trail_geometry"] = settings.show_trail_geometry;
-    json["auto_pick_replace_equipment"] = settings.auto_pick_replace_equipment;
     json["hide_own_influence_zones"] = settings.hide_own_influence_zones;
     json["enable_influence_zone_system"] = settings.enable_influence_zone_system;
     json["lobby_zone_enabled"] = settings.lobby_zone_enabled;

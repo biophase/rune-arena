@@ -48,6 +48,7 @@ class ModularCharacterAsset {
     bool IsLoaded() const;
     bool HasLayer(const std::string& layer_name) const;
     bool HasTag(const std::string& layer_name, const std::string& tag_name) const;
+    const ModularFrameRange* FindTag(const std::string& layer_name, const std::string& tag_name) const;
     const Texture2D* GetLayerTexture(const std::string& layer_name, int team_index = -1) const;
     Rectangle GetFrame(const std::string& layer_name, const std::string& tag_name, float time_seconds) const;
     float GetTagDurationSeconds(const std::string& layer_name, const std::string& tag_name) const;
@@ -60,7 +61,6 @@ class ModularCharacterAsset {
 
   private:
     const ModularLayerAsset* FindLayer(const std::string& layer_name) const;
-    const ModularFrameRange* FindTag(const std::string& layer_name, const std::string& tag_name) const;
 
     std::unordered_map<std::string, ModularLayerAsset> layers_;
 };

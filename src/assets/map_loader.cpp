@@ -38,6 +38,7 @@ void ResetMapData(int width, int height, MapData& out_map) {
     out_map.width = width;
     out_map.height = height;
     out_map.cell_size = Constants::kRuneCellSize;
+    out_map.water_floor = {};
     out_map.tiles.assign(static_cast<size_t>(out_map.width * out_map.height), TileType::Unknown);
     out_map.decorations.assign(static_cast<size_t>(out_map.width * out_map.height), "");
     out_map.object_seeds.clear();
@@ -71,6 +72,7 @@ bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects
                 if (proto != nullptr) {
                     if (proto->type == ObjectType::Terrain) {
                         tile = proto->terrain_tile;
+                        if (proto->IsDeepWater()) out_map.water_floor.Mark(out_map.width, out_map.height, x, y);
                     } else {
                         tile = proto->has_terrain_tile_override ? proto->terrain_tile : TileType::Grass;
                         out_map.object_seeds.push_back(MapObjectSeed{proto->id, {x, y}});
@@ -82,7 +84,7 @@ bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects
                         } else {
                             cell.object = proto;
                             for (const auto& terrain : objects_db->All()) {
-                                if (terrain.has_map_key && terrain.type == ObjectType::Terrain &&
+                                if (terrain.has_map_key && terrain.type == ObjectType::Terrain && !terrain.IsDeepWater() &&
                                     terrain.terrain_tile == (proto->terrain_is_spawn_point ? TileType::Grass : tile)) {
                                     cell.terrain = &terrain;
                                     break;
@@ -161,6 +163,7 @@ bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, 
                 if (proto != nullptr && proto->type == ObjectType::Terrain) {
                     if (source) (*source)[index].terrain = proto;
                     tile = proto->terrain_tile;
+                    if (proto->IsDeepWater()) out_map.water_floor.Mark(out_map.width, out_map.height, x, y);
                     if (proto->terrain_is_spawn_point || proto->terrain_tile == TileType::SpawnPoint) {
                         out_map.spawn_points.push_back({x, y});
                     }

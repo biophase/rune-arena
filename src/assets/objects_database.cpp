@@ -136,6 +136,18 @@ bool ObjectsDatabase::LoadFromFile(const std::string& path) {
         proto.id = it.key();
         proto.editor_group = it.value().value("editor_group", "Other");
         proto.editor_name = it.value().value("editor_name", "");
+        const auto contact = it.value().value("water_contact", "");
+        if (contact == "floating") proto.water_contact = WaterContact::Floating;
+        else if (contact == "bloom") proto.water_contact = WaterContact::Bloom;
+        else if (contact == "bud") proto.water_contact = WaterContact::Bud;
+        else if (contact == "upright") proto.water_contact = WaterContact::Upright;
+        else if (contact == "tiny") proto.water_contact = WaterContact::Tiny;
+        else if (contact == "submerged") proto.water_contact = WaterContact::Submerged;
+        else if (!contact.empty()) {
+            last_error_ = "Unknown water contact for " + proto.id;
+            TraceLog(LOG_ERROR, "ObjectsDatabase: %s", last_error_.c_str());
+            return false;
+        }
 
         const std::string type_str = it.value().value("type", "");
         bool type_ok = false;

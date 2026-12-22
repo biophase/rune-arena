@@ -6,8 +6,70 @@
 
 #include <raylib.h>
 
+#include "assets/objects_database.h"
+#include "assets/sprite_metadata.h"
 #include "core/constants.h"
+#include "gameplay/equipment_registry.h"
 #include "gameplay/rune_rules.h"
+
+const char* GetRuneSpriteAnimationKey(RuneType rune_type) {
+    switch (rune_type) {
+        case RuneType::Fire:
+            return "fire_rune";
+        case RuneType::Water:
+            return "water_rune";
+        case RuneType::Catalyst:
+            return "catalist_rune";
+        case RuneType::Earth:
+            return "earth_rune_idle";
+        case RuneType::FireStormDummy:
+            return "fire_storm_bottom";
+        case RuneType::None:
+            return "";
+    }
+    return "";
+}
+
+RosterLoadout BuildRosterLoadout(const Player& player, const RosterAssets& assets) {
+    RosterLoadout row;
+    const auto add = [&](const std::string& animation, int charges, float remaining, float total) {
+        if (row.count >= int(row.icons.size()) || !assets.sprites.HasAnimation(animation)) return;
+        auto& icon = row.icons[row.count++];
+        icon.source = assets.sprites.GetFrameByIndex(animation, "default", 0);
+        icon.charges = charges;
+        icon.cooldown = total > 0 ? std::clamp(remaining / total, 0.f, 1.f) : 0.f;
+    };
+    for (const auto rune : player.rune_slots) {
+        if (rune == RuneType::None || rune == RuneType::Catalyst) continue;
+        add(GetRuneSpriteAnimationKey(rune), 0, GetPlayerRuneCooldownRemaining(player, rune),
+            GetPlayerRuneCooldownTotal(player, rune));
+    }
+    const auto catalyst = RuneType::Catalyst;
+    const int charges = GetPlayerRuneChargeCount(player, catalyst);
+    if (charges > 0) {
+        add(GetRuneSpriteAnimationKey(catalyst), charges, GetPlayerRuneCooldownRemaining(player, catalyst),
+            GetPlayerRuneCooldownTotal(player, catalyst));
+    }
+    for (size_t i = 0; i < player.item_slots.size(); ++i) {
+        if (player.item_slot_counts[i] <= 0) continue;
+        if (const auto* item = assets.objects.FindById(player.item_slots[i])) {
+            add(item->idle_animation, player.item_slot_counts[i], player.item_slot_cooldown_remaining[i],
+                player.item_slot_cooldown_total[i]);
+        }
+    }
+    // The unarmed attack has a profile but no equipped item.
+    if (const auto* weapon = assets.equipment.ResolveEquippedItem(player, EquipmentSlot::PrimaryWeapon)) {
+        const auto* attack = assets.equipment.ResolvePrimaryAttack(player);
+        add(weapon->hud_icon_animation, 0, player.melee_cooldown_remaining,
+            attack ? attack->cooldown_seconds : Constants::kMeleeCooldownSeconds);
+    }
+    const auto* mobility = assets.equipment.ResolveMobility(player);
+    const auto* hook = assets.equipment.ResolveEquippedItem(player, EquipmentSlot::Mobility);
+    if (hook && mobility && mobility->kind == EquipmentActionKind::GrapplingHook) {
+        add(hook->hud_icon_animation, 0, player.grappling_cooldown_remaining, player.grappling_cooldown_total);
+    }
+    return row;
+}
 
 namespace {
 constexpr Color kBlue{120, 170, 255, 255}, kRed{255, 120, 120, 255};
@@ -33,9 +95,27 @@ void TableText(const char* text, int x, int y, int font, Color color, bool cente
     DrawText(text, x, y, font, color);
 }
 
-void DrawRoster(const GameState& state, Rectangle panel, int team) {
+void DrawLoadout(const RosterLoadout& row, Texture2D texture, int x, int y, int size) {
+    for (int i = 0; i < row.count; ++i, x += size + 2) {
+        const auto& icon = row.icons[i];
+        const Rectangle dst{float(x), float(y), float(size), float(size)};
+        DrawTexturePro(texture, icon.source, dst, {-1, -1}, 0, {0, 0, 0, 175});
+        DrawTexturePro(texture, icon.source, dst, {}, 0, WHITE);
+        if (icon.cooldown > 0) {
+            const float radius = size * .5f;
+            DrawCircleSector({x + radius, y + radius}, radius, -90, -90 + 360 * icon.cooldown, 20, {0, 0, 0, 140});
+        }
+        if (icon.charges > 0) {
+            const char* text = TextFormat("%d", icon.charges);
+            const int font = std::max(10, size * 2 / 3);
+            TableText(text, x + size - MeasureText(text, font), y + size - font, font, WHITE);
+        }
+    }
+}
+
+void DrawRoster(const GameState& state, Rectangle panel, int team, const RosterAssets* friendly) {
     const int left = int(panel.x) + 10;
-    const int column = std::min(36, int(panel.width) / 7);
+    const int column = std::min(36, int(panel.width) / (friendly ? 13 : 7));
     const int kills = int(panel.x + panel.width) - column * 5 / 2 - 5;
     const Color accent = TeamUiColor(team);
     const int row_height = TeamLayout(state, team).row_height;
@@ -49,11 +129,19 @@ void DrawRoster(const GameState& state, Rectangle panel, int team) {
         if (player.team != team) continue;
         const Color color = player.alive ? RAYWHITE : kMuted;
         const char* name = player.name.empty() ? TextFormat("Player %d", player.id) : player.name.c_str();
-        const int name_width = kills - column / 2 - left - 3;
-        const bool clip = MeasureText(name, font) > name_width;
+        const auto row = friendly ? BuildRosterLoadout(player, *friendly) : RosterLoadout{};
+        const int available = kills - column / 2 - left - 3;
+        const int size = row.count ? std::clamp((available - 32) / row.count - 2, 1, row_height) : 0;
+        const int name_width = std::max(1, available - (row.count ? (size + 2) * row.count + 6 : 0));
+        const int measured = MeasureText(name, font);
+        const bool clip = measured > name_width;
         if (clip) BeginScissorMode(left - 1, y - 1, name_width, row_height);
         TableText(name, left, y, font, player.id == state.local_player_id ? Color{255, 227, 139, 255} : color);
         if (clip) EndScissorMode();
+        if (row.count) {
+            DrawLoadout(row, friendly->sprites.GetTexture(), left + std::min(measured, name_width) + 6,
+                        y + (row_height - size) / 2 - 1, size);
+        }
         TableText(TextFormat("%d", player.kills), kills, y, font, color, true);
         TableText(TextFormat("%d", player.deaths), kills + column, y, font, color, true);
         TableText(TextFormat("%d", player.assists), kills + 2 * column, y, font, color, true);
@@ -229,7 +317,7 @@ void DrawMinimap(const GameState& state, Rectangle hud, const Texture2D* preview
     }
 }
 
-void DrawMatchHud(const GameState& state) {
+void DrawMatchHud(const GameState& state, const RosterAssets& assets) {
     const auto [left_team, right_team] = CastleTeamOrder(state);
     const int screen_w = GetScreenWidth();
     const float panel_width = std::min(320.0f, screen_w * 0.5f - 115.0f);
@@ -272,8 +360,20 @@ void DrawMatchHud(const GameState& state) {
     draw_castle_panel(left_panel, CastleForTeam(state, left_team), false);
     draw_castle_panel(right_panel, CastleForTeam(state, right_team), true);
 
-    DrawRoster(state, left_panel, left_team);
-    DrawRoster(state, right_panel, right_team);
+    const auto local = std::find_if(state.players.begin(), state.players.end(),
+                                    [&](const Player& p) { return p.id == state.local_player_id; });
+    const auto roster = [&](Rectangle panel, int team) {
+        const bool friendly = local != state.players.end() && local->id >= 0 && local->team == team &&
+                              assets.sprites.IsLoaded();
+        if (friendly) {
+            // Extend only the friendly table inward, keeping the castle and clock fixed.
+            panel.width = std::min(416.f, screen_w * .5f - 85.f);
+            if (team == right_team) panel.x = screen_w - panel.width - 12;
+        }
+        DrawRoster(state, panel, team, friendly ? &assets : nullptr);
+    };
+    roster(left_panel, left_team);
+    roster(right_panel, right_team);
 
     DrawRectangleRec(center_panel, Color{0, 0, 0, 148});
     DrawRectangleLinesEx(center_panel, 1.0f, Color{72, 82, 96, 255});

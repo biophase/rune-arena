@@ -297,6 +297,7 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"facing", player.facing},
             {"action_state", player.action_state},
             {"melee_active_remaining", player.melee_active_remaining},
+            {"melee_cooldown_remaining", player.melee_cooldown_remaining},
             {"rune_placing_mode", player.rune_placing_mode},
             {"selected_rune_slot", player.selected_rune_slot},
             {"selected_rune_type", player.selected_rune_type},
@@ -661,6 +662,7 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             player.facing = item.value("facing", 0);
             player.action_state = item.value("action_state", 0);
             player.melee_active_remaining = item.value("melee_active_remaining", 0.0f);
+            player.melee_cooldown_remaining = item.value("melee_cooldown_remaining", 0.0f);
             player.rune_placing_mode = item.value("rune_placing_mode", false);
             player.selected_rune_slot = item.value("selected_rune_slot", 0);
             player.selected_rune_type = item.value("selected_rune_type", 0);

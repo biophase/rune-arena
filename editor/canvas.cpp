@@ -32,9 +32,19 @@ Rectangle Inset(Rectangle src) {
     return {src.x + inset, src.y + inset, src.width - 2 * inset, src.height - 2 * inset};
 }
 
+// Stroke interpolation, symmetry and previews all use the selected brush's grid.
+struct BrushGrid {
+    int step, width, height;
+    BrushGrid(const Board& board, Asset brush)
+        : step(brush->IsDeepWater() ? WaterFloorGrid::step : 1),
+          width((board.width + step - 1) / step), height((board.height + step - 1) / step) {}
+    GridCoord Block(GridCoord p) const { return {p.x / step, p.y / step}; }
+    GridCoord Cell(GridCoord p) const { return {p.x * step, p.y * step}; }
+};
+
 template <typename Paint>
-void Mirrored(const Board& board, GridCoord p, bool horizontal, bool vertical, Paint paint) {
-    const int x = board.width - 1 - p.x, y = board.height - 1 - p.y;
+void Mirrored(const BrushGrid& grid, GridCoord p, bool horizontal, bool vertical, Paint paint) {
+    const int x = grid.width - 1 - p.x, y = grid.height - 1 - p.y;
     paint(p);
     if (horizontal && p.x != x) paint(GridCoord{x, p.y});
     if (vertical && p.y != y) paint(GridCoord{p.x, y});
@@ -49,6 +59,9 @@ Rectangle Cells(GridCoord a, GridCoord b) {
 }  // namespace
 
 Window::~Window() {
+    static_shadows_.Unload();
+    water_.contacts.Unload();
+    water_.Unload();
     if (scene_.id) UnloadRenderTexture(scene_);
     if (overview_.id) UnloadTexture(overview_);
 }
@@ -63,14 +76,21 @@ void Window::Load(const fs::path& assets, const std::string& initial) {
         !large_.LoadFromFile(source(Constants::kSpriteMetadata128x128Path))) {
         throw std::runtime_error("Check the assets directory at " + assets.string());
     }
+    tree_.LoadLayer("shadow", source(Constants::kModularTreeShadowMetadataPath));
     if (!tree_.LoadLayer("canopy_background", source(Constants::kModularTreeCanopyBackgroundMetadataPath)) ||
         !tree_.LoadLayer("trunk", source(Constants::kModularTreeTrunkMetadataPath)) ||
         !tree_.LoadLayer("canopy_foreground", source(Constants::kModularTreeCanopyForegroundMetadataPath))) {
         throw std::runtime_error("Missing modular tree layers");
     }
+    if (!water_.floor.Load(source(Constants::kWaterFloorMetadataPath))) {
+        throw std::runtime_error("Missing modular water floor. Run assets/build_modular.sh water");
+    }
+    water_.Load(source("assets/shaders/water"));
+    water_.contacts.Load(source("assets/shaders/water"), objects_, base_, tall_);
     std::ifstream input(source(Constants::kModularTreeAssetMetadataPath));
     const auto anchor = nlohmann::json::parse(input).at("anchor");
     tree_anchor_ = {anchor.at("x").get<float>(), anchor.at("y").get<float>()};
+    static_shadows_.Load(objects_, base_, tall_, large_, tree_, tree_anchor_);
     for (const auto& asset : objects_.All()) {
         if (asset.has_map_key) groups_[asset.editor_group].push_back(&asset);
         if (asset.type == ObjectType::Consumable) items_.push_back(&asset);
@@ -118,7 +138,7 @@ const SpriteMetadataLoader& Window::Sheet(SpriteSheetType type) const {
     return base_;
 }
 
-void Window::DrawTerrain(TerrainCorners corners, Rectangle dst, float time) const {
+void Window::DrawTerrain(TerrainCorners corners, Rectangle dst, float time, bool draw_water) const {
     const bool stone = corners.UseStoneBase();
     const int mask = corners.TransitionMask();
     const auto draw = [&](const char* key, SpriteFrameLayer layer, Color tint = WHITE) {
@@ -133,9 +153,10 @@ void Window::DrawTerrain(TerrainCorners corners, Rectangle dst, float time) cons
         draw("stone_tiles", SpriteFrameLayer::Background);
         draw("stone_tiles", SpriteFrameLayer::Foreground);
     } else {
-        draw("tile_grass", SpriteFrameLayer::Water);
+        if (draw_water) draw("tile_grass", SpriteFrameLayer::Water);
         if (!draw("tile_grass", SpriteFrameLayer::Land)) draw("tile_grass", SpriteFrameLayer::Single);
-        if (mask > 0 && mask < 15) draw("terrain_foam", SpriteFrameLayer::Single, {255, 255, 255, 100});
+        if (mask > 0 && mask < 15 && (draw_water || !water_.contacts.Ready()))
+            draw("terrain_foam", SpriteFrameLayer::Single, {255, 255, 255, 100});
     }
 }
 
@@ -148,7 +169,9 @@ void Window::DrawTree(Rectangle dst, float time, Color tint) const {
 
 void Window::Preview(Asset asset, Rectangle box) {
     if (!asset) return;
-    if (OnTerrainLayer(asset)) {
+    if (asset->IsDeepWater()) {
+        water_.floor.Preview(Contain(box, tile, tile));
+    } else if (OnTerrainLayer(asset)) {
         const auto terrain = asset->terrain_tile;
         DrawTerrain({terrain == TileType::Grass ? 15 : 0, terrain == TileType::StoneTiles ? 15 : 0,
                      terrain == TileType::Water}, Contain(box, tile, tile), 0);
@@ -178,7 +201,10 @@ void Window::DrawObject(Asset asset, GridCoord p, Color tint, float time) const 
         dst.y += (h - tile) / 2;
     }
     const auto src = sheet.GetFrame(asset->idle_animation, "default", time);
-    DrawTexturePro(sheet.GetTexture(), Inset(src), dst, {}, 0, tint);
+    if (asset->water_contact == WaterContact::Upright)
+        water::DrawSwayingPlant(sheet.GetTexture(), Inset(src), dst, tint, time);
+    else
+        DrawTexturePro(sheet.GetTexture(), Inset(src), dst, {}, 0, tint);
 }
 
 void Window::Fit() {
@@ -202,12 +228,12 @@ GridCoord Window::CellAt(Vector2 screen) const {
 }
 
 void Window::Stroke(GridCoord cell) {
-    const auto& board = doc_->Data();
+    const BrushGrid grid(doc_->Data(), brush_);
     const int radius = tool_ == Tool::Rectangle ? 0 : radius_;
     for (int y = -radius; y <= radius; ++y) {
         for (int x = -radius; x <= radius; ++x) {
-            Mirrored(board, {cell.x + x, cell.y + y}, mirror_x_, mirror_y_,
-                     [&](GridCoord p) { doc_->Paint(p, brush_, erasing_); });
+            Mirrored(grid, {cell.x + x, cell.y + y}, mirror_x_, mirror_y_,
+                     [&](GridCoord p) { doc_->Paint(grid.Cell(p), brush_, erasing_); });
         }
     }
 }
@@ -237,6 +263,7 @@ void Window::HandleCanvas() {
         fit_ = false;
     }
     const auto& board = doc_->Data();
+    const BrushGrid grid(board, brush_);
     cursor_ = CellAt(mouse);
     inside_ = over && board.Inside(cursor_);
     if (panning_ || (!drawing_ && over && (IsKeyDown(KEY_SPACE) || tool_ == Tool::Hand))) {
@@ -255,17 +282,17 @@ void Window::HandleCanvas() {
         }
         if (!OnTerrainLayer(brush_)) show_objects_ = true;
         if (click_ && tool_ == Tool::Fill) {
-            Mirrored(board, cursor_, mirror_x_, mirror_y_, [&](GridCoord p) { doc_->Fill(p, brush_); });
+            Mirrored(grid, grid.Block(cursor_), mirror_x_, mirror_y_, [&](GridCoord p) { doc_->Fill(grid.Cell(p), brush_); });
             doc_->Commit();
             return;
         }
         erasing_ = right_press || tool_ == Tool::Erase;
         drawing_ = true;
-        start_ = previous_ = cursor_;
+        start_ = previous_ = grid.Block(cursor_);
     }
     if (!drawing_) return;
     if (over) {
-        GridCoord current{std::clamp(cursor_.x, 0, board.width - 1), std::clamp(cursor_.y, 0, board.height - 1)};
+        const auto current = grid.Block({std::clamp(cursor_.x, 0, board.width - 1), std::clamp(cursor_.y, 0, board.height - 1)});
         if (tool_ != Tool::Rectangle) {
             // Interpolate across skipped cells, including when zoomed far out.
             const int dx = current.x - previous_.x, dy = current.y - previous_.y;
@@ -280,9 +307,43 @@ void Window::HandleCanvas() {
     if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) FinishStroke();
 }
 
-void Window::RenderScene() {
+void Window::PrepareSceneryShadows(float time) {
+    water_.shadows.clear();
+    if (!show_objects_) return;
     const auto& board = doc_->Data();
-    const float time = float(GetTime());
+    const auto first = CellAt({canvas_.x, canvas_.y});
+    const auto last = CellAt({canvas_.x + canvas_.width, canvas_.y + canvas_.height});
+    const int x0 = std::max(-1, first.x - 3), x1 = std::min(board.width - 1, last.x + 3);
+    const int y0 = std::max(-1, first.y - 3), y1 = std::min(board.height - 1, last.y + 4);
+    const auto shadow = [&](Asset asset, GridCoord p) {
+        Rectangle src{}, dst{};
+        Texture2D texture{};
+        if (static_shadows_.Get(*asset, p, src, dst)) {
+            texture = static_shadows_.Texture();
+        } else {
+            if (asset->id != "tree_1" || !tree_.HasTag("shadow", "tree")) return;
+            texture = *tree_.GetLayerTexture("shadow");
+            src = tree_.GetFrame("shadow", "tree", time);
+            dst = {p.x*tile-tree_anchor_.x, p.y*tile-tree_anchor_.y, src.width, src.height};
+        }
+        water_.shadows.push_back(water_.contacts.PrepareShadow(texture, src, dst, *asset, [&](int col,int row) {
+            return board.Corners(std::clamp(col,-1,board.width-1), std::clamp(row,-1,board.height-1));
+        }));
+    };
+    for (int y = std::max(0,y0); y <= y1; ++y) {
+        for (int x = std::max(0,x0); x <= x1; ++x) {
+            if (const auto asset = board.At({x,y}).object) shadow(asset, {x,y});
+        }
+    }
+    const auto& spawns = doc_->Inspect().spawns;
+    if (static_shadows_.Enabled()) {
+        if (auto castle = objects_.FindById("castle"))
+            for (size_t i = 0; i < std::min<size_t>(2, spawns.size()); ++i) shadow(castle, spawns[i]);
+    }
+}
+
+void Window::RenderScene(float time) {
+    const auto& board = doc_->Data();
     const Vector2 a = GetWorldToScreen2D({}, camera_);
     const Vector2 b = GetWorldToScreen2D({board.width * tile, board.height * tile}, camera_);
     const auto first = CellAt({canvas_.x, canvas_.y});
@@ -301,12 +362,44 @@ void Window::RenderScene() {
     if (clip.width < 1 || clip.height < 1) return;
     BeginScissorMode(int(std::round(clip.x)), int(std::round(clip.y)), int(std::round(clip.width)), int(std::round(clip.height)));
     BeginMode2D(camera_);
+    const bool floor = water_.floor.Active(depth_);
+    if (water_.Ready()) water_.Draw({0, 0, board.width * tile, board.height * tile});
+    else if (floor) water_.floor.Draw(depth_, Cells({x0, y0}, {x1, y1}));
+    const bool contacts = (water_.Ready() || floor) && water_.contacts.Ready();
+    const float sample = water_.settings.SampleTime(time);
+    if (contacts && show_objects_) {
+        water_.contacts.Begin(sample);
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                if (x < 0 || y < 0) continue;
+                const auto& cell = board.At({x,y});
+                if (cell.object && cell.object->water_contact != WaterContact::None &&
+                    cell.terrain->terrain_tile == TileType::Water)
+                    water_.contacts.Plant(*cell.object, {x,y}, time);
+            }
+        }
+        water_.contacts.End();
+    }
     for (int y = y0; y <= y1; ++y) {
         for (int x = x0; x <= x1; ++x) {
-            DrawTerrain(board.Corners(x, y), {(x + .5f) * tile, (y + .5f) * tile, tile, tile}, time);
+            DrawTerrain(board.Corners(x, y), {(x + .5f) * tile, (y + .5f) * tile, tile, tile}, time,
+                        !water_.Ready() && !floor);
         }
     }
+    if (contacts) {
+        water_.contacts.Begin(sample, water::Contacts::Pass::Shore);
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                const auto corners = board.Corners(x, y);
+                if (corners.has_water)
+                    water_.contacts.Shore(corners.TransitionMask(), {(x+.5f)*tile,(y+.5f)*tile,tile,tile});
+            }
+        }
+        water_.contacts.End();
+    }
     if (show_objects_) {
+        const Color tint{255,255,255,Constants::kGlobalShadowAlpha};
+        for (const auto& shadow : water_.shadows) water_.contacts.DrawShadow(shadow, sample, tint);
         for (bool flat : {true, false}) {
             for (int y = std::max(0, y0); y <= y1; ++y) {
                 for (int x = std::max(0, x0); x <= x1; ++x) {
@@ -344,12 +437,24 @@ void Window::DrawBoard() {
         refresh_at_ = 0;
     }
     const double now = GetTime();
-    if (scene_.id && (now >= refresh_at_ || scene_version_ != doc_->Generation() ||
-                      !Vector2Equals(camera_.target, rendered_camera_.target) || rendered_camera_.zoom != camera_.zoom ||
-                      show_objects_ != rendered_objects_)) {
+    if (depth_version_ != doc_->Generation()) {
+        depth_ = doc_->Data().WaterFloor();
+        depth_version_ = doc_->Generation();
+    }
+    const bool refresh = !scene_.id || now >= refresh_at_ || scene_version_ != doc_->Generation() ||
+                         !Vector2Equals(camera_.target, rendered_camera_.target) || rendered_camera_.zoom != camera_.zoom ||
+                         show_objects_ != rendered_objects_;
+    if (refresh) {
+        auto view = camera_;
+        view.offset = Vector2Subtract(view.offset, {canvas_.x, canvas_.y});
+        if (scene_version_ != doc_->Generation() || show_objects_ != rendered_objects_) water_.Invalidate();
+        PrepareSceneryShadows(float(now));
+        water_.Prepare(view, int(canvas_.width), int(canvas_.height), float(now), depth_);
+    }
+    if (scene_.id && refresh) {
         BeginTextureMode(scene_);
         ClearBackground(background);
-        RenderScene();
+        RenderScene(float(now));
         EndTextureMode();
         scene_version_ = doc_->Generation();
         rendered_camera_ = camera_;
@@ -357,7 +462,7 @@ void Window::DrawBoard() {
         refresh_at_ = now + 1.0 / 12;
     }
     if (scene_.id) DrawTextureRec(scene_.texture, {0, 0, float(w), -float(h)}, {}, WHITE);
-    else RenderScene();
+    else RenderScene(float(now));
     const auto& board = doc_->Data();
     const auto a = GetWorldToScreen2D({}, camera_);
     const Rectangle extent{a.x, a.y, board.width * tile * camera_.zoom, board.height * tile * camera_.zoom};
@@ -365,9 +470,14 @@ void Window::DrawBoard() {
     if (clip.width < 1 || clip.height < 1) return;
     BeginScissorMode(int(std::round(clip.x)), int(std::round(clip.y)), int(std::round(clip.width)), int(std::round(clip.height)));
     BeginMode2D(camera_);
-    if (grid_ && camera_.zoom * tile >= 5) {
-        for (int x = 0; x <= board.width; ++x) DrawLineV({x * tile, 0}, {x * tile, board.height * tile}, Fade(BLACK, .28f));
-        for (int y = 0; y <= board.height; ++y) DrawLineV({0, y * tile}, {board.width * tile, y * tile}, Fade(BLACK, .28f));
+    const BrushGrid grid(board, brush_);
+    if (ActiveGrid() && camera_.zoom * tile * grid.step >= 5) {
+        for (int x = 0; x <= board.width; x += grid.step) {
+            DrawLineV({x * tile, 0}, {x * tile, board.height * tile}, Fade(BLACK, .28f));
+        }
+        for (int y = 0; y <= board.height; y += grid.step) {
+            DrawLineV({0, y * tile}, {board.width * tile, y * tile}, Fade(BLACK, .28f));
+        }
     }
     if (show_objects_ && (brush_->id == "altar_output_simple" || brush_->id == "altar_rune_slot_generic")) {
         const float thickness = 1.5f / camera_.zoom;
@@ -380,18 +490,27 @@ void Window::DrawBoard() {
             }
         }
     }
-    if (mirror_x_) DrawLineV({board.width * tile / 2, 0}, {board.width * tile / 2, board.height * tile}, gold);
-    if (mirror_y_) DrawLineV({0, board.height * tile / 2}, {board.width * tile, board.height * tile / 2}, gold);
+    const float axis_x = grid.width * grid.step * tile / 2, axis_y = grid.height * grid.step * tile / 2;
+    if (mirror_x_) DrawLineV({axis_x, 0}, {axis_x, board.height * tile}, gold);
+    if (mirror_y_) DrawLineV({0, axis_y}, {board.width * tile, axis_y}, gold);
     if (enabled_ && !panning_ && !IsKeyDown(KEY_SPACE) && tool_ != Tool::Hand && (inside_ || drawing_)) {
         const bool rectangle = drawing_ && tool_ == Tool::Rectangle;
         const int radius = tool_ == Tool::Brush || tool_ == Tool::Erase ? radius_ : 0;
         const Color color = (drawing_ ? erasing_ : tool_ == Tool::Erase) ? danger : WHITE;
-        const GridCoord tip = drawing_ ? previous_ : cursor_;
-        Mirrored(board, tip, mirror_x_, mirror_y_, [&](GridCoord p) {
+        const GridCoord tip = drawing_ ? previous_ : grid.Block(cursor_);
+        Mirrored(grid, tip, mirror_x_, mirror_y_, [&](GridCoord p) {
             GridCoord origin = start_;
-            if (p.x != tip.x) origin.x = board.width - 1 - start_.x;
-            if (p.y != tip.y) origin.y = board.height - 1 - start_.y;
-            const auto dst = rectangle ? Cells(origin, p) : Cells({p.x - radius, p.y - radius}, {p.x + radius, p.y + radius});
+            if (p.x != tip.x) origin.x = grid.width - 1 - start_.x;
+            if (p.y != tip.y) origin.y = grid.height - 1 - start_.y;
+            auto dst = rectangle ? Cells(origin, p) : Cells({p.x - radius, p.y - radius}, {p.x + radius, p.y + radius});
+            if (!drawing_ && tool_ == Tool::Brush && radius == 0 && brush_->id == "water" &&
+                board.Inside(p) && board.At(p).terrain->IsDeepWater()) {
+                constexpr int step = WaterFloorGrid::step;
+                const int x = p.x / step * step, y = p.y / step * step;
+                dst = Cells({x, y}, {x + step - 1, y + step - 1});
+            }
+            dst = GetCollisionRec({dst.x * grid.step, dst.y * grid.step, dst.width * grid.step, dst.height * grid.step},
+                                  {0, 0, board.width * tile, board.height * tile});
             if (tool_ == Tool::Brush && !drawing_ && radius == 0 && !OnTerrainLayer(brush_) && show_objects_) {
                 const auto asset = brush_->terrain_is_spawn_point ? objects_.FindById("castle") : brush_;
                 DrawObject(asset, p, Fade(WHITE, .68f), float(now));
@@ -421,7 +540,8 @@ void Window::DrawOverview(Rectangle rect) {
         std::vector<Color> colors;
         colors.reserve(board.cells.size());
         for (const auto& cell : board.cells) {
-            colors.push_back(cell.terrain->terrain_tile == TileType::Water ? Color{47, 105, 139, 255} :
+            colors.push_back(cell.terrain->IsDeepWater() ? Color{17, 66, 98, 255} :
+                             cell.terrain->terrain_tile == TileType::Water ? Color{47, 105, 139, 255} :
                              cell.terrain->terrain_tile == TileType::StoneTiles ? Color{155, 150, 131, 255} :
                              Color{142, 154, 77, 255});
         }

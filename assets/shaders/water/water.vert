@@ -1,6 +1,8 @@
 #version 330 core
 
 in vec3 vertexPosition;
+in vec2 vertexTexCoord;
+out vec2 vFloorUV;
 uniform mat4 mvp;
 uniform vec3 uWorldGrid;
 uniform float uTime;
@@ -9,6 +11,7 @@ out vec3 vWorldPos;
 out vec3 vNormal;
 
 void main() {
+    vFloorUV = vertexTexCoord;
     // Map quads use top-down coordinates. The standalone plane is already in world space.
     bool map = uWorldGrid.z > 0.0;
     vec2 p = map ? uWorldGrid.xy + vertexPosition.xy * uWorldGrid.z : vertexPosition.xz;

@@ -1,6 +1,15 @@
 {
   "schema_version": 1,
   "templates": {
+    "water_plant": {
+      "editor_group": "Water plants",
+      "type": "Decoration",
+      "terrain_tile": "tile_water",
+      "flat": true,
+      "casts_shadow": false,
+      "walkable": true,
+      "stops_projectiles": false
+    },
     "vase": {
       "editor_group": "Vases",
       "type": "Destructible",
@@ -32,8 +41,18 @@
     },
     "water": {
       "editor_group": "Terrain",
+      "editor_name": "Shallow",
       "type": "Terrain",
       "map_key": [0, 0, 255],
+      "terrain_tile": "tile_water",
+      "sprite": { "sheet": "base32", "idle": "tile_water" },
+      "walkable": false,
+      "stops_projectiles": false
+    },
+    "deep_water": {
+      "editor_group": "Terrain",
+      "type": "Terrain",
+      "map_key": [0, 0, 128],
       "terrain_tile": "tile_water",
       "sprite": { "sheet": "base32", "idle": "tile_water" },
       "walkable": false,
@@ -111,8 +130,129 @@
       },
       "collision_box": { "x": 53, "y": 101, "w": 22, "h": 22 }
     },
+    "lily_pad": {
+      "template": "water_plant", "editor_name": "Solo pad", "map_key": [60, 150, 175],
+      "water_contact": "floating",
+      "sprite": { "sheet": "base32", "idle": "lily_pad" }
+    },
+    "lily_pair": {
+      "template": "water_plant", "editor_name": "Pad pair", "map_key": [61, 150, 175],
+      "water_contact": "floating",
+      "sprite": { "sheet": "base32", "idle": "lily_pair" }
+    },
+    "white_lotus": {
+      "template": "water_plant", "editor_name": "Lotus", "map_key": [62, 150, 175],
+      "water_contact": "bloom",
+      "sprite": { "sheet": "base32", "idle": "white_lotus" }
+    },
+    "rose_lotus": {
+      "template": "water_plant", "editor_name": "Pink lotus", "map_key": [63, 150, 175],
+      "water_contact": "bloom",
+      "sprite": { "sheet": "base32", "idle": "rose_lotus" }
+    },
+    "lotus_bud": {
+      "template": "water_plant", "editor_name": "Bud", "map_key": [64, 150, 175],
+      "water_contact": "bud", "flat": false,
+      "sprite": { "sheet": "base32", "idle": "lotus_bud", "offset_y": -12 }
+    },
+    "water_lettuce": {
+      "template": "water_plant", "editor_name": "Lettuce", "map_key": [65, 150, 175],
+      "water_contact": "floating",
+      "sprite": { "sheet": "base32", "idle": "water_lettuce" }
+    },
+    "frogbit": {
+      "template": "water_plant", "editor_name": "Frogbit", "map_key": [66, 150, 175],
+      "water_contact": "floating",
+      "sprite": { "sheet": "base32", "idle": "frogbit" }
+    },
+    "water_chestnut": {
+      "template": "water_plant", "editor_name": "Chestnut", "map_key": [67, 150, 175],
+      "water_contact": "floating",
+      "sprite": { "sheet": "base32", "idle": "water_chestnut" }
+    },
+    "gold_duckweed": {
+      "template": "water_plant", "editor_name": "Gold weed", "map_key": [68, 150, 175],
+      "water_contact": "tiny",
+      "sprite": { "sheet": "base32", "idle": "gold_duckweed" }
+    },
+    "lime_duckweed": {
+      "template": "water_plant", "editor_name": "Lime weed", "map_key": [69, 150, 175],
+      "water_contact": "tiny",
+      "sprite": { "sheet": "base32", "idle": "lime_duckweed" }
+    },
+    "floating_pollen": {
+      "template": "water_plant", "editor_name": "Pollen", "map_key": [70, 150, 175],
+      "water_contact": "tiny",
+      "sprite": { "sheet": "base32", "idle": "floating_pollen" }
+    },
+    "red_azolla": {
+      "template": "water_plant", "editor_name": "Azolla", "map_key": [71, 150, 175],
+      "water_contact": "tiny",
+      "sprite": { "sheet": "base32", "idle": "red_azolla" }
+    },
+    "cattails": {
+      "template": "water_plant", "editor_name": "Cattails", "map_key": [72, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "tall32x64", "idle": "cattails", "offset_y": -12 }
+    },
+    "plume_reeds": {
+      "template": "water_plant", "editor_name": "Plumes", "map_key": [73, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "tall32x64", "idle": "plume_reeds", "offset_y": -12 }
+    },
+    "water_iris": {
+      "template": "water_plant", "editor_name": "Iris", "map_key": [74, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "tall32x64", "idle": "water_iris", "offset_y": -12 }
+    },
+    "flowering_rush": {
+      "template": "water_plant", "editor_name": "Rush", "map_key": [75, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "tall32x64", "idle": "flowering_rush", "offset_y": -12 }
+    },
+    "golden_sedge": {
+      "template": "water_plant", "editor_name": "Sedge", "map_key": [76, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "base32", "idle": "golden_sedge", "offset_y": -12 }
+    },
+    "arrowhead": {
+      "template": "water_plant", "editor_name": "Arrow", "map_key": [77, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "base32", "idle": "arrowhead", "offset_y": -12 }
+    },
+    "marsh_marigold": {
+      "template": "water_plant", "editor_name": "Marigold", "map_key": [78, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "base32", "idle": "marsh_marigold", "offset_y": -12 }
+    },
+    "loosestrife": {
+      "template": "water_plant", "editor_name": "Loosestrife", "map_key": [79, 150, 175],
+      "water_contact": "upright", "flat": false,
+      "sprite": { "sheet": "base32", "idle": "loosestrife", "offset_y": -12 }
+    },
+    "ribbon_grass": {
+      "template": "water_plant", "editor_name": "Ribbon", "map_key": [80, 150, 175],
+      "water_contact": "submerged",
+      "sprite": { "sheet": "base32", "idle": "ribbon_grass", "offset_y": -12 }
+    },
+    "curly_pondweed": {
+      "template": "water_plant", "editor_name": "Pondweed", "map_key": [81, 150, 175],
+      "water_contact": "submerged",
+      "sprite": { "sheet": "base32", "idle": "curly_pondweed", "offset_y": -12 }
+    },
+    "hornwort": {
+      "template": "water_plant", "editor_name": "Hornwort", "map_key": [82, 150, 175],
+      "water_contact": "submerged",
+      "sprite": { "sheet": "base32", "idle": "hornwort", "offset_y": -12 }
+    },
+    "eelgrass": {
+      "template": "water_plant", "editor_name": "Eelgrass", "map_key": [83, 150, 175],
+      "water_contact": "submerged",
+      "sprite": { "sheet": "base32", "idle": "eelgrass", "offset_y": -12 }
+    },
     "reeds": {
-      "editor_group": "Plants",
+      "editor_group": "Water plants",
+      "water_contact": "upright",
       "type": "Decoration",
       "map_key": [26, 150, 175],
       "terrain_tile": "tile_water",
@@ -126,7 +266,8 @@
       }
     },
     "lilly_pad": {
-      "editor_group": "Plants",
+      "editor_group": "Water plants",
+      "water_contact": "floating",
       "editor_name": "Lily pad",
       "type": "Decoration",
       "map_key": [34, 150, 175],

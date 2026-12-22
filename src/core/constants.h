@@ -345,6 +345,8 @@ constexpr int kWaterOverlayEndA = 0;
 constexpr float kLightningAnchorYRatio = 0.5f;
 
 constexpr int kRuneCellSize = 32;
+constexpr int kWaterFloorPixels = 128;
+constexpr const char* kWaterFloorMetadataPath = "assets/128x128_water_modular/exports/128x128_water-base.json";
 constexpr float kRuneCastRangeWorld = kRuneCastRangeTiles * static_cast<float>(kRuneCellSize);
 constexpr int kPlacementPreviewRadiusCells = 3;
 constexpr float kRunePreviewAlpha = 0.6f;

@@ -30,6 +30,16 @@ TerrainCorners Board::Corners(int x, int y) const {
     });
 }
 
+WaterFloorGrid Board::WaterFloor() const {
+    WaterFloorGrid grid;
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            if (At({x, y}).terrain->IsDeepWater()) grid.Mark(width, height, x, y);
+        }
+    }
+    return grid;
+}
+
 Document::Document(const ObjectsDatabase& objects) : objects_(objects), grass_(objects.FindById("grass")) {
     if (!grass_ || !grass_->has_map_key) throw std::runtime_error("Missing grass in objects.json");
 }
@@ -153,6 +163,25 @@ Asset Document::LayerAt(GridCoord p, bool terrain) const {
 
 void Document::Paint(GridCoord p, Asset brush, bool erase) {
     if (!board_.Inside(p) || !brush || !brush->has_map_key) return;
+    // A single remaining deep cell keeps the entire depth block visually deep.
+    const bool shallow = !erase && brush->id == "water" && LayerAt(p, true)->IsDeepWater();
+    if (!brush->IsDeepWater() && !shallow) {
+        PaintCell(p, brush, erase);
+        return;
+    }
+    const auto target = erase ? objects_.FindById("water") : brush;
+    if (!target) return;
+    constexpr int step = WaterFloorGrid::step;
+    const int left = p.x / step * step, top = p.y / step * step;
+    for (int y = top; y < std::min(board_.height, top + step); ++y) {
+        for (int x = left; x < std::min(board_.width, left + step); ++x) {
+            if ((erase || shallow) && !LayerAt({x, y}, true)->IsDeepWater()) continue;
+            PaintCell({x, y}, target, false);
+        }
+    }
+}
+
+void Document::PaintCell(GridCoord p, Asset brush, bool erase) {
     const bool terrain = OnTerrainLayer(brush);
     const auto value = erase ? (terrain ? grass_ : nullptr) : brush;
     if (LayerAt(p, terrain) == value) return;
@@ -171,13 +200,27 @@ void Document::Fill(GridCoord p, Asset brush) {
     const auto read = [&](GridCoord q) { return LayerAt(q, terrain); };
     const auto old = read(p);
     if (old == brush) return;
+    const int step = brush->IsDeepWater() ? WaterFloorGrid::step : 1;
+    p = {p.x / step * step, p.y / step * step};
+    // A coarse fill must not cross a narrow strip of land or flatten mixed shore blocks.
+    const auto matches = [&](GridCoord q) {
+        for (int y = q.y; y < std::min(q.y + step, board_.height); ++y) {
+            for (int x = q.x; x < std::min(q.x + step, board_.width); ++x) {
+                if (read({x, y}) != old) return false;
+            }
+        }
+        return true;
+    };
     std::vector<GridCoord> stack{p};
     while (!stack.empty()) {
         const auto q = stack.back();
         stack.pop_back();
-        if (!board_.Inside(q) || read(q) != old) continue;
-        Paint(q, brush, false);
-        stack.insert(stack.end(), {{q.x - 1, q.y}, {q.x + 1, q.y}, {q.x, q.y - 1}, {q.x, q.y + 1}});
+        if (!board_.Inside(q) || !matches(q)) continue;
+        // Visit individual cells during a fine fill so restoring a block doesn't
+        // erase the neighbors we still need to visit to reach the next block.
+        if (step == 1) PaintCell(q, brush, false);
+        else Paint(q, brush, false);
+        stack.insert(stack.end(), {{q.x - step, q.y}, {q.x + step, q.y}, {q.x, q.y - step}, {q.x, q.y + step}});
     }
 }
 

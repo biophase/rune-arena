@@ -27,6 +27,10 @@ set(MAP_SOURCES
     src/assets/objects_database.cpp
     src/assets/sprite_metadata.cpp
     src/gameplay/loot_tables.cpp
+    src/render/map_water.cpp
+    src/render/static_shadows.cpp
+    src/render/water_contacts.cpp
+    src/render/water_pipeline.cpp
     src/ui/raygui_impl.cpp
 )
 add_library(rune_map STATIC ${MAP_SOURCES})
@@ -56,7 +60,7 @@ target_link_libraries(editor PRIVATE editor_model)
 target_include_directories(editor PRIVATE external/raygui/styles)
 
 # Standalone shader study. Read GLSL directly from the checkout for live edits.
-add_executable(water_demo EXCLUDE_FROM_ALL water_demo/main.cpp water_demo/map_preview.cpp)
+add_executable(water_demo EXCLUDE_FROM_ALL water_demo/main.cpp water_demo/map_preview.cpp water_demo/plant_preview.cpp)
 target_link_libraries(water_demo PRIVATE rune_arena_core)
 target_compile_definitions(water_demo PRIVATE
     WATER_SHADERS="${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/water")

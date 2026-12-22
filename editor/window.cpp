@@ -200,11 +200,22 @@ void Window::Shortcuts() {
     if (IsKeyPressed(KEY_R)) tool_ = Tool::Rectangle;
     if (IsKeyPressed(KEY_I)) tool_ = Tool::Pick;
     if (IsKeyPressed(KEY_H)) tool_ = Tool::Hand;
-    if (IsKeyPressed(KEY_G)) grid_ = !grid_;
+    if (IsKeyPressed(KEY_G)) ActiveGrid() = !ActiveGrid();
     if (IsKeyPressed(KEY_ZERO)) Fit();
     if (IsKeyPressed(KEY_ONE)) Zoom(1.0f / camera_.zoom, camera_.offset);
     if (IsKeyPressed(KEY_LEFT_BRACKET)) radius_ = std::max(0, radius_ - 1);
     if (IsKeyPressed(KEY_RIGHT_BRACKET)) radius_ = std::min(5, radius_ + 1);
+    if (IsKeyPressed(KEY_F8)) {
+        static_shadows_.Toggle();
+        water_.Invalidate();
+        Message(static_shadows_.Enabled() ? "Projected scenery shadows" : "Original scenery shadows");
+        refresh_at_ = 0;
+    }
+    if (IsKeyPressed(KEY_F9)) {
+        water_.settings.shadowCaustics = !water_.settings.shadowCaustics;
+        Message(water_.settings.shadowCaustics ? "Caustics dim in shade" : "Full caustics in shade");
+        refresh_at_ = 0;
+    }
     if (IsKeyPressed(KEY_F1)) Request(Dialog::Help);
     if (IsKeyPressed(KEY_ESCAPE)) tool_ = Tool::Brush;
 }
@@ -245,7 +256,8 @@ void Window::Tools() {
     tool(Tool::Rectangle, ICON_BOX, "Filled rectangle   R");
     tool(Tool::Pick, ICON_COLOR_PICKER, "Pick an asset   I   /   Shift picks terrain");
     tool(Tool::Hand, ICON_HAND_POINTER, "Pan   H   /   Middle mouse or Space + drag");
-    if (Button(Box(x + 8, top + 8, 34, 32), ICON_GRID, "", "Toggle grid   G", grid_)) grid_ = !grid_;
+    auto& grid = ActiveGrid();
+    if (Button(Box(x + 8, top + 8, 34, 32), ICON_GRID, "", "Toggle grid   G", grid)) grid = !grid;
     if (Button(Box(x + 46, top + 8, 34, 32), show_objects_ ? ICON_EYE_ON : ICON_EYE_OFF,
                "", "Show or hide objects", show_objects_)) show_objects_ = !show_objects_;
     const Vector2 center{canvas_.x + canvas_.width / 2, canvas_.y + canvas_.height / 2};
@@ -267,7 +279,7 @@ void Window::Palette() {
     Field(Box(14, top + 44, search_.empty() ? left - 28 : left - 62, 32), search_, 32, "Search assets   Ctrl+F");
     if (!search_.empty() && Button(Box(left - 44, top + 46, 28, 28), ICON_CROSS_SMALL)) search_.clear();
     if (previous != search_) palette_scroll_ = 0;
-    std::vector<std::string> order = {"Terrain", "Gameplay", "Vases"};
+    std::vector<std::string> order = {"Terrain", "Gameplay", "Vases", "Water plants"};
     for (const auto& pair : groups_) {
         if (std::find(order.begin(), order.end(), pair.first) == order.end()) order.push_back(pair.first);
     }
@@ -366,6 +378,17 @@ void Window::Inspector() {
     if (brush_->type == ObjectType::Destructible) {
         if (Button(Box(x, y, w, 32), ICON_MANUAL_CONTROL, "Edit drops", "Edit drops for this variant", true)) EditDrops();
         Label(x, y + 39, doc_->Data().loot.count(brush_->id) ? "Custom on this map" : "Using shared defaults", gold);
+    } else if (brush_->IsDeepWater()) {
+        constexpr int pixels = WaterFloorGrid::pixels, step = WaterFloorGrid::step;
+        Label(x, y, TextFormat("%d x %d px (%d x %d tiles)", pixels, pixels, step, step), ink);
+        Label(x, y + 20, "Right-click for shallow", muted);
+    } else if (brush_->id == "water") {
+        Label(x, y, "Paint shallow water", ink);
+        Label(x, y + 20, "Restores deep blocks", muted);
+    } else if (brush_->water_contact != WaterContact::None) {
+        Label(x, y, "Place on water", ink);
+        Label(x, y + 20, brush_->water_contact == WaterContact::Submerged ?
+              "Submerged shadow" : "Foam and shadow", muted);
     } else if (brush_->terrain_is_spawn_point) {
         Label(x, y, "First spawn is blue.", muted);
         Label(x, y + 18, "Second spawn is red.", muted);
@@ -418,7 +441,9 @@ void Window::Status() {
         Label(96, y + 8, Name(cell.object ? cell.object : cell.terrain), ink, 160);
     } else Label(16, y + 8, doc_->Dirty() ? "Unsaved changes" : "Map editor", doc_->Dirty() ? gold : muted);
     const bool notice = GetTime() < notice_until_;
-    const std::string help = "Left paint    Right erase    Wheel zoom    Space + drag pan    F1 help";
+    const std::string help = brush_->IsDeepWater()
+        ? "Left paint deep    Right restore shallow    Wheel zoom    Space + drag pan    F1 help"
+        : "Left paint    Right erase    Wheel zoom    Space + drag pan    F1 help";
     Label(left + 10, y + 8, notice ? notice_ : tooltip_.empty() ? help : tooltip_, notice ? gold : muted,
           GetScreenWidth() - left - 28);
 }
@@ -573,6 +598,8 @@ void Window::Modal() {
                      {"B / E / F / R", "Brush / erase / flood fill / rectangle"},
                      {"I / Alt + click", "Pick asset. Shift picks terrain underneath"},
                      {"H / G", "Hand tool / toggle grid"},
+                     {"F8", "Compare projected scenery shadows"},
+                     {"F9", "Dim caustics in shade"},
                      {"[ / ]", "Decrease / increase brush size"},
                      {"Ctrl + Z / Y", "Undo / redo"},
                      {"Ctrl + F", "Search assets"},

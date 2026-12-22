@@ -6,6 +6,7 @@
 #include <raylib.h>
 
 #include "game/game_types.h"
+#include "game/terrain.h"
 #include "game/castle.h"
 #include "game/composite_effect.h"
 #include "game/damage_popup.h"
@@ -33,6 +34,7 @@ struct MapData {
     int height = 0;
     int cell_size = 32;
     std::vector<TileType> tiles;
+    WaterFloorGrid water_floor;
     std::vector<std::string> decorations;
     std::vector<MapObjectSeed> object_seeds;
     std::vector<GridCoord> spawn_points;

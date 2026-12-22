@@ -6,8 +6,12 @@
 #include <iostream>
 #include <stdexcept>
 
+#include <nlohmann/json.hpp>
+
 #include "assets/map_catalog.h"
 #include "assets/sprite_metadata.h"
+#include "core/constants.h"
+#include "render/static_shadows.h"
 
 namespace fs = std::filesystem;
 using namespace editor;
@@ -156,6 +160,195 @@ void Painting(const ObjectsDatabase& db, const fs::path& root) {
     CHECK(!d.Dirty());
 }
 
+void WaterFloorExports() {
+    const fs::path base = Constants::kWaterFloorMetadataPath;
+    for (const std::string layer : {"base", "normal", "depth"}) {
+        const auto stem = base.stem().string();
+        const auto path = base.parent_path() / (stem.substr(0, stem.rfind('-') + 1) + layer + ".json");
+        const auto sheet = nlohmann::json::parse(std::ifstream(path));
+        const auto& meta = sheet.at("meta");
+        const auto& tag = meta.at("frameTags").at(0);
+        CHECK(tag.at("name") == "water_floor" && tag.at("from") == 0 && tag.at("to") == 15);
+        const auto png = path.parent_path() / meta.at("image").get<std::string>();
+        Image image = LoadImage(png.string().c_str());
+        constexpr int size = WaterFloorGrid::pixels;
+        CHECK(image.width == 4 * size && image.height == 4 * size);
+        UnloadImage(image);
+        // A packed export can silently merge the two flat normal tiles.
+        for (int i = 0; i < 16; ++i) {
+            const auto& r = sheet.at("frames").at(i).at("frame");
+            CHECK(r.at("x") == i % 4 * size && r.at("y") == i / 4 * size);
+            CHECK(r.at("w") == size && r.at("h") == size);
+        }
+    }
+}
+
+void DeepWater(const ObjectsDatabase& db, const fs::path& root) {
+    const auto deep = db.FindById("deep_water"), water = db.FindById("water"), grass = db.FindById("grass");
+    CHECK(deep && OnTerrainLayer(deep) && deep->terrain_tile == TileType::Water);
+    CHECK(WaterFloorGrid::pixels == 128 && WaterFloorGrid::step == 4);
+    Document doc(db);
+    const GridCoord corners[] = {{0, 0}, {4, 0}, {4, 4}, {0, 4}};
+    for (int mask = 0; mask < 16; ++mask) {
+        doc.New(8, 8);
+        doc.Fill({0, 0}, water);
+        for (int i = 0; i < 4; ++i) {
+            if (!(mask & (1 << i))) doc.Paint(corners[i], deep, false);
+        }
+        CHECK(doc.Data().WaterFloor().Mask(0, 0) == mask);
+        CHECK(doc.Data().Corners(3, 3).TransitionMask() == 0);
+    }
+
+    doc.New(11, 9);
+    doc.Paint({6, 4}, db.FindById("lilly_pad"), false);
+    doc.Commit();
+    doc.Paint({7, 7}, deep, false);
+    doc.Paint({10, 8}, deep, false);
+    doc.Commit();
+    for (int y = 0; y < 9; ++y) {
+        for (int x = 0; x < 11; ++x) {
+            const bool painted = (x >= 4 && x < 8 && y >= 4 && y < 8) || (x >= 8 && y >= 8);
+            CHECK(doc.LayerAt({x, y}, true) == (painted ? deep : grass));
+        }
+    }
+    doc.Undo();
+    CHECK(doc.Data().WaterFloor().deep.empty());
+    doc.Redo();
+    const auto path = root / "depth";
+    doc.Save(path);
+    doc.Open(path);
+    CHECK(doc.Data().WaterFloor().Mask(2, 2) == 0);
+    CHECK(doc.Data().WaterFloor().Mask(1, 1) == 10);
+    CHECK(doc.LayerAt({6, 4}, false) == db.FindById("lilly_pad"));
+    MapData map;
+    CHECK(MapLoader{}.Load(path.string(), &db, map));
+    CHECK(map.water_floor.deep == doc.Data().WaterFloor().deep);
+    CHECK(map.GetTile({6, 4}) == TileType::Water);
+    CHECK(MapLoader{}.Load((root / "paint").string(), &db, map));
+    CHECK(map.water_floor.deep.empty());
+    doc.Paint({5, 6}, grass, false);
+    doc.Commit();
+    doc.Paint({6, 4}, water, false);
+    doc.Commit();
+    CHECK(doc.LayerAt({6, 4}, false) == db.FindById("lilly_pad"));
+    CHECK(doc.LayerAt({5, 6}, true) == grass && doc.LayerAt({7, 7}, true) == water);
+    CHECK(doc.LayerAt({10, 8}, true) == deep && doc.Data().WaterFloor().Mask(1, 1) == 11);
+    doc.Undo();
+    CHECK(doc.LayerAt({7, 7}, true) == deep);
+    doc.Redo();
+    doc.Paint({10, 8}, water, false);
+    CHECK(doc.Data().WaterFloor().deep.empty());
+    doc.Undo();
+    doc.Undo();
+    CHECK(doc.LayerAt({4, 4}, true) == deep);
+    doc.Paint({4, 4}, deep, true);
+    CHECK(doc.LayerAt({5, 6}, true) == grass && doc.LayerAt({7, 7}, true) == water);
+    doc.Resize(8, 9);
+    CHECK(doc.Data().WaterFloor().deep.empty());
+    doc.New(32, 8);
+    doc.Paint({18, 0}, water, false);
+    doc.Paint({18, 4}, water, false);
+    doc.Fill({6, 3}, deep);
+    CHECK(doc.LayerAt({15, 7}, true) == deep && doc.LayerAt({16, 0}, true) == grass);
+    CHECK(doc.LayerAt({18, 0}, true) == water && doc.LayerAt({31, 0}, true) == grass);
+    // Opening just the lower 4x4 block lets the fill go around the upper one.
+    doc.Paint({18, 4}, grass, false);
+    doc.Fill({16, 4}, deep);
+    CHECK(doc.LayerAt({18, 0}, true) == water && doc.LayerAt({31, 0}, true) == deep);
+    doc.Fill({0, 0}, water);
+    CHECK(doc.Data().WaterFloor().deep.empty() && doc.LayerAt({16, 0}, true) == grass);
+
+    // A solid 8x8 region saved with the previous brush becomes four editable blocks.
+    doc.New(16, 8);
+    doc.Save(root / "old_depth");
+    const auto terrain = MapCatalog::Layer(doc.Path(), "terrain.png").string();
+    auto image = LoadImage(terrain.c_str());
+    CHECK(image.data);
+    ImageDrawRectangle(&image, 0, 0, 8, 8, {deep->map_r, deep->map_g, deep->map_b, 255});
+    CHECK(ExportImage(image, terrain.c_str()));
+    UnloadImage(image);
+    doc.Open(root / "old_depth");
+    CHECK(doc.Data().WaterFloor().Mask(0, 0) == 0);
+    CHECK(doc.Data().WaterFloor().Mask(1, 0) == 6);
+    doc.Paint({4, 4}, deep, true);
+    CHECK(doc.Data().WaterFloor().Mask(0, 0) == 4);
+}
+
+void SceneryShadows(const ObjectsDatabase& db) {
+    for (auto id : {"tree_1", "column_1", "column_2", "column_3", "column_4",
+                    "vase_1", "vase_2", "vase_3", "vase_4", "vase_5", "vase_6", "castle"}) {
+        const auto* asset = db.FindById(id);
+        CHECK(asset && StaticShadows::Eligible(*asset));
+    }
+    for (const auto& asset : db.All()) {
+        if (asset.type == ObjectType::Unit || asset.type == ObjectType::Consumable ||
+            asset.type == ObjectType::Terrain || asset.flat_render || !asset.casts_shadow ||
+            asset.water_contact != WaterContact::None) {
+            CHECK(!StaticShadows::Eligible(asset));
+        }
+    }
+}
+
+void ShoreFootprints() {
+    Image image = LoadImage("assets/32x32_shore_modular/exports/32x32_shore-footprint.png");
+    CHECK(image.data && image.width == 128 && image.height == 128);
+    // Catch trimmed or reordered exports, including a missing transparent first frame.
+    for (int mask = 0; mask < 16; ++mask) {
+        const auto bank = [&](int x, int y) {
+            return GetImageColor(image, (mask%4)*32+x, (mask/4)*32+y).a >= 128;
+        };
+        CHECK((bank(0,0) | (bank(31,0)<<1) | (bank(31,31)<<2) | (bank(0,31)<<3)) == mask);
+    }
+    UnloadImage(image);
+}
+
+void WaterPlants(const ObjectsDatabase& db, const fs::path& root) {
+    SpriteMetadataLoader base, tall;
+    CHECK(base.LoadFromFile("assets/sprite_sheet.json", false));
+    CHECK(tall.LoadFromFile("assets/sprite_sheet_32x64.json", false));
+    Document doc(db);
+    doc.New(8, 8);
+    doc.Fill({0, 0}, db.FindById("water"));
+    doc.Paint({0, 0}, db.FindById("deep_water"), false);
+    doc.Commit();
+    std::vector<Asset> plants;
+    for (const auto& plant : db.All()) {
+        if (plant.water_contact == WaterContact::None) continue;
+        CHECK(plant.editor_group == "Water plants" && plant.type == ObjectType::Decoration);
+        CHECK(plant.has_map_key && db.FindByMapKey(plant.map_r, plant.map_g, plant.map_b) == &plant);
+        CHECK(plant.terrain_tile == TileType::Water && plant.walkable && !plant.stops_projectiles);
+        const auto& sheet = plant.sprite_sheet == SpriteSheetType::Tall32x64 ? tall : base;
+        int frames = 0;
+        float fps = 0;
+        CHECK(sheet.GetAnimationStats(plant.idle_animation, "default", frames, fps));
+        if (plant.id != "lilly_pad") {
+            CHECK(frames == 1);
+            const auto start = sheet.GetFrame(plant.idle_animation, "default", 0);
+            const auto later = sheet.GetFrame(plant.idle_animation, "default", 1.8f);
+            CHECK(start.x == later.x && start.y == later.y);
+        }
+        const int i = int(plants.size());
+        doc.Paint({i%8,i/8}, &plant, false);
+        plants.push_back(&plant);
+    }
+    CHECK(plants.size() == 26);
+    doc.Commit();
+    doc.Undo();
+    CHECK(!doc.LayerAt({0,0}, false));
+    doc.Redo();
+    const auto path = root / "water_plants";
+    doc.Save(path);
+    doc.Open(path);
+    MapData map;
+    CHECK(MapLoader{}.Load(path.string(), &db, map));
+    CHECK(map.object_seeds.size() == plants.size());
+    for (int i = 0; i < int(plants.size()); ++i) {
+        const GridCoord p{i%8,i/8};
+        CHECK(doc.LayerAt(p, false) == plants[i] && map.object_seeds[i].prototype_id == plants[i]->id);
+        CHECK(map.GetTile(p) == TileType::Water && doc.LayerAt(p, true)->IsDeepWater() == (p.x < 4));
+    }
+}
+
 void Drops(const ObjectsDatabase& db, const fs::path& root) {
     SpriteMetadataLoader tall;
     CHECK(tall.LoadFromFile("assets/sprite_sheet_32x64.json", false));
@@ -259,6 +452,11 @@ int main() {
         CatalogAndImport(db, temp.path);
         SpawnLayers(db, temp.path);
         Painting(db, temp.path);
+        WaterFloorExports();
+        DeepWater(db, temp.path);
+        ShoreFootprints();
+        SceneryShadows(db);
+        WaterPlants(db, temp.path);
         Drops(db, temp.path);
         std::cout << "Editor, catalog, terrain, map I/O and loot tests passed\n";
         return 0;

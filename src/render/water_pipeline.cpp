@@ -61,7 +61,7 @@ bool Pipeline::MatchesFrame(float sampleTime, const Settings& cfg) const {
                         s.minClamp, s.bloomStrength, s.detail, s.drift.x, s.drift.y, s.drift.z,
                         s.base.x, s.base.y, s.base.z, s.caustic.x, s.caustic.y, s.caustic.z,
                         s.textureMix, s.noiseStrength, s.noiseSpacing, s.noiseRotation, s.noiseSpeed, s.noiseTimeOffset,
-                        s.driftOffset.x, s.driftOffset.y, s.driftOffset.z, s.waves, s.bloom, s.half);
+                        s.driftOffset.x, s.driftOffset.y, s.driftOffset.z, s.waves, s.bloom, s.half, s.shadowCaustics);
     };
     return lastTime_ == sampleTime && key(lastSettings_) == key(cfg);
 }

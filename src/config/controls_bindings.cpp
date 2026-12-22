@@ -74,6 +74,9 @@ std::string BindingToString(int binding_code) {
         }
     }
 
+    if (binding_code >= KEY_F1 && binding_code <= KEY_F12) {
+        return "F" + std::to_string(binding_code - KEY_F1 + 1);
+    }
     switch (binding_code) {
         case KEY_SPACE:
             return "Space";

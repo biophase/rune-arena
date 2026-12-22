@@ -45,6 +45,7 @@ bool ControlsManager::Load(ControlsBindings& bindings) const {
     bindings.activate_item_slot_2 = json.value("activate_item_slot_2", bindings.activate_item_slot_2);
     bindings.activate_item_slot_3 = json.value("activate_item_slot_3", bindings.activate_item_slot_3);
     bindings.activate_item_slot_4 = json.value("activate_item_slot_4", bindings.activate_item_slot_4);
+    bindings.drop_main_weapon = json.value("drop_main_weapon", bindings.drop_main_weapon);
     bindings.toggle_inventory_mode = json.value("toggle_inventory_mode", bindings.toggle_inventory_mode);
     return true;
 }
@@ -65,6 +66,7 @@ bool ControlsManager::Save(const ControlsBindings& bindings) const {
     json["activate_item_slot_2"] = bindings.activate_item_slot_2;
     json["activate_item_slot_3"] = bindings.activate_item_slot_3;
     json["activate_item_slot_4"] = bindings.activate_item_slot_4;
+    json["drop_main_weapon"] = bindings.drop_main_weapon;
     json["toggle_inventory_mode"] = bindings.toggle_inventory_mode;
 
     std::ofstream output(controls_path_);

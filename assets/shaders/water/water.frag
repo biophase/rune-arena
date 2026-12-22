@@ -2,11 +2,15 @@
 
 in vec3 vWorldPos;
 in vec3 vNormal;
+in vec2 vFloorUV;
+uniform bool uWaterFloor, uFloorMaps;
 out vec4 finalColor;
 uniform float uTime, uScale, uRandomness, uSharpness, uGain, uLogMix, uMinClamp, uDetail;
 uniform vec3 uDrift, uDriftOffset, uBaseColor, uCausticColor;
 uniform vec3 uNoiseTransform, uNoiseDrift;
 uniform sampler2D texture0;
+uniform sampler2D uNormal, uDepth, uOcclusion;
+uniform vec3 uOcclusionUV;
 uniform float uTextureMix, uWorldPixelsPerUnit;
 
 // Unsigned arithmetic keeps feature points stable across frames and negative cells.
@@ -80,10 +84,19 @@ float backgroundShade(vec3 normal) {
     return max(shade, 0.0);
 }
 
-void main() {
-    vec3 normal = normalize(vNormal);
+vec3 caustics(vec3 normal, float depth) {
+    if (uGain <= 0.0) return vec3(0.0);
     vec3 drift = uTime * uDrift + uDriftOffset;
     vec3 p = vWorldPos * uScale + drift;
+    if (uFloorMaps) {
+        p.y -= depth * 2.6;
+        // Shear the web down each cliff face. Growing the offset with depth
+        // also distorts faces where the painted normal is nearly constant.
+        float slope = 1.0 - normal.y;
+        float cliff = smoothstep(0.10, 0.80, slope);
+        p.xz += normal.xz * slope * 0.22;
+        p.xz += normal.xz * (2.0 * depth * cliff);
+    }
     // A continuous bend keeps the cell edges from looking like straight polygons.
     p.xz += bend(p);
     p.xz += 0.22 * normal.xz;
@@ -97,14 +110,39 @@ void main() {
     light = clamp(light - floorValue, 0.0, 3.0) / (1.0 - floorValue);
     float compressed = log(max(1e-5, 1.0 + 8.0 * light)) / log(9.0);
     light = mix(light, compressed, clamp(uLogMix, 0.0, 1.0)) * max(uGain, 0.0);
-    vec3 emission = uCausticColor * light * (1.0 + 0.7 * normal.x);
+    float facing = 1.0 + (uFloorMaps ? 0.18 : 0.7) * normal.x;
+    return uCausticColor * light * facing * (1.0 + 0.36 * light);
+}
+
+void main() {
+    vec3 normal = normalize(vNormal);
+    vec3 floorNormal = normal;
+    float depth = 0.0;
+    if (uFloorMaps) {
+        // The normal map's +Y points up the image, toward world -Z.
+        vec3 n = normalize(texture(uNormal, vFloorUV).rgb * 2.0 - 1.0);
+        floorNormal = vec3(n.x, n.z, -n.y);
+        depth = texture(uDepth, vFloorUV).r;
+    }
+    vec3 emission = caustics(floorNormal, depth);
     // The painted tile stays anchored to the map while caustics drift above it.
     vec3 base = uBaseColor;
-    if (uTextureMix > 0.0) {
+    if (uWaterFloor) {
+        vec3 floorColor = texture(texture0, vFloorUV).rgb;
+        // Undo the composite pass's display transform for the painted floor.
+        vec3 linear = pow(floorColor, vec3(2.2));
+        base = mix(base, linear / max(1.0 - linear, vec3(0.01)), uTextureMix);
+        emission *= uFloorMaps
+            ? pow(max(1.0 - depth, 0.0), 1.55) * mix(0.68, 1.0, floorNormal.y)
+            : smoothstep(0.31, 0.54, floorColor.g);
+    } else if (uTextureMix > 0.0) {
         vec2 uv = vWorldPos.xz * uWorldPixelsPerUnit / vec2(textureSize(texture0, 0));
         vec4 tile = texture(texture0, uv);
         base = mix(base, tile.rgb, tile.a * uTextureMix);
     }
-    vec3 hdr = base * backgroundShade(normal) + emission * (1.0 + 0.36 * light);
+    // Only focused sunlight is blocked. Bloom then follows the remaining light.
+    if (uOcclusionUV.x > 0.0)
+        emission *= 1.0 - texture(uOcclusion, gl_FragCoord.xy * uOcclusionUV.xy + vec2(0., uOcclusionUV.z)).a;
+    vec3 hdr = base * backgroundShade(normal) + emission;
     finalColor = vec4(max(hdr, vec3(0.0)), 1.0);
 }

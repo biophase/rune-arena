@@ -22,6 +22,7 @@ struct ControlsBindings {
     int activate_item_slot_3 = KEY_SEVEN;
     int activate_item_slot_4 = KEY_EIGHT;
     int toggle_inventory_mode = KEY_TAB;
+    int drop_main_weapon = KEY_F1;
 };
 
 struct ActionRow {
@@ -29,7 +30,7 @@ struct ActionRow {
     int ControlsBindings::*member;
 };
 
-inline constexpr std::array<ActionRow, 15> kActionRows = {{
+inline constexpr std::array<ActionRow, 16> kActionRows = {{
     {"Move Left", &ControlsBindings::move_left},
     {"Move Right", &ControlsBindings::move_right},
     {"Move Up", &ControlsBindings::move_up},
@@ -45,6 +46,7 @@ inline constexpr std::array<ActionRow, 15> kActionRows = {{
     {"Item Slot 3", &ControlsBindings::activate_item_slot_3},
     {"Item Slot 4", &ControlsBindings::activate_item_slot_4},
     {"Inventory Toggle", &ControlsBindings::toggle_inventory_mode},
+    {"Drop Main Weapon", &ControlsBindings::drop_main_weapon},
 }};
 
 int EncodeMouseBinding(int mouse_button);

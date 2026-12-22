@@ -1,6 +1,13 @@
 local sourceFile = app.params["source_file"]
 local outputDir = app.params["output_dir"]
 local sourceName = app.params["source_name"]
+-- Packed sheets may merge identical frames on just one material layer.
+local columns = tonumber(app.params["sheet_columns"])
+local requested = {}
+for name in (app.params["only_layer"] or ""):gmatch("[^,]+") do
+  requested[name] = true
+end
+local filterLayers = next(requested) ~= nil
 
 if not sourceFile or sourceFile == "" then
   error("Missing script param: source_file")
@@ -69,7 +76,8 @@ local function collectLayers(layers, pathParts, parents)
       table.insert(nextParents, layer)
       table.insert(nextPathParts, sanitizeName(layer.name))
       collectLayers(layer.layers, nextPathParts, nextParents)
-    elseif layer.isImage then
+    elseif layer.isImage and (not filterLayers or requested[layer.name]) then
+      requested[layer.name] = nil
       local item = {
         layer = layer,
         parents = nextParents,
@@ -84,6 +92,10 @@ local function collectLayers(layers, pathParts, parents)
 end
 
 collectLayers(sprite.layers, {}, {})
+
+if next(requested) then
+  error("Missing requested image layer: " .. next(requested))
+end
 
 if #exportLayers == 0 then
   error("No image layers found in sprite")
@@ -123,7 +135,8 @@ for _, item in ipairs(exportLayers) do
   app.command.ExportSpriteSheet {
     ui = false,
     askOverwrite = false,
-    type = SpriteSheetType.PACKED,
+    type = columns and SpriteSheetType.ROWS or SpriteSheetType.PACKED,
+    columns = columns,
     textureFilename = textureFilename,
     dataFilename = dataFilename,
     dataFormat = SpriteSheetDataFormat.JSON_ARRAY,

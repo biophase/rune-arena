@@ -497,12 +497,6 @@ bool IsEmbersWalkableTile(TileType tile) {
     return tile == TileType::Grass || tile == TileType::SpawnPoint || tile == TileType::StoneTiles;
 }
 
-struct OccluderRevealCircle {
-    Vector2 screen_center = {0.0f, 0.0f};
-    float inner_radius_px = 0.0f;
-    float outer_radius_px = 0.0f;
-};
-
 constexpr int kInfluenceDistanceSamplesPerTile = 2;
 constexpr float kInfluenceDistanceOuterTailPx = 6.0f;
 constexpr float kInfluenceDistanceInnerTailPx = 22.0f;
@@ -1146,24 +1140,6 @@ Color GetRuneFallbackColor(RuneType rune_type) {
     return Color{255, 255, 255, 0};
 }
 
-const char* GetRuneSpriteAnimationKey(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Fire:
-            return "fire_rune";
-        case RuneType::Water:
-            return "water_rune";
-        case RuneType::Catalyst:
-            return "catalist_rune";
-        case RuneType::Earth:
-            return "earth_rune_idle";
-        case RuneType::FireStormDummy:
-            return "fire_storm_bottom";
-        case RuneType::None:
-            return "";
-    }
-    return "";
-}
-
 const char* GetRuneBornSpriteAnimationKey(RuneType rune_type) {
     switch (rune_type) {
         case RuneType::Fire:
@@ -1708,6 +1684,7 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
 
     if (!map_loader_.Load(resolved_map_path_, &objects_database_, state_.map)) {
         // Fallback: small grass-only map.
+        state_.map.water_floor = {};
         state_.map.width = 24;
         state_.map.height = 16;
         state_.map.cell_size = Constants::kRuneCellSize;
@@ -1780,6 +1757,13 @@ void GameApp::Run() {
         accumulator += frame_dt;
         render_time_seconds_ += static_cast<float>(frame_dt);
         CaptureFrameInputEdges();
+        if (app_screen_ == AppScreen::InMatch && !chat_input_active_ && !in_game_menu_open_) {
+            if (IsKeyPressed(KEY_F8)) {
+                static_shadows_.Toggle();
+                map_water_.Invalidate();
+            }
+            if (IsKeyPressed(KEY_F9)) map_water_.settings.shadowCaustics = !map_water_.settings.shadowCaustics;
+        }
 
         network_manager_.Poll();
         discovery_service_->Update();
@@ -1846,6 +1830,9 @@ void GameApp::CaptureFrameInputEdges() {
     if (IsBindingPressed(controls_bindings_.activate_item_slot_2)) pending_activate_item_slot_ = 1;
     if (IsBindingPressed(controls_bindings_.activate_item_slot_3)) pending_activate_item_slot_ = 2;
     if (IsBindingPressed(controls_bindings_.activate_item_slot_4)) pending_activate_item_slot_ = 3;
+    if (app_screen_ == AppScreen::InMatch && !chat_input_active_ && IsBindingPressed(controls_bindings_.drop_main_weapon)) {
+        pending_drop_main_weapon_ = true;
+    }
     pending_toggle_inventory_mode_ =
         pending_toggle_inventory_mode_ || IsBindingPressed(controls_bindings_.toggle_inventory_mode);
 }
@@ -1946,6 +1933,9 @@ void GameApp::LoadMapGraphics() {
                 CreateRemappedTextureVariant(castle_texture_path, castle_palette_maps[static_cast<size_t>(team_index)]);
         }
     }
+    map_water_.floor.Load(ResolveRuntimePath(Constants::kWaterFloorMetadataPath));
+    map_water_.contacts.Load(ResolveRuntimePath("assets/shaders/water"), objects_database_,
+                             sprite_metadata_, sprite_metadata_tall_);
     modular_tree_asset_.LoadLayer("canopy_background", resolved_modular_tree_canopy_background_path_);
     modular_tree_asset_.LoadLayer("trunk", resolved_modular_tree_trunk_path_);
     modular_tree_asset_.LoadLayer("canopy_foreground", resolved_modular_tree_canopy_foreground_path_);
@@ -1954,15 +1944,20 @@ void GameApp::LoadMapGraphics() {
         modular_tree_asset_.LoadLayer("outline_mask", resolved_modular_tree_outline_mask_path_);
     }
     LoadModularTreeAssetMetadata();
+    static_shadows_.Load(objects_database_, sprite_metadata_, sprite_metadata_tall_, sprite_metadata_128x128_,
+                         modular_tree_asset_, modular_tree_anchor_pixels_);
 }
 
 void GameApp::UnloadMapGraphics() {
+    static_shadows_.Unload();
     sprite_metadata_.Unload();
     sprite_metadata_tall_.Unload();
     sprite_metadata_96x96_.Unload();
     sprite_metadata_128x128_.Unload();
     UnloadTextureVector(&sprite_sheet_128x128_team_variants_);
     modular_tree_asset_.Unload();
+    map_water_.floor.Unload();
+    map_water_.contacts.Unload();
     if (has_shadow_layer_target_) {
         UnloadRenderTexture(shadow_layer_target_);
         shadow_layer_target_ = {};
@@ -2319,15 +2314,10 @@ void GameApp::UnloadRenderShaders() {
     tree_wind_gradient_start_loc_ = -1;
 }
 
-bool GameApp::DrawMaskedOccluder(const Rectangle& world_dst, const Texture2D& texture, const Rectangle& src, float sort_y) {
-    if (!has_occluder_reveal_shader_) {
-        return false;
-    }
-
-    std::array<OccluderRevealCircle, Constants::kOccluderRevealMaxCircles> circles = {};
-    int circle_count = 0;
+GameApp::OccluderReveals GameApp::GatherOccluderReveals(Rectangle world_dst, float sort_y) {
+    OccluderReveals reveals;
     const auto try_add_circle = [&](Vector2 world_center, float radius_world, float target_sort_y) {
-        if (circle_count >= Constants::kOccluderRevealMaxCircles || target_sort_y >= sort_y - 0.01f ||
+        if (reveals.count >= Constants::kOccluderRevealMaxCircles || target_sort_y >= sort_y - 0.01f ||
             !ContainsWorldPointExpanded(world_dst, world_center, radius_world)) {
             return;
         }
@@ -2335,7 +2325,7 @@ bool GameApp::DrawMaskedOccluder(const Rectangle& world_dst, const Texture2D& te
         const Vector2 screen_center = GetWorldToScreen2D(world_center, camera_);
         const float radius_px = radius_world * camera_.zoom;
         const float falloff_px = Constants::kOccluderRevealFalloffWorld * camera_.zoom;
-        circles[static_cast<size_t>(circle_count++)] = {screen_center, radius_px, radius_px + falloff_px};
+        reveals.circles[reveals.count++] = {screen_center.x, screen_center.y, radius_px, radius_px + falloff_px};
     };
 
     for (const Player& player : state_.players) {
@@ -2363,24 +2353,16 @@ bool GameApp::DrawMaskedOccluder(const Rectangle& world_dst, const Texture2D& te
         try_add_circle(world_center, Constants::kOccluderRevealItemRadiusWorld, world_center.y);
     }
 
-    if (circle_count <= 0) {
-        return false;
-    }
+    return reveals;
+}
 
-    std::array<float, Constants::kOccluderRevealMaxCircles * 4> reveal_data = {};
-    for (int i = 0; i < circle_count; ++i) {
-        const size_t base = static_cast<size_t>(i) * 4;
-        reveal_data[base + 0] = circles[static_cast<size_t>(i)].screen_center.x;
-        reveal_data[base + 1] = circles[static_cast<size_t>(i)].screen_center.y;
-        reveal_data[base + 2] = circles[static_cast<size_t>(i)].inner_radius_px;
-        reveal_data[base + 3] = circles[static_cast<size_t>(i)].outer_radius_px;
-    }
-
+bool GameApp::DrawMaskedOccluder(Rectangle world_dst, Texture2D texture, Rectangle src, const OccluderReveals& reveals) {
+    if (!has_occluder_reveal_shader_ || !reveals.count) return false;
     const float screen_height = static_cast<float>(GetScreenHeight());
     const float inside_alpha = Constants::kOccluderRevealInsideAlpha;
     const float source_rect_px[4] = {src.x, src.y, src.width, src.height};
-    SetShaderValue(occluder_reveal_shader_, occluder_reveal_count_loc_, &circle_count, SHADER_UNIFORM_INT);
-    SetShaderValueV(occluder_reveal_shader_, occluder_reveal_data_loc_, reveal_data.data(), SHADER_UNIFORM_VEC4, circle_count);
+    SetShaderValue(occluder_reveal_shader_, occluder_reveal_count_loc_, &reveals.count, SHADER_UNIFORM_INT);
+    SetShaderValueV(occluder_reveal_shader_, occluder_reveal_data_loc_, reveals.circles.data(), SHADER_UNIFORM_VEC4, reveals.count);
     SetShaderValue(occluder_reveal_shader_, occluder_reveal_screen_height_loc_, &screen_height, SHADER_UNIFORM_FLOAT);
     SetShaderValue(occluder_reveal_shader_, occluder_reveal_inside_alpha_loc_, &inside_alpha, SHADER_UNIFORM_FLOAT);
     SetShaderValueV(occluder_reveal_shader_, occluder_reveal_source_rect_loc_, source_rect_px, SHADER_UNIFORM_VEC4, 1);
@@ -2527,6 +2509,10 @@ float GameApp::GetMapObjectWindPhaseOffset(const MapObjectInstance& object) cons
 
 bool GameApp::DrawWindAnimatedMapObject(const MapObjectInstance& object, const ObjectPrototype& proto, const Texture2D& texture,
                                         Rectangle src, Rectangle dst) {
+    if (proto.water_contact == WaterContact::Upright) {
+        water::DrawSwayingPlant(texture, src, dst, WHITE, render_time_seconds_);
+        return true;
+    }
     if (proto.wind_strength_pixels <= 0.0f || !has_tree_wind_shader_) {
         DrawTexturePro(texture, src, dst, {0, 0}, 0.0f, WHITE);
         return true;
@@ -2557,69 +2543,39 @@ bool GameApp::DrawWindAnimatedMapObject(const MapObjectInstance& object, const O
     return true;
 }
 
-bool GameApp::RenderModularTreeShadow(const MapObjectInstance& object, const ObjectPrototype& proto, Rectangle view) {
-    if (!IsModularTreePrototypeId(proto.id) || !modular_tree_asset_.HasLayer("shadow")) {
-        return false;
-    }
-
-    const Rectangle dst = GetModularTreeSpriteRect(object, "shadow");
-    if (!IsWorldRectVisible(dst, view)) {
-        return true;
-    }
-
-    const Texture2D* shadow_texture = modular_tree_asset_.GetLayerTexture("shadow");
-    if (shadow_texture == nullptr) {
-        return false;
-    }
-
-    std::string shadow_tag;
-    if (modular_tree_asset_.HasTag("shadow", "tree")) {
-        shadow_tag = "tree";
-    } else if (modular_tree_asset_.HasTag("shadow", "tree_shadow")) {
-        shadow_tag = "tree_shadow";
+bool GameApp::RenderSceneryShadow(const MapObjectInstance& object, const ObjectPrototype& proto, Rectangle view) {
+    Rectangle src{}, dst{};
+    Texture2D texture{};
+    if (static_shadows_.Get(proto, object.cell, src, dst)) {
+        texture = static_shadows_.Texture();
     } else {
-        return false;
+        if (!IsModularTreePrototypeId(proto.id)) return false;
+        const auto* layer = modular_tree_asset_.GetLayerTexture("shadow");
+        if (!layer) return false;
+        const char* tag = modular_tree_asset_.HasTag("shadow", "tree") ? "tree" : "tree_shadow";
+        src = modular_tree_asset_.GetFrame("shadow", tag, render_time_seconds_);
+        if (src.width <= 0 || src.height <= 0) return false;
+        dst = GetModularTreeSpriteRect(object, "shadow");
+        texture = *layer;
     }
+    if (!IsWorldRectVisible(dst, view)) return true;
 
-    const Rectangle src = modular_tree_asset_.GetFrame("shadow", shadow_tag, render_time_seconds_);
-    if (src.width <= 0.0f || src.height <= 0.0f) {
-        return false;
-    }
-
-    if (proto.masked_occluder) {
-        const float sort_y = (static_cast<float>(object.cell.y) + 1.0f) * static_cast<float>(state_.map.cell_size);
-        if (DrawMaskedOccluder(dst, *shadow_texture, src, sort_y)) {
-            return true;
-        }
-    }
-    if (!has_tree_wind_shader_) {
-        DrawTexturePro(*shadow_texture, src, dst, {0, 0}, 0.0f, WHITE);
+    const auto& map = state_.map;
+    const float sort_y = float((object.cell.y + 1) * map.cell_size);
+    const auto reveals = proto.masked_occluder ? GatherOccluderReveals(dst, sort_y) : OccluderReveals{};
+    const auto corners = [&](int x, int y) {
+        return ResolveTerrainCorners(map.width, map.height, std::min(x, map.width-1), std::min(y, map.height-1),
+                                     [&](int col, int row) { return map.GetTile({col,row}); });
+    };
+    const auto shadow = map_water_.contacts.PrepareShadow(texture, src, dst, proto, corners);
+    if (shadow.occlusion) {
+        map_water_.contacts.DrawShadow(shadow, map_water_.settings.SampleTime(render_time_seconds_), WHITE,
+                                       reveals.circles.data(), reveals.count);
+        if (map_water_.settings.shadowCaustics) map_water_.shadows.push_back(shadow);
         return true;
     }
-
-    const float frame_rect[4] = {src.x, src.y, src.width, src.height};
-    const float screen_height = static_cast<float>(GetScreenHeight());
-    const float camera_target[2] = {camera_.target.x, camera_.target.y};
-    const float camera_offset[2] = {camera_.offset.x, camera_.offset.y};
-    const float camera_zoom = camera_.zoom;
-    const float time_seconds = render_time_seconds_;
-    const float sway_strength = proto.wind_strength_pixels > 0.0f ? proto.wind_strength_pixels : Constants::kTreeWindSwayStrengthPixels;
-    const float sway_speed = Constants::kTreeWindSpeed * proto.wind_speed_multiplier;
-    const float gradient_start = proto.wind_gradient_start;
-    SetShaderValueV(tree_wind_shader_, tree_wind_frame_rect_loc_, frame_rect, SHADER_UNIFORM_VEC4, 1);
-    SetShaderValue(tree_wind_shader_, tree_wind_screen_height_loc_, &screen_height, SHADER_UNIFORM_FLOAT);
-    SetShaderValueV(tree_wind_shader_, tree_wind_camera_target_loc_, camera_target, SHADER_UNIFORM_VEC2, 1);
-    SetShaderValueV(tree_wind_shader_, tree_wind_camera_offset_loc_, camera_offset, SHADER_UNIFORM_VEC2, 1);
-    SetShaderValue(tree_wind_shader_, tree_wind_camera_zoom_loc_, &camera_zoom, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(tree_wind_shader_, tree_wind_time_loc_, &time_seconds, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(tree_wind_shader_, tree_wind_sway_strength_loc_, &sway_strength, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(tree_wind_shader_, tree_wind_sway_speed_loc_, &sway_speed, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(tree_wind_shader_, tree_wind_gradient_start_loc_, &gradient_start, SHADER_UNIFORM_FLOAT);
-
-    BeginShaderMode(tree_wind_shader_);
-    DrawTexturePro(*shadow_texture, src, dst, {0, 0}, 0.0f, WHITE);
-    EndShaderMode();
-    return true;
+    if (DrawMaskedOccluder(dst, texture, src, reveals)) return true;
+    return DrawWindAnimatedMapObject(object, proto, texture, src, dst);
 }
 
 bool GameApp::RenderModularTreeObject(const MapObjectInstance& object, const ObjectPrototype& proto, float sort_y) {
@@ -2657,51 +2613,8 @@ bool GameApp::RenderModularTreeObject(const MapObjectInstance& object, const Obj
         return true;
     }
 
-    std::array<float, Constants::kOccluderRevealMaxCircles * 4> reveal_data = {};
-    int circle_count = 0;
-    if (proto.masked_occluder) {
-        const auto try_add_circle = [&](Vector2 world_center, float radius_world, float target_sort_y) {
-            if (circle_count >= Constants::kOccluderRevealMaxCircles || target_sort_y >= sort_y - 0.01f ||
-                !ContainsWorldPointExpanded(dst, world_center, radius_world)) {
-                return;
-            }
-
-            const Vector2 screen_center = GetWorldToScreen2D(world_center, camera_);
-            const float radius_px = radius_world * camera_.zoom;
-            const float falloff_px = Constants::kOccluderRevealFalloffWorld * camera_.zoom;
-            const size_t base = static_cast<size_t>(circle_count++) * 4;
-            reveal_data[base + 0] = screen_center.x;
-            reveal_data[base + 1] = screen_center.y;
-            reveal_data[base + 2] = radius_px;
-            reveal_data[base + 3] = radius_px + falloff_px;
-        };
-
-        for (const Player& player : state_.players) {
-            if (!player.alive) {
-                continue;
-            }
-            const Vector2 world_center = GetRenderPlayerPosition(player.id);
-            try_add_circle(world_center, Constants::kOccluderRevealPlayerRadiusWorld, world_center.y + 16.0f);
-        }
-
-        for (size_t index : consumable_map_object_indices_) {
-            const MapObjectInstance& other = state_.map_objects[index];
-            if (!other.alive) {
-                continue;
-            }
-            const Vector2 world_center = CellToWorldCenter(other.cell);
-            try_add_circle(world_center, Constants::kOccluderRevealItemRadiusWorld, world_center.y);
-        }
-
-        for (const Rune& rune : state_.runes) {
-            if (!rune.active && rune.activation_remaining_seconds <= 0.0f) {
-                continue;
-            }
-            const Vector2 world_center = CellToWorldCenter(rune.cell);
-            try_add_circle(world_center, Constants::kOccluderRevealItemRadiusWorld, world_center.y);
-        }
-    }
-
+    const auto reveals = proto.masked_occluder ? GatherOccluderReveals(dst, sort_y) : OccluderReveals{};
+    const int circle_count = reveals.count;
     const bool use_reveal_shader = circle_count > 0 && has_tree_composite_shader_;
     const bool use_no_reveal_shader = circle_count <= 0 && has_tree_composite_no_reveal_shader_;
     if (!use_reveal_shader && !use_no_reveal_shader) {
@@ -2744,7 +2657,7 @@ bool GameApp::RenderModularTreeObject(const MapObjectInstance& object, const Obj
         SetShaderValue(tree_composite_shader_, tree_composite_screen_height_loc_, &screen_height, SHADER_UNIFORM_FLOAT);
         SetShaderValue(tree_composite_shader_, tree_composite_inside_alpha_loc_, &inside_alpha, SHADER_UNIFORM_FLOAT);
         SetShaderValue(tree_composite_shader_, tree_composite_reveal_count_loc_, &circle_count, SHADER_UNIFORM_INT);
-        SetShaderValueV(tree_composite_shader_, tree_composite_reveal_data_loc_, reveal_data.data(), SHADER_UNIFORM_VEC4,
+        SetShaderValueV(tree_composite_shader_, tree_composite_reveal_data_loc_, reveals.circles.data(), SHADER_UNIFORM_VEC4,
                         circle_count);
         DrawTexturePro(*canopy_background_texture, canopy_background_src, dst, {0, 0}, 0.0f, WHITE);
         EndShaderMode();
@@ -4091,7 +4004,8 @@ bool GameApp::RebuildLobbyMapPreview() {
                          static_cast<float>(preview_render_height) / std::max(1.0f, world_height));
             camera_ = preview_camera;
 
-            map_water_.Prepare(camera_, preview_render_width, preview_render_height, render_time_seconds_);
+            map_water_.shadows.clear();
+            map_water_.Prepare(camera_, preview_render_width, preview_render_height, render_time_seconds_, state_.map.water_floor);
             BeginTextureMode(preview_target);
             ClearBackground(Color{12, 14, 18, 255});
             BeginMode2D(camera_);
@@ -4162,6 +4076,7 @@ bool GameApp::LoadMapOrFallback(const std::string& preferred_map_path) {
 
     state_.map.width = 24;
     state_.map.height = 16;
+    state_.map.water_floor = {};
     state_.map.cell_size = Constants::kRuneCellSize;
     state_.map.tiles.assign(static_cast<size_t>(state_.map.width * state_.map.height), TileType::Grass);
     state_.map.decorations.assign(static_cast<size_t>(state_.map.width * state_.map.height), "");
@@ -4288,6 +4203,7 @@ bool GameApp::FinalizeClientTransferredMap() {
     pending_select_rune_slot_ = -1;
     pending_activate_item_slot_ = -1;
     pending_toggle_inventory_mode_ = false;
+    pending_drop_main_weapon_ = false;
     pending_local_inventory_sync_.reset();
     pending_local_inventory_sync_dirty_ = false;
     local_inventory_ui_mode_ = InventoryUiMode::Closed;
@@ -4450,6 +4366,7 @@ void GameApp::UpdateMatch(float dt) {
     if (escape_pressed_this_update_ && !chat_input_active_) {
         pending_open_initial_loadout_ui_ = false;
         pending_toggle_inventory_mode_ = false;
+        pending_drop_main_weapon_ = false;
         if (in_game_menu_open_) {
             BackFromGameMenu();
         } else if (Player* local_player = FindPlayerById(state_.local_player_id);
@@ -5011,7 +4928,6 @@ void GameApp::Render() {
                 DrawMainMenu(player_name_buffer_, sizeof(player_name_buffer_), join_ip_buffer_, sizeof(join_ip_buffer_),
                              discovery_service_->GetHosts(), config_manager_.GetConfigPath(), controls_bindings_,
                              controls_manager_.GetControlsPath(), show_network_debug_panel_,
-                             settings_.auto_pick_replace_equipment,
                              settings_.hide_own_influence_zones, settings_.enable_influence_zone_system,
                              main_menu_status_message_, main_menu_status_is_error_);
 
@@ -5019,7 +4935,6 @@ void GameApp::Render() {
                 const bool influence_setting_changed =
                     settings_.enable_influence_zone_system != ui_result.enable_influence_zone_system;
                 show_network_debug_panel_ = ui_result.show_network_debug_panel;
-                settings_.auto_pick_replace_equipment = ui_result.auto_pick_replace_equipment;
                 settings_.hide_own_influence_zones = ui_result.hide_own_influence_zones;
                 settings_.enable_influence_zone_system = ui_result.enable_influence_zone_system;
                 settings_.show_network_debug_panel = show_network_debug_panel_;
@@ -5203,7 +5118,7 @@ void GameApp::Render() {
                     DrawText(text, (GetScreenWidth() - MeasureText(text, 20)) / 2, GetScreenHeight() / 2 - 10, 20, RAYWHITE);
                 }
             }
-            DrawMatchHud(state_);
+            DrawMatchHud(state_, {sprite_metadata_, objects_database_, equipment_registry_});
             RenderBottomHud();
             RenderConsoleLog();
             RenderChatInput();
@@ -5384,6 +5299,7 @@ void GameApp::ReturnToMainMenu() {
     pending_select_rune_slot_ = -1;
     pending_activate_item_slot_ = -1;
     pending_toggle_inventory_mode_ = false;
+    pending_drop_main_weapon_ = false;
     pending_local_inventory_sync_.reset();
     pending_local_inventory_sync_dirty_ = false;
     pending_object_spawns_.clear();
@@ -5528,6 +5444,7 @@ bool GameApp::BeginHostSimulation(uint32_t seed) {
     pending_select_rune_slot_ = -1;
     pending_activate_item_slot_ = -1;
     pending_toggle_inventory_mode_ = false;
+    pending_drop_main_weapon_ = false;
     pending_local_inventory_sync_.reset();
     pending_local_inventory_sync_dirty_ = false;
     local_inventory_ui_mode_ = InventoryUiMode::Closed;
@@ -7162,7 +7079,7 @@ ClientInputMessage GameApp::BuildLocalInput(int local_player_id) {
     input.aim_x = mouse_world.x;
     input.aim_y = mouse_world.y;
 
-    const Player* local_player = FindPlayerById(local_player_id);
+    Player* local_player = FindPlayerById(local_player_id);
     const bool editing = local_player && local_player->inventory_mode;
     const bool blocked = in_game_menu_open_ || chat_input_active_;
     if (blocked || !state_.match.match_running) {
@@ -7175,6 +7092,10 @@ ClientInputMessage GameApp::BuildLocalInput(int local_player_id) {
     } else {
         input.toggle_inventory_mode = pending_toggle_inventory_mode_;
         if (!editing) {
+            if (pending_drop_main_weapon_ && !pending_world_drop_request_ && local_player && local_player->alive &&
+                !local_player->weapon_slots[0].empty()) {
+                RequestLocalWorldDrop(*local_player, SlotFamily::Weapon, 0, false);
+            }
             if (IsBindingDown(controls_bindings_.move_left)) input.move_x -= 1.0f;
             if (IsBindingDown(controls_bindings_.move_right)) input.move_x += 1.0f;
             if (IsBindingDown(controls_bindings_.move_up)) input.move_y -= 1.0f;
@@ -7198,6 +7119,7 @@ ClientInputMessage GameApp::BuildLocalInput(int local_player_id) {
     pending_select_rune_slot_ = -1;
     pending_activate_item_slot_ = -1;
     pending_toggle_inventory_mode_ = false;
+    pending_drop_main_weapon_ = false;
     return input;
 }
 
@@ -7236,8 +7158,8 @@ void GameApp::ReadHumanInputs() {
         }
         if (action.request_world_drop) {
             if (Player* player = FindPlayerById(action.player_id); player != nullptr) {
-                TryDropDraggedSlotToWorld(*player, static_cast<SlotFamily>(action.world_drop_slot_family),
-                                          action.world_drop_slot_index, action.world_drop_single_instance);
+                TryDropSlotToWorld(*player, static_cast<SlotFamily>(action.world_drop_slot_family),
+                                   action.world_drop_slot_index, action.world_drop_single_instance);
             }
         }
     }
@@ -7836,6 +7758,16 @@ void GameApp::RegisterPickupBlockForDroppedObject(int object_instance_id, int bl
         DroppedItemPickupBlock{object_instance_id, blocked_player_id, origin_world, unlock_radius};
 }
 
+// A slot being dragged in the inventory is still occupied until the drop is committed.
+static std::optional<int> AvailableEquipmentSlot(const Player& player, EquipmentSlot slot) {
+    if (slot == EquipmentSlot::Inventory) return std::nullopt;
+    const int index = slot == EquipmentSlot::PrimaryWeapon ? 0 : 1;
+    if (!player.weapon_slots[index].empty()) return std::nullopt;
+    if (player.ui_dragging_slot && player.ui_drag_source_family == SlotFamily::Weapon &&
+        player.ui_drag_source_index == index) return std::nullopt;
+    return index;
+}
+
 bool GameApp::CanPlayerPickUpObject(const Player& player, const MapObjectInstance& object) const {
     if (!CanTargetPickup(player, object)) return false;
     const auto* item = equipment_registry_.FindItem(object.prototype_id);
@@ -7853,15 +7785,8 @@ bool GameApp::CanTargetPickup(const Player& player, const MapObjectInstance& obj
         }
     }
 
-    const EquipmentItemDefinition* equipment_item = equipment_registry_.FindItem(object.prototype_id);
-    if (equipment_item != nullptr && equipment_item->slot != EquipmentSlot::Inventory) {
-        const size_t slot_index = equipment_item->slot == EquipmentSlot::PrimaryWeapon ? 0 : 1;
-        if (!settings_.auto_pick_replace_equipment && slot_index < player.weapon_slots.size() &&
-            !player.weapon_slots[slot_index].empty() && player.weapon_slots[slot_index] != object.prototype_id) {
-            return false;
-        }
-    }
-    return true;
+    const auto* item = equipment_registry_.FindItem(object.prototype_id);
+    return !item || item->slot == EquipmentSlot::Inventory || AvailableEquipmentSlot(player, item->slot).has_value();
 }
 
 void GameApp::UpdateDroppedItemPickupBlocks() {
@@ -7908,6 +7833,7 @@ void GameApp::RebuildMapObjectIndexLookup() {
 void GameApp::RebuildStaticRenderCaches() {
     static_decoration_render_chunks_.clear();
     flat_render_items_.clear();
+    water_plant_indices_.clear();
     ysorted_map_object_indices_.clear();
     shadow_map_object_indices_.clear();
     consumable_map_object_indices_.clear();
@@ -7958,6 +7884,7 @@ void GameApp::RebuildStaticRenderCaches() {
                 rune_preview_blocked_[static_cast<size_t>(cell.y * state_.map.width + cell.x)] = 1;
             }
         });
+        if (proto->water_contact != WaterContact::None) water_plant_indices_.push_back(object_index);
         if (IsFlatRenderedMapObjectPrototype(proto)) {
             const SpriteMetadataLoader* metadata = &sprite_metadata_;
             if (proto->sprite_sheet == SpriteSheetType::Tall32x64) {
@@ -7988,7 +7915,7 @@ void GameApp::RebuildStaticRenderCaches() {
         if (object.type == ObjectType::Consumable) {
             consumable_map_object_indices_.push_back(object_index);
         }
-        if (proto->casts_shadow && !proto->shadow_animation.empty()) {
+        if (proto->casts_shadow && (!proto->shadow_animation.empty() || StaticShadows::Eligible(*proto))) {
             shadow_map_object_indices_.push_back(object_index);
         }
     }
@@ -8285,7 +8212,7 @@ bool GameApp::TryConsumeObject(int object_instance_id, int player_id) {
 
     if (const EquipmentItemDefinition* equipment_item = equipment_registry_.FindItem(object->prototype_id);
         equipment_item != nullptr && equipment_item->slot != EquipmentSlot::Inventory) {
-        if (!TryEquipItem(*player, object->prototype_id, object)) {
+        if (!TryEquipItem(*player, object->prototype_id)) {
             return false;
         }
         if (auto* stats = bot_director_.Stats(player_id)) ++stats->pickups;
@@ -8446,7 +8373,7 @@ void GameApp::CancelInventoryDrag(Player& player, bool drop_to_world_if_unresolv
     }
 
     if (!restored_to_slot && drop_to_world_if_unresolved) {
-        TryDropDraggedSlotToWorld(player, player.ui_drag_source_family, player.ui_drag_source_index, false);
+        TryDropSlotToWorld(player, player.ui_drag_source_family, player.ui_drag_source_index, false);
     }
 
     player.ui_drag_rune_type = RuneType::None;
@@ -8564,8 +8491,19 @@ void GameApp::DropInventoryDrag(Player& player, SlotFamily family, int slot_inde
     player.ui_drag_source_index = -1;
 }
 
-bool GameApp::TryDropDraggedSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance) {
-    if (!state_.match.match_running) return false;
+void GameApp::RequestLocalWorldDrop(Player& player, SlotFamily family, int slot_index, bool single_instance) {
+    if (network_manager_.IsHost()) {
+        TryDropSlotToWorld(player, family, slot_index, single_instance);
+    } else {
+        pending_world_drop_request_ = true;
+        pending_world_drop_family_ = family;
+        pending_world_drop_slot_index_ = slot_index;
+        pending_world_drop_single_instance_ = single_instance;
+    }
+}
+
+bool GameApp::TryDropSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance) {
+    if (!state_.match.match_running || !player.alive) return false;
     const GridCoord drop_cell = WorldToCell(player.pos);
     if (!state_.map.IsInside(drop_cell)) {
         return false;
@@ -8582,12 +8520,12 @@ bool GameApp::TryDropDraggedSlotToWorld(Player& player, SlotFamily family, int s
     };
 
     if (family == SlotFamily::Item) {
+        if (slot_index < 0 || slot_index >= static_cast<int>(player.item_slots.size())) return false;
         const bool use_drag_payload =
             player.ui_dragging_slot && player.ui_drag_source_family == SlotFamily::Item && player.ui_drag_source_index == slot_index;
         const std::string prototype_id = use_drag_payload ? player.ui_drag_item_id : player.item_slots[slot_index];
         int& count_ref = use_drag_payload ? player.ui_drag_item_count : player.item_slot_counts[slot_index];
-        if (slot_index < 0 || slot_index >= static_cast<int>(player.item_slots.size()) ||
-            prototype_id.empty() || count_ref <= 0) {
+        if (prototype_id.empty() || count_ref <= 0) {
             return false;
         }
         const int actual_drop_count = std::clamp(drop_count, 1, count_ref);
@@ -8612,10 +8550,11 @@ bool GameApp::TryDropDraggedSlotToWorld(Player& player, SlotFamily family, int s
     }
 
     if (family == SlotFamily::Weapon) {
+        if (slot_index < 0 || slot_index >= static_cast<int>(player.weapon_slots.size())) return false;
         const bool use_drag_payload =
             player.ui_dragging_slot && player.ui_drag_source_family == SlotFamily::Weapon && player.ui_drag_source_index == slot_index;
         const std::string prototype_id = use_drag_payload ? player.ui_drag_item_id : player.weapon_slots[slot_index];
-        if (slot_index < 0 || slot_index >= static_cast<int>(player.weapon_slots.size()) || prototype_id.empty()) {
+        if (prototype_id.empty()) {
             return false;
         }
         spawn_drop(prototype_id);
@@ -13085,7 +13024,7 @@ void GameApp::RenderWorld() {
     }
 
     map_water_.Prepare(camera_, world_layer_target_.texture.width, world_layer_target_.texture.height,
-                       render_time_seconds_);
+                       render_time_seconds_, state_.map.water_floor);
     BeginTextureMode(world_layer_target_);
     ClearBackground(BLANK);
 
@@ -13472,7 +13411,8 @@ void GameApp::RenderGroundMapObjects() {
                 InsetSourceRect(metadata->GetFrame(animation, "default", anim_time), Constants::kAtlasSampleInsetPixels);
             const float flash_amount = GetObjectDamageFlashAmount(object);
             const bool use_damage_flash = flash_amount > 0.0f && has_damage_flash_shader_;
-            const bool use_wind_batch = !use_damage_flash && proto->wind_strength_pixels > 0.0f && has_tree_wind_shader_;
+            const bool use_wind_batch = !use_damage_flash && proto->wind_strength_pixels > 0.0f &&
+                                        proto->water_contact != WaterContact::Upright && has_tree_wind_shader_;
             if (use_damage_flash) {
                 stop_wind_shader();
                 SetShaderValue(damage_flash_shader_, damage_flash_amount_loc_, &flash_amount, SHADER_UNIFORM_FLOAT);
@@ -13521,6 +13461,7 @@ void GameApp::RenderGroundMapObjects() {
 }
 
 void GameApp::UpdateObjectShadowLayer() {
+    map_water_.shadows.clear();
     EnsureShadowLayerRenderTarget();
     if (!has_shadow_layer_target_) {
         return;
@@ -13538,13 +13479,13 @@ void GameApp::UpdateObjectShadowLayer() {
     const bool has_huge_texture = sprite_metadata_128x128_.IsLoaded();
     const Texture2D huge_texture = sprite_metadata_128x128_.GetTexture();
     const auto draw_shadow = [&](const MapObjectInstance& object, const ObjectPrototype* proto) {
-        if (!object.alive || object.state == MapObjectState::Dying || proto == nullptr || proto->shadow_animation.empty()) {
+        if (!object.alive || object.state == MapObjectState::Dying || proto == nullptr) {
             return;
         }
         if (!proto->casts_shadow) {
             return;
         }
-        if (RenderModularTreeShadow(object, *proto, view)) {
+        if (RenderSceneryShadow(object, *proto, view) || proto->shadow_animation.empty()) {
             return;
         }
 
@@ -14629,7 +14570,8 @@ void GameApp::RenderNonTerrainDepthSorted(DepthSortedRenderPass pass) {
                     const float flash_amount = GetObjectDamageFlashAmount(object);
                     const bool use_damage_flash =
                         flash_amount > 0.0f && has_damage_flash_shader_ && !proto->masked_occluder;
-                    if (!proto->masked_occluder || !DrawMaskedOccluder(dst, *draw_texture, src, item.sort_y)) {
+                    if (!proto->masked_occluder ||
+                        !DrawMaskedOccluder(dst, *draw_texture, src, GatherOccluderReveals(dst, item.sort_y))) {
                         if (use_damage_flash) {
                             SetShaderValue(damage_flash_shader_, damage_flash_amount_loc_, &flash_amount,
                                            SHADER_UNIFORM_FLOAT);
@@ -15334,10 +15276,13 @@ void GameApp::RenderMap() {
     const bool has_stone_dual_grid = has_texture && sprite_metadata_.HasDualGridAnimation("stone_tiles");
     const bool has_stone_animation = has_texture && sprite_metadata_.HasAnimation("stone_tiles");
     const bool procedural_water = map_water_.Ready() && has_grass_dual_grid;
-    if (procedural_water) {
+    const bool static_floor = !procedural_water && has_grass_dual_grid && map_water_.floor.Active(state_.map.water_floor);
+    if (procedural_water || static_floor) {
         const float cell = static_cast<float>(state_.map.cell_size);
         // The dual grid starts half a tile in. Stone, land and foam still draw over the water.
-        map_water_.Draw({0.5f * cell, 0.5f * cell, state_.map.width * cell, state_.map.height * cell});
+        const Rectangle bounds{0.5f * cell, 0.5f * cell, state_.map.width * cell, state_.map.height * cell};
+        if (static_floor) map_water_.floor.Draw(state_.map.water_floor, bounds);
+        else map_water_.Draw(bounds);
     } else if (has_water_gradient_shader_) {
         const float screen_height = static_cast<float>(GetRenderHeight());
         const float gradient_start[4] = {
@@ -15373,7 +15318,7 @@ void GameApp::RenderMap() {
                 const TerrainCorners corners = GetTerrainCorners(state_.map, x, y);
                 const int mask = corners.TransitionMask();
                 Rectangle src = {};
-                if (procedural_water && !corners.UseStoneBase()) continue;
+                if ((procedural_water || static_floor) && !corners.UseStoneBase()) continue;
                 if (corners.UseStoneBase() && has_stone_dual_grid &&
                     sprite_metadata_.GetDualGridFrame("stone_tiles", mask, render_time_seconds_,
                                                       SpriteFrameLayer::Background, src)) {
@@ -15418,7 +15363,7 @@ void GameApp::RenderMap() {
         }
     }
 
-    if (!procedural_water && has_water_gradient_shader_) {
+    if (!procedural_water && !static_floor && has_water_gradient_shader_) {
         EndShaderMode();
     }
 
@@ -15463,7 +15408,9 @@ void GameApp::RenderMapForeground() {
         return nullptr;
     };
     const bool has_grass_dual_grid = has_texture && sprite_metadata_.HasDualGridAnimation("tile_grass");
-    const bool has_terrain_foam_dual_grid = has_texture && sprite_metadata_.HasDualGridAnimation("terrain_foam");
+    const bool procedural_contacts = has_grass_dual_grid && map_water_.contacts.Ready();
+    const bool has_terrain_foam_dual_grid = has_texture && !procedural_contacts &&
+                                            sprite_metadata_.HasDualGridAnimation("terrain_foam");
     const bool has_grass_bitmask = has_texture && sprite_metadata_.HasBitmaskAnimation("tile_grass");
     const bool has_stone_dual_grid = has_texture && sprite_metadata_.HasDualGridAnimation("stone_tiles");
     const auto is_grass_family = [](TileType tile) {
@@ -15496,9 +15443,24 @@ void GameApp::RenderMapForeground() {
         return mask;
     };
 
+    // Draw on the water before land, so the bank clips both plant shadows and foam.
+    if (procedural_contacts) {
+        const auto& contacts = map_water_.contacts;
+        const float time = map_water_.settings.SampleTime(render_time_seconds_);
+        contacts.Begin(time);
+        for (const auto i : water_plant_indices_) {
+            const auto& obj = state_.map_objects[i];
+            const auto p = obj.cell;
+            if (!obj.alive || p.x < min_x || p.y < min_y || p.x > max_x || p.y > max_y ||
+                state_.map.GetTile(p) != TileType::Water) continue;
+            contacts.Plant(*FindObjectPrototype(obj.prototype_id), p, render_time_seconds_);
+        }
+        contacts.End();
+    }
     struct FoamTile {
         Rectangle src;
         Rectangle dst;
+        int mask = 0;
     };
     std::vector<FoamTile> foam_tiles;
     for (int y = min_y; y <= max_y; ++y) {
@@ -15515,7 +15477,9 @@ void GameApp::RenderMapForeground() {
                 const bool use_stone_transition = corners.UseStoneBase() && has_stone_dual_grid;
                 const int mask = corners.TransitionMask();
                 // Collect shoreline frames while the mask is available. Draw them once after all land.
-                if (has_terrain_foam_dual_grid && !corners.UseStoneBase() && mask > 0 && mask < 15) {
+                if (procedural_contacts && corners.has_water && mask > 0 && mask < 15) {
+                    foam_tiles.push_back({{}, terrain_dst, mask});
+                } else if (has_terrain_foam_dual_grid && !corners.UseStoneBase() && mask > 0 && mask < 15) {
                     Rectangle foam_src = {};
                     if (sprite_metadata_.GetDualGridFrame("terrain_foam", mask, render_time_seconds_,
                                                           SpriteFrameLayer::Single, foam_src)) {
@@ -15595,7 +15559,12 @@ void GameApp::RenderMapForeground() {
         }
     }
 
-    if (!foam_tiles.empty()) {
+    if (procedural_contacts && !foam_tiles.empty()) {
+        const auto& contacts = map_water_.contacts;
+        contacts.Begin(map_water_.settings.SampleTime(render_time_seconds_), water::Contacts::Pass::Shore);
+        for (const FoamTile& tile : foam_tiles) contacts.Shore(tile.mask, tile.dst);
+        contacts.End();
+    } else if (!foam_tiles.empty()) {
         // Preserve the world target's alpha. Approximate the old accumulated opacity at 720p
         // without making foam brightness depend on the number of visible terrain rows.
         constexpr Color foam_tint = {255, 255, 255, 100};
@@ -16619,17 +16588,8 @@ void GameApp::RenderBottomHud() {
         if ((left_click || right_click) && !CheckCollisionPointRec(mouse, panel) &&
             !CheckCollisionPointRec(mouse, MinimapBounds(state_.map, panel))) {
             const bool single_instance = right_click;
-            bool changed = false;
-            if (network_manager_.IsHost()) {
-                changed = TryDropDraggedSlotToWorld(*local_player, local_player->ui_drag_source_family,
-                                                   local_player->ui_drag_source_index, single_instance);
-            } else {
-                pending_world_drop_request_ = true;
-                pending_world_drop_family_ = local_player->ui_drag_source_family;
-                pending_world_drop_slot_index_ = local_player->ui_drag_source_index;
-                pending_world_drop_single_instance_ = single_instance;
-                changed = true;
-            }
+            RequestLocalWorldDrop(*local_player, local_player->ui_drag_source_family,
+                                  local_player->ui_drag_source_index, single_instance);
             CancelInventoryDrag(*local_player);
         } else if (left_click) {
             CancelInventoryDrag(*local_player);
@@ -17330,29 +17290,12 @@ Vector2 GameApp::GetPlayerMeleeRotationOrigin(const Player& player) const {
     return {collision.x + collision.width * 0.5f, collision.y + collision.height * 0.5f - 4.0f};
 }
 
-bool GameApp::TryEquipItem(Player& player, const std::string& item_id, const MapObjectInstance* source_object) {
-    const EquipmentItemDefinition* item = equipment_registry_.FindItem(item_id);
-    if (item == nullptr || item->slot == EquipmentSlot::Inventory) {
-        return false;
-    }
-    const size_t slot_index = item->slot == EquipmentSlot::PrimaryWeapon ? 0 : 1;
-    if (slot_index >= player.weapon_slots.size()) {
-        return false;
-    }
-    if (player.weapon_slots[slot_index] == item_id) {
-        return false;
-    }
-    if (!settings_.auto_pick_replace_equipment && !player.weapon_slots[slot_index].empty() &&
-        player.weapon_slots[slot_index] != item_id) {
-        return false;
-    }
-
-    if (!player.weapon_slots[slot_index].empty() && player.weapon_slots[slot_index] != item_id &&
-        source_object != nullptr) {
-        SpawnDroppedEquipmentItem(player.weapon_slots[slot_index], source_object->cell, player.id);
-    }
-
-    player.weapon_slots[slot_index] = item_id;
+bool GameApp::TryEquipItem(Player& player, const std::string& item_id) {
+    const auto* item = equipment_registry_.FindItem(item_id);
+    if (!item) return false;
+    const auto index = AvailableEquipmentSlot(player, item->slot);
+    if (!index) return false;
+    player.weapon_slots[*index] = item_id;
     return true;
 }
 
@@ -17575,13 +17518,9 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
 
     const auto* swing = FindActiveModularAttackVisual(player.id);
     const bool wave = player.alive && swing && swing->weapon_item_id.empty();
-    // South and southeast sword body frames still contain palette placeholders.
-    // Use the finished southwest animation and mirror it for southeast.
-    const bool mirror = wave && tag == "wiz_sword_attack_se";
-    const std::string body_tag = (mirror || (wave && tag == "wiz_sword_attack_s")) ? "wiz_sword_attack_sw" : tag;
-    const auto draw_layer = [&](const char* layer_name, const std::string& layer_tag, bool flip) {
+    const auto draw_layer = [&](const char* layer_name) {
         const bool is_main = std::strcmp(layer_name, "main") == 0;
-        if (!modular_player_asset_.HasTag(layer_name, layer_tag)) {
+        if (!modular_player_asset_.HasTag(layer_name, tag)) {
             return;
         }
         const int team_index = is_main ? player.team : -1;
@@ -17589,9 +17528,8 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
         if (texture == nullptr) {
             return;
         }
-        Rectangle src = InsetSourceRect(modular_player_asset_.GetFrame(layer_name, layer_tag, modular_time),
-                                        Constants::kAtlasSampleInsetPixels);
-        if (flip) src.width = -src.width;
+        const Rectangle src = InsetSourceRect(modular_player_asset_.GetFrame(layer_name, tag, modular_time),
+                                              Constants::kAtlasSampleInsetPixels);
         Rectangle dst = GetPlayerSpriteRect(draw_pos, layer_name);
         const Vector2 origin = {draw_pos.x - dst.x, draw_pos.y - dst.y};
         dst.x += origin.x;
@@ -17599,17 +17537,17 @@ void GameApp::RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) 
         DrawTexturePro(*texture, src, dst, origin, rotation, WHITE);
     };
 
-    draw_layer("main", body_tag, mirror);
+    draw_layer("main");
     if (player.alive) {
         for (const std::string& layer_name : GetEquippedModularLayers(player)) {
             if (layer_name == "main" || layer_name == "shadow" ||
                 (wave && (layer_name == "sword" || layer_name == "hammer"))) {
                 continue;
             }
-            draw_layer(layer_name.c_str(), body_tag, mirror);
+            draw_layer(layer_name.c_str());
         }
         if (!wave) {
-            draw_layer("fx", tag, false);
+            draw_layer("fx");
         } else {
             // TODO: Temporary sprite override. Rotate the east FX_alt wave for every aim direction.
             // FIXME: Use the matching directional sword tag once the remaining wave sprites are finished.

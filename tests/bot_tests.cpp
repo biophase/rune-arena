@@ -109,6 +109,40 @@ void TestMinimap() {
     }
 }
 
+void TestRosterLoadout() {
+    SpriteMetadataLoader sprites;
+    ObjectsDatabase objects;
+    EquipmentRegistry equipment;
+    CHECK(sprites.LoadFromFile(Constants::kSpriteMetadataPath, false));
+    CHECK(objects.LoadFromFile(Constants::kObjectsConfigPath));
+    CHECK(equipment.LoadFromFile(Constants::kEquipmentProfilesPath));
+    const RosterAssets assets{sprites, objects, equipment};
+    Player player;
+    player.item_slots[0] = "health_small";
+    CHECK(BuildRosterLoadout(player, assets).count == 0);
+    player.weapon_slots[1] = "grappling_hook_item";
+    CHECK(BuildRosterLoadout(player, assets).count == 1);
+
+    player.rune_slots = {RuneType::Water, RuneType::Fire, RuneType::Catalyst, RuneType::Earth};
+    SetPlayerRuneChargeCount(player, RuneType::Catalyst, 2);
+    SetPlayerRuneCooldown(player, RuneType::Fire, 1, 2);
+    player.item_slots[1] = "mana_small";
+    player.item_slot_counts[1] = 3;
+    player.item_slot_cooldown_remaining[1] = .5f;
+    player.item_slot_cooldown_total[1] = 2;
+    player.weapon_slots[0] = "hammer_item";
+    player.melee_cooldown_remaining = equipment.ResolvePrimaryAttack(player)->cooldown_seconds / 2;
+    player.grappling_cooldown_remaining = 4;
+    player.grappling_cooldown_total = 8;
+    const auto row = BuildRosterLoadout(player, assets);
+    CHECK(row.count == 7);
+    CHECK(row.icons[0].cooldown == 0 && row.icons[1].cooldown == .5f);
+    CHECK(row.icons[3].charges == 2 && row.icons[4].charges == 3);
+    CHECK(row.icons[4].cooldown == .25f && row.icons[5].cooldown == .5f && row.icons[6].cooldown == .5f);
+    const auto hook = sprites.GetFrameByIndex("grappling_hook_item", "default", 0);
+    CHECK(row.icons[6].source.x == hook.x && row.icons[6].source.y == hook.y);
+}
+
 void TestCastlePanels() {
     GameState state;
     state.castles.resize(2);
@@ -444,11 +478,13 @@ void TestHostControl() {
     contributor.kills = 4;
     contributor.deaths = 2;
     contributor.assists = 3;
+    contributor.melee_cooldown_remaining = 1.25f;
     contributor.knockback_ticks = 7;
     contributor.knockback_remaining = {-12.5f, 4.25f};
     snapshot.players.push_back(SnapshotTranslation::BuildPlayerSnapshot(contributor));
     const auto json = ServerSnapshotFromJson(ToJson(snapshot));
     CHECK(json && json->players.at(0).castle_energy == contributor.castle_energy);
+    CHECK(json->players.at(0).melee_cooldown_remaining == contributor.melee_cooldown_remaining);
     CHECK(json->players.at(0).knockback_ticks == 7 && json->players.at(0).knockback_x == -12.5f &&
           json->players.at(0).knockback_y == 4.25f);
     CHECK(json->players.at(0).deaths == 2 && json->players.at(0).assists == 3);
@@ -463,6 +499,7 @@ void TestHostControl() {
     Player remote;
     SnapshotTranslation::ApplyPlayerSnapshot(&remote, final->players.at(0), "Bot");
     CHECK(remote.castle_energy == contributor.castle_energy);
+    CHECK(remote.melee_cooldown_remaining == contributor.melee_cooldown_remaining);
     CHECK(remote.knockback_ticks == 7 && remote.knockback_remaining.x == -12.5f && remote.knockback_remaining.y == 4.25f);
     CHECK(remote.kills == 4 && remote.deaths == 2 && remote.assists == 3);
 }
@@ -543,6 +580,56 @@ struct BotScenarioTests {
             app.UpdateRespawns(0.25f);
             CHECK(player.alive && !player.awaiting_respawn);
         }
+    }
+
+    static void CheckWeaponSwitching() {
+        GameApp app(false, true);
+        app.InitializeHeadlessAssets();
+        auto& state = app.state_;
+        state.map.width = state.map.height = 10;
+        state.map.tiles.assign(100, TileType::Grass);
+        state.match.match_running = true;
+        Player& player = state.players.emplace_back();
+        player.id = 1;
+        const GridCoord cell{4, 4};
+        player.pos = state.map.CellCenterWorld(cell);
+        CHECK(app.TryEquipItem(player, "sword_item"));
+        CHECK(app.TryEquipItem(player, "grappling_hook_item"));
+        CHECK(!app.TryEquipItem(player, "hammer_item"));
+        app.SpawnObjectInstanceAtCell("hammer_item", cell);
+        app.UpdateMapObjects(.1f);
+        CHECK(player.weapon_slots[0] == "sword_item" && state.map_objects.size() == 1);
+        CHECK(!app.CanTargetPickup(player, state.map_objects.front()));
+
+        CHECK(BindingToString(app.controls_bindings_.drop_main_weapon) == "F1");
+        player.inventory_mode = true;
+        app.pending_drop_main_weapon_ = true;
+        app.BuildLocalInput(player.id);
+        CHECK(!app.pending_drop_main_weapon_ && !app.pending_world_drop_request_);
+        player.inventory_mode = false;
+        app.pending_drop_main_weapon_ = true;
+        app.BuildLocalInput(player.id);
+        CHECK(app.pending_world_drop_request_ && app.pending_world_drop_family_ == SlotFamily::Weapon);
+        CHECK(app.pending_world_drop_slot_index_ == 0 && !app.pending_world_drop_single_instance_);
+        CHECK(app.TryDropSlotToWorld(player, app.pending_world_drop_family_, app.pending_world_drop_slot_index_, false));
+        CHECK(!app.TryDropSlotToWorld(player, SlotFamily::Weapon, 0, false));
+        CHECK(app.GetPrimaryAttack(player)->id == "magic_wave");
+        app.UpdateMapObjects(.1f);
+        CHECK(player.weapon_slots[0] == "hammer_item" && player.weapon_slots[1] == "grappling_hook_item");
+        CHECK(state.map_objects.size() == 1 && state.map_objects.front().prototype_id == "sword_item");
+        CHECK(app.TryDropSlotToWorld(player, SlotFamily::Weapon, 0, false));
+        app.UpdateMapObjects(.1f);
+        app.UpdateMapObjects(.1f);
+        CHECK(player.weapon_slots[0].empty() && state.map_objects.size() == 2);
+        Player other;
+        other.id = 2;
+        other.pos = player.pos;
+        CHECK(app.CanPlayerPickUpObject(other, state.map_objects.front()));
+        player.pos = state.map.CellCenterWorld({1, 1});
+        app.UpdateMapObjects(.1f);
+        player.pos = state.map.CellCenterWorld(cell);
+        app.UpdateMapObjects(.1f);
+        CHECK(player.weapon_slots[0] == "sword_item" && state.map_objects.size() == 1);
     }
 
     static void CheckWeaponDrops() {
@@ -1018,6 +1105,7 @@ struct BotScenarioTests {
         CheckFireBoltTrailSpeed();
         CheckCastleZonesAndRespawns();
         CheckWeaponDrops();
+        CheckWeaponSwitching();
         CheckMagicWave();
         CheckKnockbackPrediction();
         CheckMapVaseDrops();
@@ -1100,6 +1188,7 @@ int main() {
         BotScenarioTests::Run();
         TestMatchStart();
         TestCastlePanels();
+        TestRosterLoadout();
         TestCombatStats();
         TestMinimap();
         TestWaterSampleTime();

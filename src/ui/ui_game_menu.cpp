@@ -140,13 +140,12 @@ void GameApp::RenderInGameMenu() {
             break;
         }
         case Page::Gameplay:
-            if (check(0, "Auto Replace Equipped Weapons", settings_.auto_pick_replace_equipment)) save = true;
-            if (check(1, "Enable Influence Zone System", settings_.enable_influence_zone_system)) {
+            if (check(0, "Enable Influence Zone System", settings_.enable_influence_zone_system)) {
                 if (settings_.enable_influence_zone_system) RebuildInfluenceZones();
                 else ClearInfluenceZoneVisuals();
                 save = true;
             }
-            if (check(2, "Hide Own Influence Zones", settings_.hide_own_influence_zones)) save = true;
+            if (check(1, "Hide Own Influence Zones", settings_.hide_own_influence_zones)) save = true;
             break;
         case Page::Controls: {
             for (size_t i = 0; i < kActionRows.size(); ++i) {
@@ -156,7 +155,7 @@ void GameApp::RenderInGameMenu() {
                 DrawText(action.label, col, top + 7, 16, RAYWHITE);
                 const bool waiting = rebinding_action_ == static_cast<int>(i);
                 const std::string label = waiting ? "Press key" : BindingToString(controls_bindings_.*action.member);
-                if (GuiButton({col + 141, top, 125, 30}, label.c_str()) && !capturing) {
+                if (GuiButton({col + 150, top, 116, 30}, label.c_str()) && !capturing) {
                     rebinding_action_ = static_cast<int>(i);
                 }
             }

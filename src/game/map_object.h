@@ -24,6 +24,8 @@ enum class MapObjectSpriteAnchor {
     CellCenter,
 };
 
+enum class WaterContact { None, Floating, Bloom, Bud, Upright, Tiny, Submerged };
+
 enum class EffectType {
     IncreaseCurrentHealth,
     IncreaseCurrentMana,
@@ -72,6 +74,7 @@ struct ObjectPrototype {
     bool stops_projectiles = false;
     bool masked_occluder = false;
     bool flat_render = false;
+    WaterContact water_contact = WaterContact::None;
     bool casts_shadow = true;
     bool has_collision_box_override = false;
     int collision_box_x = 0;
@@ -85,6 +88,7 @@ struct ObjectPrototype {
     TileType terrain_tile = TileType::Grass;
     bool has_terrain_tile_override = false;
     bool terrain_is_spawn_point = false;
+    bool IsDeepWater() const { return id == "deep_water"; }
 
     float wind_strength_pixels = 0.0f;
     float wind_speed_multiplier = 1.0f;

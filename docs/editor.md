@@ -37,6 +37,42 @@ cmake --build build --target rune_arena --config Release -j4
 Classic is retired from the map picker and the default bot rotation. Its PNG
 remains available to historical tests and explicit headless runs.
 
+## Paint deep water
+
+Select **Terrain → Deep water**. Each square on the highlighted grid covers
+128×128 world pixels (4×4 ordinary tiles), starting at the map's top left.
+Each fully painted 256×256 block from an older map opens as four editable blocks.
+Press **G** to hide or show this grid independently of the ordinary grid.
+Left-drag to paint. Right-drag with **Deep water** to restore shallow water
+without changing any land or objects in the block.
+Blocks at the right and bottom edges are clipped to the map. Brush size,
+rectangles and mirroring use this larger grid. Fill stops at mixed blocks
+so it cannot spill across a narrow shoreline.
+
+You can also select **Terrain → Shallow** and left-click a deep cell to
+restore the block. The single-tile brush outlines the affected block on hover.
+Over land, Shallow paints ordinary 32×32 water tiles. You can carve individual
+grass or stone tiles into a deep block. The water stays deep while the block
+contains any deep cells. Both depths
+block movement and let projectiles through. Depth is saved in the terrain PNG
+with RGB (0, 0, 128) for deep water and (0, 0, 255) for shallow water.
+
+The editor and game use the same water shader. On maps with deep water,
+the 16 frames of the modular `water_floor` tag supply the base beneath the
+animated shading. The normal layer bends caustics along the cliff faces and
+the depth layer fades them from the shallow shelf to the deep basin.
+
+## Water plants
+
+Search for **Water plants** and paint on the objects layer over shallow or
+deep water. The 24 new plants and the original reeds and lily pads each use
+one cell. Erasing a plant leaves the water depth intact. Floating leaves
+catch foam around their edges, stems only at the waterline, and submerged
+plants cast a faint shadow. Taller stems sway above a fixed base. Tree shadows
+ripple where they cross the water. Shoreline foam follows the bank footprint
+automatically.
+Hiding objects also hides plant contacts and keeps the shoreline visible.
+
 ## Controls
 
 | Action | Input |
@@ -50,6 +86,8 @@ remains available to historical tests and explicit headless runs.
 | Grid, object visibility | G, eye button |
 | Undo and redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
 | New, open, save, save as | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+| Compare original and projected scenery shadows | F8 |
+| Toggle dimmer caustics under scenery shadows | F9 |
 | Shortcuts | F1 |
 
 Command works in place of Ctrl on macOS. A brush stroke, fill, resize or drop

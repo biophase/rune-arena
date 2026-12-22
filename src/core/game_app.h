@@ -15,6 +15,7 @@
 #include <raylib.h>
 
 #include "render/map_water.h"
+#include "render/static_shadows.h"
 #include "ui/health_damage_bar.h"
 #include "ai/bot_director.h"
 #include "assets/map_loader.h"
@@ -306,7 +307,8 @@ class GameApp {
     void QueueLocalInventorySync(const Player& player);
     void ApplyInventoryLayoutSync(Player& player, const ClientActionMessage& action);
     bool PendingLocalInventorySyncMatches(const Player& player) const;
-    bool TryDropDraggedSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance);
+    void RequestLocalWorldDrop(Player& player, SlotFamily family, int slot_index, bool single_instance);
+    bool TryDropSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance);
     StatusEffectInstance& AddRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
     void AddManaRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
     void AddStunnedStatus(Player& player, float duration_seconds);
@@ -415,10 +417,15 @@ class GameApp {
     void LoadRenderShaders();
     void UnloadRenderShaders();
     void UpdateDamageFlashVisuals(float dt);
-    bool DrawMaskedOccluder(const Rectangle& world_dst, const Texture2D& texture, const Rectangle& src, float sort_y);
+    struct OccluderReveals {
+        std::array<Vector4, Constants::kOccluderRevealMaxCircles> circles{};
+        int count = 0;
+    };
+    OccluderReveals GatherOccluderReveals(Rectangle world_dst, float sort_y);
+    bool DrawMaskedOccluder(Rectangle world_dst, Texture2D texture, Rectangle src, const OccluderReveals& reveals);
     void DrawWorldLayerWithZonePostProcess();
     bool RenderModularTreeObject(const MapObjectInstance& object, const ObjectPrototype& proto, float sort_y);
-    bool RenderModularTreeShadow(const MapObjectInstance& object, const ObjectPrototype& proto, Rectangle view);
+    bool RenderSceneryShadow(const MapObjectInstance& object, const ObjectPrototype& proto, Rectangle view);
     bool DrawWindAnimatedMapObject(const MapObjectInstance& object, const ObjectPrototype& proto, const Texture2D& texture,
                                    Rectangle src, Rectangle dst);
     Rectangle GetMapObjectSpriteRect(const MapObjectInstance& object, const ObjectPrototype* proto, float sprite_width,
@@ -451,7 +458,7 @@ class GameApp {
     bool LoadModularTreeAssetMetadata();
     Rectangle GetModularTreeSpriteRect(const MapObjectInstance& object, const char* layer_name = "trunk") const;
     float GetMapObjectWindPhaseOffset(const MapObjectInstance& object) const;
-    bool TryEquipItem(Player& player, const std::string& item_id, const MapObjectInstance* source_object = nullptr);
+    bool TryEquipItem(Player& player, const std::string& item_id);
     void RegisterSpellRuntimes();
     bool CastRuntimeSpell(const SpellRuntimeMatch& match);
     Rectangle GetPlayerSpriteRect(Vector2 draw_pos, const std::string& layer_name = "main") const;
@@ -592,6 +599,7 @@ class GameApp {
         const SpriteMetadataLoader* metadata;
     };
     std::vector<FlatRenderItem> flat_render_items_;
+    std::vector<size_t> water_plant_indices_;
     std::vector<size_t> ysorted_map_object_indices_;
     std::vector<size_t> shadow_map_object_indices_;
     std::vector<size_t> consumable_map_object_indices_;
@@ -773,6 +781,7 @@ class GameApp {
     int pending_select_rune_slot_ = -1;
     int pending_activate_item_slot_ = -1;
     bool pending_toggle_inventory_mode_ = false;
+    bool pending_drop_main_weapon_ = false;
     bool pending_world_drop_request_ = false;
     SlotFamily pending_world_drop_family_ = SlotFamily::Item;
     int pending_world_drop_slot_index_ = -1;
@@ -812,6 +821,7 @@ class GameApp {
     bool has_shadow_layer_target_ = false;
     Shader occluder_reveal_shader_ = {};
     bool has_occluder_reveal_shader_ = false;
+    StaticShadows static_shadows_;
     water::MapWater map_water_;
     Shader water_gradient_shader_ = {};
     bool has_water_gradient_shader_ = false;

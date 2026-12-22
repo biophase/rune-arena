@@ -7,6 +7,8 @@ public:
     bool Load();
     ~WaterMapPreview();
     bool Reload();
+    void ToggleShadows() { game_.static_shadows_.Toggle(); game_.map_water_.Invalidate(); }
+    bool ProjectedShadows() const { return game_.static_shadows_.Enabled(); }
     void Draw(int width, const water::Settings& settings, float time);
 
 private:

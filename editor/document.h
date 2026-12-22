@@ -21,6 +21,7 @@ struct Board {
     bool Inside(GridCoord p) const { return p.x >= 0 && p.y >= 0 && p.x < width && p.y < height; }
     const MapCell& At(GridCoord p) const { return cells.at(p.y * width + p.x); }
     TerrainCorners Corners(int x, int y) const;
+    WaterFloorGrid WaterFloor() const;
 };
 
 struct Summary {
@@ -71,6 +72,7 @@ class Document {
 
     void Reset(Board board, const std::filesystem::path& path);
     void BeginChange();
+    void PaintCell(GridCoord p, Asset brush, bool erase);
     void Restore(std::deque<Board>& from, std::deque<Board>& to);
 };
 

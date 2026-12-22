@@ -7,7 +7,7 @@ namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 11;
+constexpr uint16_t kVersion = 12;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
@@ -450,6 +450,7 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteI32(player.facing);
         payload.WriteI32(player.action_state);
         payload.WriteF32(player.melee_active_remaining);
+        payload.WriteF32(player.melee_cooldown_remaining);
         payload.WriteBool(player.rune_placing_mode);
         payload.WriteI32(player.selected_rune_slot);
         payload.WriteI32(player.selected_rune_type);
@@ -859,8 +860,8 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             !reader.ReadI32(player.assists) || !reader.ReadF32(player.castle_energy) ||
             !reader.ReadBool(player.alive) || !reader.ReadI32(player.facing) ||
             !reader.ReadI32(player.action_state) || !reader.ReadF32(player.melee_active_remaining) ||
-            !reader.ReadBool(player.rune_placing_mode) || !reader.ReadI32(player.selected_rune_slot) ||
-            !reader.ReadI32(player.selected_rune_type)) {
+            !reader.ReadF32(player.melee_cooldown_remaining) || !reader.ReadBool(player.rune_placing_mode) ||
+            !reader.ReadI32(player.selected_rune_slot) || !reader.ReadI32(player.selected_rune_type)) {
             return std::nullopt;
         }
 

@@ -21,7 +21,7 @@ struct Settings {
     float noiseStrength = 0.052f, noiseSpacing = 1.80f, noiseRotation = 0.0f, noiseSpeed = 1.0f;
     float noiseTimeOffset = 0.0f;
     Vector3 driftOffset{};
-    bool waves = false, bloom = true, half = false;
+    bool waves = false, bloom = true, half = false, shadowCaustics = true;
 };
 
 // Shared by the 3D study and the 2D terrain pass. Release before closing the GL context.
@@ -32,6 +32,8 @@ public:
     bool Ready() const { return surface_.id != 0; }
     Texture2D BaseTile() const { return baseTile_; }
     bool MatchesFrame(float sampleTime, const Settings& cfg) const;
+    // Before the surface pass the half-size bloom scratch target is free for shadow coverage.
+    RenderTexture ShadowTarget(int w, int h) { Resize(w, h); return temp; }
     Shader Begin(int w, int h, const Settings& cfg, float time);
     void End(float strength, float blurScale = 1.0f);
     void Composite(int width, int height, float pixelSize, float strength, Vector2 noiseOrigin = {}) const;

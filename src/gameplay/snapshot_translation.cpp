@@ -26,6 +26,7 @@ PlayerSnapshot BuildPlayerSnapshot(const Player& player) {
     snapshot.facing = static_cast<int>(player.facing);
     snapshot.action_state = static_cast<int>(player.action_state);
     snapshot.melee_active_remaining = player.melee_active_remaining;
+    snapshot.melee_cooldown_remaining = player.melee_cooldown_remaining;
     snapshot.rune_placing_mode = player.rune_placing_mode;
     snapshot.selected_rune_slot = player.selected_rune_slot;
     snapshot.selected_rune_type = static_cast<int>(player.selected_rune_type);
@@ -92,6 +93,7 @@ void ApplyPlayerSnapshot(Player* player, const PlayerSnapshot& snapshot, const s
     player->facing = static_cast<FacingDirection>(snapshot.facing);
     player->action_state = static_cast<PlayerActionState>(snapshot.action_state);
     player->melee_active_remaining = snapshot.melee_active_remaining;
+    player->melee_cooldown_remaining = snapshot.melee_cooldown_remaining;
     player->rune_placing_mode = snapshot.rune_placing_mode;
     player->selected_rune_slot =
         std::clamp(snapshot.selected_rune_slot, 0, static_cast<int>(player->rune_slots.size()) - 1);
