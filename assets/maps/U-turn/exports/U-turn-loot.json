@@ -1,0 +1,106 @@
+{
+  "overrides": {
+    "vase_1": {
+      "draw_counts": [
+        {
+          "count": 0,
+          "weight": 0.15
+        },
+        {
+          "count": 1,
+          "weight": 0.45
+        },
+        {
+          "count": 2,
+          "weight": 0.1
+        }
+      ],
+      "outcomes": [
+        {
+          "items": [
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "sword_item"
+            }
+          ],
+          "weight": 0.22
+        },
+        {
+          "items": [
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "hammer_item"
+            }
+          ],
+          "weight": 0.11
+        },
+        {
+          "items": [
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "grappling_hook_item"
+            }
+          ],
+          "weight": 0.2
+        }
+      ]
+    },
+    "vase_4": {
+      "draw_counts": [
+        {
+          "count": 0,
+          "weight": 0.1
+        },
+        {
+          "count": 1,
+          "weight": 0.45
+        },
+        {
+          "count": 2,
+          "weight": 0.1
+        }
+      ],
+      "outcomes": [
+        {
+          "items": [
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "health_small"
+            }
+          ],
+          "weight": 0.35
+        },
+        {
+          "items": [
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "mana_small"
+            }
+          ],
+          "weight": 0.35
+        },
+        {
+          "items": [
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "health_small"
+            },
+            {
+              "max": 1,
+              "min": 1,
+              "object_id": "mana_small"
+            }
+          ],
+          "weight": 0.12
+        }
+      ]
+    }
+  },
+  "schema_version": 1
+}

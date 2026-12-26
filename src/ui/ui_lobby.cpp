@@ -1,4 +1,5 @@
 #include "ui/ui_lobby.h"
+#include "ui/game_theme.h"
 
 #include <algorithm>
 
@@ -29,11 +30,11 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
     result.selected_map_index = selected_map_index;
     result.map_dropdown_edit_mode = map_dropdown_edit_mode;
 
-    const int panel_w = std::clamp(GetScreenWidth() - 32, 740, 1120);
+    const int panel_w = std::clamp(GetScreenWidth() - 32, 740, 1220);
     const int panel_h = std::clamp(GetScreenHeight() - 32, 480, 620);
     const int panel_x = (GetScreenWidth() - panel_w) / 2;
     const int panel_y = (GetScreenHeight() - panel_h) / 2;
-    const bool compact = panel_w < 960;
+    const bool compact = panel_w < 1100;
     const int pad = compact ? 16 : 26;
     const int left = panel_x + pad;
     const int right = panel_x + panel_w - pad;
@@ -49,75 +50,78 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
     const int body_h = footer_y - body_y - 12;
     const int row_h = body_h / 7;
     const int button_h = std::min(36, row_h - 8);
-    const int font = compact ? 16 : 18;
+    constexpr int font = 20;
     const Color muted = {170, 180, 201, 255};
     const Color divider = {75, 82, 95, 255};
     const int old_size = GuiGetStyle(DEFAULT, TEXT_SIZE);
-    GuiSetStyle(DEFAULT, TEXT_SIZE, 16);
+    GuiSetStyle(DEFAULT, TEXT_SIZE, 20);
     const auto bounds = [](int x, int y, int w, int h) {
         return Rectangle{static_cast<float>(x), static_cast<float>(y), static_cast<float>(w), static_cast<float>(h)};
     };
 
-    DrawRectangle(panel_x, panel_y, panel_w, panel_h, Color{20, 23, 30, 255});
-    DrawRectangleLines(panel_x, panel_y, panel_w, panel_h, divider);
+    GameUi::Panel({float(panel_x), float(panel_y), float(panel_w), float(panel_h)});
     DrawText("Lobby", left, panel_y + 19, 30, RAYWHITE);
     DrawText(TextFormat("Host: %s", host_display_ip.c_str()), left + 122, panel_y + 27, font, muted);
-    DrawText(connection_status.c_str(), right - MeasureText(connection_status.c_str(), 16), panel_y + 27, 16,
+    const int status_size = GameUi::FitText(connection_status.c_str(), inner_w - 448);
+    DrawText(connection_status.c_str(), right - MeasureText(connection_status.c_str(), status_size), panel_y + 27, status_size,
              Color{168, 220, 188, 255});
     DrawLine(left, panel_y + 66, right, panel_y + 66, divider);
     DrawLine(left, footer_y, right, footer_y, divider);
 
-    DrawText("Match Settings", left, heading_y, 22, RAYWHITE);
-    const int controls_w = compact ? 84 : 110;
+    DrawText("Match Settings", left, heading_y, 20, RAYWHITE);
+    const int controls_w = compact ? 80 : 104;
     const int controls_x = left + rules_w - controls_w;
     const auto row = [&](int index, const char* label, const char* value) {
         const int center = body_y + index * row_h + row_h / 2;
-        DrawText(label, left, center - font / 2, font, muted);
-        DrawText(value, left + rules_w * 41 / 100, center - font / 2, font, RAYWHITE);
+        const int value_x = left + (controls_x - left) / 2;
+        const int label_size = GameUi::FitText(label, value_x - left - 6);
+        const int value_size = GameUi::FitText(value, controls_x - value_x - 8);
+        DrawText(label, left, center - label_size / 2, label_size, muted);
+        DrawText(value, value_x, center - value_size / 2, value_size, RAYWHITE);
         return center - button_h / 2;
     };
     const auto toggle = [&](int y) {
-        return is_host && GuiButton(bounds(controls_x, y, controls_w, button_h), "Toggle");
+        return is_host && GameUi::Button(bounds(controls_x, y, controls_w, button_h), "Toggle");
     };
     const auto stepper = [&](int y, bool& decrease, bool& increase) {
         if (!is_host) return;
         const int width = (controls_w - 8) / 2;
-        decrease = GuiButton(bounds(controls_x, y, width, button_h), "-");
-        increase = GuiButton(bounds(controls_x + width + 8, y, width, button_h), "+");
+        decrease = GameUi::Button(bounds(controls_x, y, width, button_h), "-");
+        increase = GameUi::Button(bounds(controls_x + width + 8, y, width, button_h), "+");
     };
 
     const bool castle = mode_type == static_cast<int>(MatchModeType::CastleCharge);
     result.request_toggle_mode_type = toggle(row(0, "Mode", compact && castle ? "Castle" : mode_name.c_str()));
     if (mode_type != static_cast<int>(MatchModeType::BestOfKills)) {
-        stepper(row(1, "Round Time", FormatMmSs(round_time_seconds).c_str()),
+        stepper(row(1, compact ? "Time" : "Round Time", FormatMmSs(round_time_seconds).c_str()),
                 result.request_decrease_round_time, result.request_increase_round_time);
     } else {
-        stepper(row(1, "Best Of Kills", TextFormat("%d", best_of_target_kills)),
+        stepper(row(1, compact ? "Kill goal" : "Best Of Kills", TextFormat("%d", best_of_target_kills)),
                 result.request_decrease_best_of, result.request_increase_best_of);
     }
-    result.request_toggle_allow_cheats = toggle(row(2, "Allow Cheats", allow_cheats ? "Enabled" : "Disabled"));
+    result.request_toggle_allow_cheats = toggle(row(2, compact ? "Cheats" : "Allow Cheats", allow_cheats ? "Enabled" : "Disabled"));
     if (castle) {
-        const int text_y = body_y + 3 * row_h + 8;
+        const int text_y = body_y + 3 * row_h + 4;
         DrawLine(left, text_y, left + rules_w, text_y, divider);
         DrawText("Castle Charge", left, text_y + 14, 20, RAYWHITE);
-        DrawText("Fill altar slots with runes.", left, text_y + 48, 16, muted);
-        DrawText("Bring Catalysts to your castle.", left, text_y + 71, 16, muted);
-        DrawText("First to level 5 wins.", left, text_y + 94, 16, RAYWHITE);
-        DrawText("At timeout, highest charge wins.", left, text_y + 117, 16, RAYWHITE);
+        DrawText("Fill altar slots with runes.", left, text_y + 40, 20, muted);
+        DrawText("Bring Catalysts to your castle.", left, text_y + 63, 20, muted);
+        DrawText("First to level 5 wins.", left, text_y + 86, 20, RAYWHITE);
+        DrawText("Most charge wins at timeout.", left, text_y + 109, 20, RAYWHITE);
     } else {
         result.request_toggle_zone_enabled = toggle(row(3, "Zone", zone_enabled ? "Enabled" : "Disabled"));
     }
     if (!castle && zone_enabled) {
-        stepper(row(4, "Shrink Rate", TextFormat("%.2f tiles/s", shrink_tiles_per_second)),
+        stepper(row(4, compact ? "Shrink" : "Shrink Rate", TextFormat(compact ? "%.2f t/s" : "%.2f tiles/s", shrink_tiles_per_second)),
                 result.request_decrease_shrink_rate, result.request_increase_shrink_rate);
-        stepper(row(5, "Shrink Starts", FormatMmSs(static_cast<int>(shrink_start_seconds)).c_str()),
+        stepper(row(5, compact ? "Starts" : "Shrink Starts", FormatMmSs(static_cast<int>(shrink_start_seconds)).c_str()),
                 result.request_decrease_shrink_start, result.request_increase_shrink_start);
         stepper(row(6, "Min Radius", TextFormat("%.0f tiles", min_arena_radius_tiles)),
                 result.request_decrease_min_radius, result.request_increase_min_radius);
     }
 
     const int count = static_cast<int>(players.size());
-    DrawText(TextFormat("Players (%d)", count), players_x, heading_y, 22, RAYWHITE);
+    DrawText(TextFormat("Players (%d)", count), players_x, heading_y, 20, RAYWHITE);
     const int player_h = 36;
     const int capacity = body_h / player_h;
     static int first_player = 0;
@@ -126,23 +130,24 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
         if (CheckCollisionPointRec(GetMousePosition(), bounds(players_x, body_y, players_w, body_h))) {
             first_player -= static_cast<int>(GetMouseWheelMove());
         }
-        if (GuiButton(bounds(players_x, body_y + capacity * player_h - 30, players_w / 2 - 4, 30), "Up")) --first_player;
-        if (GuiButton(bounds(players_x + players_w / 2 + 4, body_y + capacity * player_h - 30,
+        if (GameUi::Button(bounds(players_x, body_y + capacity * player_h - 30, players_w / 2 - 4, 30), "Up")) --first_player;
+        if (GameUi::Button(bounds(players_x + players_w / 2 + 4, body_y + capacity * player_h - 30,
                              players_w / 2 - 4, 30), "Down")) ++first_player;
     }
     first_player = std::clamp(first_player, 0, std::max(0, count - visible));
     BeginScissorMode(players_x, body_y, players_w, body_h);
     for (int i = first_player; i < std::min(count, first_player + visible); ++i) {
         const int y = body_y + (i - first_player) * player_h;
-        DrawRectangle(players_x, y, players_w, 30, Color{39, 43, 53, 255});
+        DrawRectangle(players_x, y, players_w, 30, GameUi::slate);
         DrawRectangle(players_x, y, 4, 30, players[i].team == Constants::kTeamRed ?
                       Color{255, 120, 120, 255} : Color{120, 170, 255, 255});
-        DrawText(players[i].name.c_str(), players_x + 10, y + 7, 16, RAYWHITE);
+        const int size = GameUi::FitText(players[i].name.c_str(), players_w - 16);
+        DrawText(players[i].name.c_str(), players_x + 10, y + (30 - size) / 2, size, RAYWHITE);
     }
     EndScissorMode();
-    if (count == 0) DrawText("No players yet", players_x, body_y + 7, 16, muted);
+    if (count == 0) DrawText("No players yet", players_x, body_y + 5, 20, muted);
 
-    DrawText("Map", map_x, heading_y, 22, RAYWHITE);
+    DrawText("Map", map_x, heading_y, 20, RAYWHITE);
     const int side = std::min(map_w, body_h - 80);
     const Rectangle preview_bounds = bounds(map_x + (map_w - side) / 2, body_y + 48, side, side);
     DrawRectangleRec(preview_bounds, Color{28, 31, 39, 255});
@@ -159,19 +164,19 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
                                preview_bounds.y + (preview_bounds.height - draw_h) * 0.5f, draw_w, draw_h};
         DrawTexturePro(*preview_texture, src, dst, {0.0f, 0.0f}, 0.0f, WHITE);
     } else {
-        DrawText("No preview", map_x + (map_w - MeasureText("No preview", 18)) / 2,
-                 body_y + 48 + side / 2 - 9, 18, muted);
+        DrawText("No preview", map_x + (map_w - MeasureText("No preview", 20)) / 2,
+                 body_y + 48 + side / 2 - 9, 20, muted);
     }
     if (!preview_status_text.empty()) {
-        DrawText(preview_status_text.c_str(), map_x, body_y + 58 + side, compact ? 14 : 16, muted);
+        DrawText(preview_status_text.c_str(), map_x, body_y + 58 + side, GameUi::FitText(preview_status_text.c_str(), map_w), muted);
     }
 
     const bool lock_actions = is_host && map_dropdown_edit_mode && !GuiIsLocked();
     if (lock_actions) GuiLock();
-    result.request_leave = GuiButton(bounds(left, footer_y + 18, 132, 40), "Leave");
+    result.request_leave = GameUi::Button(bounds(left, footer_y + 18, 132, 40), "Leave");
     if (is_host) {
-        result.manage_bots = GuiButton(bounds(players_x, footer_y + 18, players_w, 40), "Manage Bots");
-        result.request_start_match = GuiButton(bounds(map_x, footer_y + 18, map_w, 40), "Start Match");
+        result.manage_bots = GameUi::Button(bounds(players_x, footer_y + 18, players_w, 40), "Manage Bots");
+        result.request_start_match = GameUi::Button(bounds(map_x, footer_y + 18, map_w, 40), "Start Match", true);
         if (lock_actions) GuiUnlock();
         // Draw the open list over the preview.
         if (GuiDropdownBox(bounds(map_x, body_y, map_w, 34), map_options_text.c_str(),
@@ -184,7 +189,7 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
         DrawText(selected_map_label.c_str(), map_x, body_y + 8, font, RAYWHITE);
         EndScissorMode();
         const char* waiting = "Waiting for host to start...";
-        DrawText(waiting, right - MeasureText(waiting, 16), footer_y + 30, 16, muted);
+        DrawText(waiting, right - MeasureText(waiting, 20), footer_y + 28, 20, muted);
     }
     GuiSetStyle(DEFAULT, TEXT_SIZE, old_size);
     return result;

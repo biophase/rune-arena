@@ -14,6 +14,7 @@ inline float GetRuneManaCost(RuneType rune_type) {
         case RuneType::Catalyst:
             return Constants::kRuneManaCostCatalyst;
         case RuneType::Earth:
+        case RuneType::Arcane:
             return Constants::kRuneManaCostEarth;
         case RuneType::FireStormDummy:
             return Constants::kRuneManaCostFireStormDummy;
@@ -32,6 +33,7 @@ inline float GetRuneCooldownSeconds(RuneType rune_type) {
         case RuneType::Catalyst:
             return Constants::kRuneCooldownCatalystSeconds;
         case RuneType::Earth:
+        case RuneType::Arcane:
             return Constants::kRuneCooldownEarthSeconds;
         case RuneType::FireStormDummy:
             return Constants::kRuneCooldownFireStormDummySeconds;
@@ -50,6 +52,7 @@ inline float GetRuneActivationSeconds(RuneType rune_type) {
         case RuneType::Catalyst:
             return Constants::kRuneActivationCatalystSeconds;
         case RuneType::Earth:
+        case RuneType::Arcane:
             return Constants::kRuneActivationEarthSeconds;
         case RuneType::FireStormDummy:
             return Constants::kRuneActivationFireStormDummySeconds;
@@ -59,33 +62,9 @@ inline float GetRuneActivationSeconds(RuneType rune_type) {
     return 0.0f;
 }
 
-inline const std::array<RuneType, 5>& GetAllCastableRuneTypes() {
-    static const std::array<RuneType, 5> kRunes = {
-        RuneType::Fire,
-        RuneType::Water,
-        RuneType::Catalyst,
-        RuneType::Earth,
-        RuneType::FireStormDummy,
-    };
-    return kRunes;
-}
-
 inline size_t GetRuneCooldownIndex(RuneType rune_type) {
-    switch (rune_type) {
-        case RuneType::Fire:
-            return 0;
-        case RuneType::Water:
-            return 1;
-        case RuneType::Catalyst:
-            return 2;
-        case RuneType::Earth:
-            return 3;
-        case RuneType::FireStormDummy:
-            return 4;
-        case RuneType::None:
-            break;
-    }
-    return 0;
+    const auto index = static_cast<size_t>(rune_type);
+    return index < kCastableRuneTypes.size() ? index : 0;
 }
 
 inline bool RuneUsesCharges(RuneType rune_type) {
@@ -99,6 +78,7 @@ inline int GetInitialRuneCharges(RuneType rune_type) {
         case RuneType::Fire:
         case RuneType::Water:
         case RuneType::Earth:
+        case RuneType::Arcane:
         case RuneType::FireStormDummy:
         case RuneType::None:
             return 0;
@@ -113,6 +93,7 @@ inline const char* GetRuneChargePickupObjectId(RuneType rune_type) {
         case RuneType::Fire:
         case RuneType::Water:
         case RuneType::Earth:
+        case RuneType::Arcane:
         case RuneType::FireStormDummy:
         case RuneType::None:
             return nullptr;
@@ -141,6 +122,7 @@ inline int GetMaxRuneCharges(RuneType rune_type) {
         case RuneType::Fire:
         case RuneType::Water:
         case RuneType::Earth:
+        case RuneType::Arcane:
         case RuneType::FireStormDummy:
         case RuneType::None:
             return 0;
@@ -181,7 +163,7 @@ inline void SetPlayerRuneCooldown(Player& player, RuneType rune_type, float rema
 
 inline void ApplyRuneCooldownsAfterCast(Player& player, RuneType selected_rune_type) {
     const float selected_cooldown = GetRuneCooldownSeconds(selected_rune_type);
-    for (RuneType rune_type : GetAllCastableRuneTypes()) {
+    for (RuneType rune_type : kCastableRuneTypes) {
         if (rune_type == selected_rune_type) {
             SetPlayerRuneCooldown(player, rune_type, selected_cooldown, selected_cooldown);
             continue;

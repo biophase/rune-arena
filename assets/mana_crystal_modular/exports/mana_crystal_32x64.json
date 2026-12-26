@@ -1,0 +1,1320 @@
+{ "frames": [
+   {
+    "filename": "mana_crystal_32x64 0.aseprite",
+    "frame": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 1.aseprite",
+    "frame": { "x": 32, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 2.aseprite",
+    "frame": { "x": 64, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 3.aseprite",
+    "frame": { "x": 96, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 4.aseprite",
+    "frame": { "x": 128, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 5.aseprite",
+    "frame": { "x": 160, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 6.aseprite",
+    "frame": { "x": 192, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 7.aseprite",
+    "frame": { "x": 224, "y": 0, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 8.aseprite",
+    "frame": { "x": 0, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 9.aseprite",
+    "frame": { "x": 32, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 10.aseprite",
+    "frame": { "x": 64, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 11.aseprite",
+    "frame": { "x": 96, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 12.aseprite",
+    "frame": { "x": 128, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 13.aseprite",
+    "frame": { "x": 160, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 14.aseprite",
+    "frame": { "x": 192, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 15.aseprite",
+    "frame": { "x": 224, "y": 64, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 16.aseprite",
+    "frame": { "x": 0, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 17.aseprite",
+    "frame": { "x": 32, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 18.aseprite",
+    "frame": { "x": 64, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 19.aseprite",
+    "frame": { "x": 96, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 20.aseprite",
+    "frame": { "x": 128, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 21.aseprite",
+    "frame": { "x": 160, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 22.aseprite",
+    "frame": { "x": 192, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 23.aseprite",
+    "frame": { "x": 224, "y": 128, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 24.aseprite",
+    "frame": { "x": 0, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 25.aseprite",
+    "frame": { "x": 32, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 26.aseprite",
+    "frame": { "x": 64, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 27.aseprite",
+    "frame": { "x": 96, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 28.aseprite",
+    "frame": { "x": 128, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 29.aseprite",
+    "frame": { "x": 160, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 30.aseprite",
+    "frame": { "x": 192, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 31.aseprite",
+    "frame": { "x": 224, "y": 192, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 32.aseprite",
+    "frame": { "x": 0, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 33.aseprite",
+    "frame": { "x": 32, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 34.aseprite",
+    "frame": { "x": 64, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 35.aseprite",
+    "frame": { "x": 96, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 36.aseprite",
+    "frame": { "x": 128, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 37.aseprite",
+    "frame": { "x": 160, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 38.aseprite",
+    "frame": { "x": 192, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 39.aseprite",
+    "frame": { "x": 224, "y": 256, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 40.aseprite",
+    "frame": { "x": 0, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 41.aseprite",
+    "frame": { "x": 32, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 42.aseprite",
+    "frame": { "x": 64, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 43.aseprite",
+    "frame": { "x": 96, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 44.aseprite",
+    "frame": { "x": 128, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 45.aseprite",
+    "frame": { "x": 160, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 46.aseprite",
+    "frame": { "x": 192, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 47.aseprite",
+    "frame": { "x": 224, "y": 320, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 48.aseprite",
+    "frame": { "x": 0, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 49.aseprite",
+    "frame": { "x": 32, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 50.aseprite",
+    "frame": { "x": 64, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 51.aseprite",
+    "frame": { "x": 96, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 52.aseprite",
+    "frame": { "x": 128, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 53.aseprite",
+    "frame": { "x": 160, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 54.aseprite",
+    "frame": { "x": 192, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 55.aseprite",
+    "frame": { "x": 224, "y": 384, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 56.aseprite",
+    "frame": { "x": 0, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 57.aseprite",
+    "frame": { "x": 32, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 58.aseprite",
+    "frame": { "x": 64, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 59.aseprite",
+    "frame": { "x": 96, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 60.aseprite",
+    "frame": { "x": 128, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 61.aseprite",
+    "frame": { "x": 160, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 62.aseprite",
+    "frame": { "x": 192, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 63.aseprite",
+    "frame": { "x": 224, "y": 448, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 64.aseprite",
+    "frame": { "x": 0, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 65.aseprite",
+    "frame": { "x": 32, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 66.aseprite",
+    "frame": { "x": 64, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 67.aseprite",
+    "frame": { "x": 96, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 80
+   },
+   {
+    "filename": "mana_crystal_32x64 68.aseprite",
+    "frame": { "x": 128, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 69.aseprite",
+    "frame": { "x": 160, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 70.aseprite",
+    "frame": { "x": 192, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 71.aseprite",
+    "frame": { "x": 224, "y": 512, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 72.aseprite",
+    "frame": { "x": 0, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 73.aseprite",
+    "frame": { "x": 32, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 74.aseprite",
+    "frame": { "x": 64, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 75.aseprite",
+    "frame": { "x": 96, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 76.aseprite",
+    "frame": { "x": 128, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 77.aseprite",
+    "frame": { "x": 160, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 78.aseprite",
+    "frame": { "x": 192, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 79.aseprite",
+    "frame": { "x": 224, "y": 576, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 80.aseprite",
+    "frame": { "x": 0, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 81.aseprite",
+    "frame": { "x": 32, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 82.aseprite",
+    "frame": { "x": 64, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 83.aseprite",
+    "frame": { "x": 96, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 84.aseprite",
+    "frame": { "x": 128, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 85.aseprite",
+    "frame": { "x": 160, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 86.aseprite",
+    "frame": { "x": 192, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 87.aseprite",
+    "frame": { "x": 224, "y": 640, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 88.aseprite",
+    "frame": { "x": 0, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 89.aseprite",
+    "frame": { "x": 32, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 90.aseprite",
+    "frame": { "x": 64, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 91.aseprite",
+    "frame": { "x": 96, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 92.aseprite",
+    "frame": { "x": 128, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 93.aseprite",
+    "frame": { "x": 160, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 94.aseprite",
+    "frame": { "x": 192, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 95.aseprite",
+    "frame": { "x": 224, "y": 704, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 96.aseprite",
+    "frame": { "x": 0, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 97.aseprite",
+    "frame": { "x": 32, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 98.aseprite",
+    "frame": { "x": 64, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 99.aseprite",
+    "frame": { "x": 96, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 100.aseprite",
+    "frame": { "x": 128, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 101.aseprite",
+    "frame": { "x": 160, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 102.aseprite",
+    "frame": { "x": 192, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 103.aseprite",
+    "frame": { "x": 224, "y": 768, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 104.aseprite",
+    "frame": { "x": 0, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 105.aseprite",
+    "frame": { "x": 32, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 106.aseprite",
+    "frame": { "x": 64, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 107.aseprite",
+    "frame": { "x": 96, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 108.aseprite",
+    "frame": { "x": 128, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 109.aseprite",
+    "frame": { "x": 160, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 110.aseprite",
+    "frame": { "x": 192, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 111.aseprite",
+    "frame": { "x": 224, "y": 832, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 112.aseprite",
+    "frame": { "x": 0, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 113.aseprite",
+    "frame": { "x": 32, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 114.aseprite",
+    "frame": { "x": 64, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 115.aseprite",
+    "frame": { "x": 96, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 116.aseprite",
+    "frame": { "x": 128, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 117.aseprite",
+    "frame": { "x": 160, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 118.aseprite",
+    "frame": { "x": 192, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 119.aseprite",
+    "frame": { "x": 224, "y": 896, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 120.aseprite",
+    "frame": { "x": 0, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 121.aseprite",
+    "frame": { "x": 32, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 122.aseprite",
+    "frame": { "x": 64, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 123.aseprite",
+    "frame": { "x": 96, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 124.aseprite",
+    "frame": { "x": 128, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 125.aseprite",
+    "frame": { "x": 160, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 126.aseprite",
+    "frame": { "x": 192, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 127.aseprite",
+    "frame": { "x": 224, "y": 960, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 128.aseprite",
+    "frame": { "x": 0, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 129.aseprite",
+    "frame": { "x": 32, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 130.aseprite",
+    "frame": { "x": 64, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 131.aseprite",
+    "frame": { "x": 96, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 132.aseprite",
+    "frame": { "x": 128, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 133.aseprite",
+    "frame": { "x": 160, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 134.aseprite",
+    "frame": { "x": 192, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 135.aseprite",
+    "frame": { "x": 224, "y": 1024, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 136.aseprite",
+    "frame": { "x": 0, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 137.aseprite",
+    "frame": { "x": 32, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 138.aseprite",
+    "frame": { "x": 64, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 139.aseprite",
+    "frame": { "x": 96, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 140.aseprite",
+    "frame": { "x": 128, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 141.aseprite",
+    "frame": { "x": 160, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 142.aseprite",
+    "frame": { "x": 192, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   },
+   {
+    "filename": "mana_crystal_32x64 143.aseprite",
+    "frame": { "x": 224, "y": 1088, "w": 32, "h": 64 },
+    "rotated": false,
+    "trimmed": false,
+    "spriteSourceSize": { "x": 0, "y": 0, "w": 32, "h": 64 },
+    "sourceSize": { "w": 32, "h": 64 },
+    "duration": 50
+   }
+ ],
+ "meta": {
+  "app": "http://www.aseprite.org/",
+  "version": "1.3.18.7-x64",
+  "image": "mana_crystal_32x64.png",
+  "format": "RGBA8888",
+  "size": { "w": 256, "h": 1152 },
+  "scale": "1",
+  "frameTags": [
+   { "name": "mana_crystal_born", "from": 0, "to": 27, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_idle", "from": 28, "to": 67, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_death", "from": 68, "to": 103, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_pool_arc_1", "from": 104, "to": 108, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_pool_arc_2", "from": 109, "to": 113, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_pool_arc_3", "from": 114, "to": 118, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_pool_arc_4", "from": 119, "to": 123, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_charge_arc_1", "from": 124, "to": 128, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_charge_arc_2", "from": 129, "to": 133, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_charge_arc_3", "from": 134, "to": 138, "direction": "forward", "color": "#000000ff" },
+   { "name": "mana_crystal_charge_arc_4", "from": 139, "to": 143, "direction": "forward", "color": "#000000ff" }
+  ]
+ }
+}

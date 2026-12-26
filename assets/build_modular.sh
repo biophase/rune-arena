@@ -5,6 +5,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SOURCE_FILE="${1:-$SCRIPT_DIR/64x64_modular/wizzard_64x64.aseprite}"
 case "$SOURCE_FILE" in
+  breach) SOURCE_FILE="$SCRIPT_DIR/breach_modular/breach_96x96.aseprite" ;;
+  rolling_band) SOURCE_FILE="$SCRIPT_DIR/rolling_band_modular/rolling_band_32x32.aseprite" ;;
+  tall_grass) SOURCE_FILE="$SCRIPT_DIR/tall_grass_modular/tall_grass_32x32.aseprite" ;;
+  staff_magic) SOURCE_FILE="$SCRIPT_DIR/staff_magic_modular/staff_magic_64x64.aseprite" ;;
+  mana_crystal)
+    for size in 32x32 32x64; do
+      "$SCRIPT_DIR/build_modular.sh" "$SCRIPT_DIR/mana_crystal_modular/mana_crystal_${size}.aseprite" "${2:-$SCRIPT_DIR/mana_crystal_modular/exports}"
+    done
+    exit 0
+    ;;
   plants)
     for size in 16x16 32x32 32x64; do
       "$SCRIPT_DIR/build_modular.sh" "$SCRIPT_DIR/water_plants_modular/water_plants_${size}.aseprite" "${2:-$SCRIPT_DIR/water_plants_modular/exports}"
@@ -19,6 +29,10 @@ OUTPUT_DIR="${2:-$(dirname "$SOURCE_FILE")/$(basename "$SOURCE_FILE" .aseprite)_
 LAYER=""
 SHEET_COLUMNS=""
 case "$(basename "$SOURCE_FILE")" in
+  breach_*.aseprite|mana_crystal_*.aseprite|rolling_band_*.aseprite|staff_magic_*.aseprite|tall_grass_*.aseprite)
+    OUTPUT_DIR="${2:-$(dirname "$SOURCE_FILE")/exports}"
+    SHEET_COLUMNS=8
+    ;;
   32x32_shore.aseprite)
     OUTPUT_DIR="${2:-$(dirname "$SOURCE_FILE")/exports}"
     LAYER=Footprint
@@ -89,6 +103,14 @@ SOURCE_NAME="$(basename "$SOURCE_FILE" .aseprite)"
 echo "Using Aseprite: $ASEPRITE_BIN"
 echo "Source: $SOURCE_FILE"
 echo "Output: $OUTPUT_DIR"
+
+if [[ "$SOURCE_NAME" == mana_crystal_* || "$SOURCE_NAME" == breach_* || "$SOURCE_NAME" == rolling_band_* || "$SOURCE_NAME" == staff_magic_* || "$SOURCE_NAME" == tall_grass_* ]]; then
+  # Composite the visible artwork. Independent effects live on their own tags.
+  "$ASEPRITE_BIN" -b --list-tags "$SOURCE_FILE" \
+    --sheet-type rows --sheet-columns "$SHEET_COLUMNS" --format json-array \
+    --sheet "$OUTPUT_DIR/$SOURCE_NAME.png" --data "$OUTPUT_DIR/$SOURCE_NAME.json"
+  exit 0
+fi
 
 "$ASEPRITE_BIN" -b \
   --script-param "source_file=$SOURCE_FILE" \

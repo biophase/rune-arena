@@ -1,6 +1,7 @@
 #include "collision/collision_world.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <queue>
@@ -139,6 +140,52 @@ Vector2 MoveTowardResolvedPosition(const Vector2& current, const Vector2& resolv
 }
 
 }  // namespace
+
+Rectangle CollisionWorld::TerrainCellBounds(const GridCoord& cell, int cell_size) {
+    return CellAabb(cell, cell_size);
+}
+
+std::optional<float> CollisionWorld::SegmentAabb(Vector2 start, Vector2 delta, Rectangle bounds) {
+    float enter = 0.f, exit = 1.f;
+    const auto clip = [&](float p, float d, float lo, float hi) {
+        if (std::fabs(d) < .00001f) return p >= lo && p <= hi;
+        float a = (lo - p) / d, b = (hi - p) / d;
+        if (a > b) std::swap(a, b);
+        enter = std::max(enter, a);
+        exit = std::min(exit, b);
+        return enter <= exit;
+    };
+    if (!clip(start.x, delta.x, bounds.x, bounds.x + bounds.width) ||
+        !clip(start.y, delta.y, bounds.y, bounds.y + bounds.height)) return std::nullopt;
+    return enter;
+}
+
+std::optional<float> CollisionWorld::SweptCircleEntry(Vector2 start, Vector2 end, float radius, Rectangle box) {
+    if (std::max(start.x, end.x) < box.x - radius || std::min(start.x, end.x) > box.x + box.width + radius ||
+        std::max(start.y, end.y) < box.y - radius || std::min(start.y, end.y) > box.y + box.height + radius)
+        return std::nullopt;
+    const auto delta = Vector2Subtract(end, start);
+    // The box expanded by a circle has two rectangular strips and four
+    // rounded corners. An enlarged box alone would overhit diagonals.
+    auto first = SegmentAabb(start, delta, {box.x - radius, box.y, box.width + 2 * radius, box.height});
+    const auto vertical = SegmentAabb(start, delta, {box.x, box.y - radius, box.width, box.height + 2 * radius});
+    if (vertical && (!first || *vertical < *first)) first = vertical;
+    const float length_sq = Vector2LengthSqr(delta);
+    for (float x : {box.x, box.x + box.width}) {
+        for (float y : {box.y, box.y + box.height}) {
+            const auto corner = Vector2Subtract({x, y}, start);
+            const float outside = Vector2LengthSqr(corner) - radius * radius;
+            if (outside <= 0) return 0.f;
+            const float projection = Vector2DotProduct(corner, delta);
+            if (projection <= 0) continue;
+            const float discriminant = projection * projection - length_sq * outside;
+            if (discriminant < 0) continue;
+            const float t = outside / (projection + std::sqrt(discriminant));
+            if (t <= 1.f && (!first || t < *first)) first = t;
+        }
+    }
+    return first;
+}
 
 bool CollisionWorld::CircleVsCircle(const Vector2& a_center, float a_radius, const Vector2& b_center,
                                     float b_radius, Vector2& out_normal, float& out_penetration) {

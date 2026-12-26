@@ -11,6 +11,8 @@ PlayerSnapshot BuildPlayerSnapshot(const Player& player) {
     snapshot.pos_x = player.pos.x;
     snapshot.pos_y = player.pos.y;
     snapshot.vel_x = player.vel.x;
+    snapshot.riding_band = player.riding_band;
+    snapshot.opponent_opacity = player.opponent_opacity;
     snapshot.vel_y = player.vel.y;
     snapshot.knockback_ticks = static_cast<uint8_t>(player.knockback_ticks);
     snapshot.knockback_x = player.knockback_remaining.x;
@@ -27,6 +29,19 @@ PlayerSnapshot BuildPlayerSnapshot(const Player& player) {
     snapshot.action_state = static_cast<int>(player.action_state);
     snapshot.melee_active_remaining = player.melee_active_remaining;
     snapshot.melee_cooldown_remaining = player.melee_cooldown_remaining;
+    snapshot.weapon_mastery = player.weapon_mastery;
+    snapshot.stat_upgrades = player.stat_upgrades;
+    snapshot.mastery_charge_seconds = player.mastery_charge_seconds;
+    snapshot.mastery_cooldown_remaining = player.mastery_cooldown_remaining;
+    snapshot.mastery_cooldown_total = player.mastery_cooldown_total;
+    snapshot.mastery_strike = player.mastery_strike;
+    if (player.mastery_strike == MasteryAction::SwordDash) {
+        snapshot.dash_start_x = player.dash_start.x;
+        snapshot.dash_start_y = player.dash_start.y;
+        snapshot.dash_end_x = player.dash_end.x;
+        snapshot.dash_end_y = player.dash_end.y;
+    }
+    snapshot.last_inventory_sync_seq = player.last_inventory_sync_seq;
     snapshot.rune_placing_mode = player.rune_placing_mode;
     snapshot.selected_rune_slot = player.selected_rune_slot;
     snapshot.selected_rune_type = static_cast<int>(player.selected_rune_type);
@@ -81,6 +96,8 @@ void ApplyPlayerSnapshot(Player* player, const PlayerSnapshot& snapshot, const s
     player->team = snapshot.team;
     player->pos = {snapshot.pos_x, snapshot.pos_y};
     player->vel = {snapshot.vel_x, snapshot.vel_y};
+    player->riding_band = snapshot.riding_band;
+    player->opponent_opacity = snapshot.opponent_opacity;
     player->knockback_ticks = snapshot.knockback_ticks;
     player->knockback_remaining = {snapshot.knockback_x, snapshot.knockback_y};
     player->aim_dir = {snapshot.aim_dir_x, snapshot.aim_dir_y};
@@ -94,6 +111,15 @@ void ApplyPlayerSnapshot(Player* player, const PlayerSnapshot& snapshot, const s
     player->action_state = static_cast<PlayerActionState>(snapshot.action_state);
     player->melee_active_remaining = snapshot.melee_active_remaining;
     player->melee_cooldown_remaining = snapshot.melee_cooldown_remaining;
+    player->weapon_mastery = snapshot.weapon_mastery;
+    player->stat_upgrades = snapshot.stat_upgrades;
+    player->mastery_charge_seconds = snapshot.mastery_charge_seconds;
+    player->mastery_cooldown_remaining = snapshot.mastery_cooldown_remaining;
+    player->mastery_cooldown_total = snapshot.mastery_cooldown_total;
+    player->mastery_strike = snapshot.mastery_strike;
+    player->dash_start = {snapshot.dash_start_x, snapshot.dash_start_y};
+    player->dash_end = {snapshot.dash_end_x, snapshot.dash_end_y};
+    player->last_inventory_sync_seq = snapshot.last_inventory_sync_seq;
     player->rune_placing_mode = snapshot.rune_placing_mode;
     player->selected_rune_slot =
         std::clamp(snapshot.selected_rune_slot, 0, static_cast<int>(player->rune_slots.size()) - 1);
@@ -310,6 +336,7 @@ MapObjectSnapshot BuildMapObjectSnapshot(const MapObjectInstance& object) {
     snapshot.cell_y = object.cell.y;
     snapshot.object_type = static_cast<int>(object.type);
     snapshot.hp = object.hp;
+    snapshot.stunned_until = object.stunned_until;
     snapshot.state = static_cast<int>(object.state);
     snapshot.state_time = object.state_time;
     snapshot.death_duration = object.death_duration;
@@ -389,6 +416,8 @@ GrapplingHookSnapshot BuildGrapplingHookSnapshot(const GrapplingHook& hook) {
     snapshot.pull_destination_y = hook.pull_destination.y;
     snapshot.phase = static_cast<int>(hook.phase);
     snapshot.latch_target_type = static_cast<int>(hook.latch_target_type);
+    snapshot.mode = static_cast<int>(hook.mode);
+    snapshot.pull_distance_remaining = hook.pull_distance_remaining;
     snapshot.latch_target_id = hook.latch_target_id;
     snapshot.latch_cell_x = hook.latch_cell.x;
     snapshot.latch_cell_y = hook.latch_cell.y;

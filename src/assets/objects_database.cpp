@@ -264,6 +264,8 @@ bool ObjectsDatabase::LoadFromFile(const std::string& path) {
         }
 
         if (proto.type == ObjectType::Terrain) {
+            if (proto.id == "tall_grass_broadleaf") proto.tall_grass = GrassSpecies::Broadleaf;
+            if (proto.id == "tall_grass_fineblade") proto.tall_grass = GrassSpecies::Fineblade;
             std::string terrain_tile_name = it.value().value("terrain_tile", "");
             if (terrain_tile_name.empty()) {
                 if (proto.id == "water" || proto.idle_animation == "tile_water") {

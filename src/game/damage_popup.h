@@ -5,6 +5,7 @@
 #include "core/constants.h"
 
 struct DamagePopup {
+    int player_id = -1;
     Vector2 pos = {0.0f, 0.0f};
     int amount = 0;
     bool is_heal = false;

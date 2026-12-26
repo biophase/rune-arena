@@ -16,7 +16,11 @@
 
 #include "render/map_water.h"
 #include "render/static_shadows.h"
+#include "render/tall_grass.h"
+#include "render/sprite_teleport.h"
 #include "ui/health_damage_bar.h"
+#include "ui/menu_background.h"
+#include "ui/menu_logo.h"
 #include "ai/bot_director.h"
 #include "assets/map_loader.h"
 #include "assets/composite_effects_loader.h"
@@ -37,6 +41,8 @@
 #include "net/discovery_service.h"
 #include "net/network_manager.h"
 #include "spells/spell_pattern_loader.h"
+
+struct ActionIntent;
 
 enum class AppScreen {
     MainMenu,
@@ -83,6 +89,13 @@ class GameApp {
     friend class HeadlessRunner;
     friend class WaterMapPreview;
     friend struct BotScenarioTests;
+    friend struct TideHookTests;
+    friend struct ManaCrystalTests;
+    friend struct BreachTests;
+    friend struct RollingBandTests;
+    friend struct StaffWaveTests;
+    friend struct CastleSkillTests;
+    friend struct TallGrassTests;
     bool headless_ = false;
     bool IsSimulationHost() const { return headless_ || network_manager_.IsHost(); }
     void InitializeHeadlessAssets();
@@ -107,6 +120,7 @@ class GameApp {
     void UpdateLobby(float dt);
     void UpdateLoadingMatchMap(float dt);
     void UpdateMatch(float dt);
+    void BeginPostMatch();
     void UpdatePostMatch(float dt);
     void UpdateClientVisualSmoothing(float dt);
     void ApplyClientLocalInputPreview(const ClientInputMessage& input, float dt);
@@ -140,7 +154,9 @@ class GameApp {
     void BroadcastConsoleMessageToAll(const ConsoleMessage& message);
     void SendConsoleMessageToPlayer(int player_id, const ConsoleMessage& message);
     void SendConsoleMessageToTeam(int team, const ConsoleMessage& message);
-    void ConsumeRemoteFireVisualEvents();
+    void ConsumeRemoteSpellVisualEvents();
+    void PlayArcanePuff(GridCoord cell, float age = 0.0f);
+    void PlayArcanePuffAt(Vector2 position, float age, bool sound);
     bool TryHandleCheatCommand(const ChatSubmitMessage& message, const Player& sender);
     std::string ResolveSpawnCheatPrototypeId(const std::string& item_name) const;
     void SendCheatCommandFeedback(int player_id, const std::string& text, Color color);
@@ -161,26 +177,48 @@ class GameApp {
     void UpdateRespawns(float dt);
     void UpdateDamagePopups(float dt);
     void UpdateMapObjects(float dt);
+    void FinishMapObjectSpawn(MapObjectInstance& object);
     void UpdateIceWalls(float dt);
     void UpdateRunes(float dt);
     void UpdateCastles(float dt);
     void UpdateFireSpirits(float dt);
+    bool CastFireExplosion(const SpellRuntimeMatch& match);
+    void QueueFireExplosion(const FireWaveStartMessage& wave, double arrival);
+    void ReceiveFireWave(const FireWaveStartMessage& wave, float simulation_time);
+    void UpdateFireExplosions();
     void UpdateFireWaveSegments(float dt);
     void UpdateEmbersTileModifiers(float dt);
     void UpdatePlayerStatusEffects(Player& player, float dt);
     bool CastHealingField(const SpellRuntimeMatch& match);
+    bool CastBreach(const SpellRuntimeMatch& match);
+    bool CastRollingBand(const SpellRuntimeMatch& match);
+    void ClipRollingBand(RollingBand& band, bool check_scenery) const;
+    void UpdateRollingBands();
+    Vector2 RollingBandBoost(const Player& player, Vector2 movement, float now) const;
+    void AdvancePlayerWalk(Player& player, Vector2 movement, bool pulled, float dt, float now);
+    void UpdateBreaches(float dt);
+    void AdvanceBreach(BreachDrill& drill, float previous_age);
+    bool DrillTarget(BreachDrill& drill);
+    void DamageIceWall(IceWallPiece& wall, int damage);
+    bool CastManaCrystal(const SpellRuntimeMatch& match);
+    void UpdateManaCrystalAuras();
+    void RenderManaCrystalAura(const MapObjectInstance& object);
     void UpdateHealingFields();
-    void RenderHealingPillar(const HealingPillar& pillar, float age);
+    void RenderHealingPillar(const HealingField& field, std::size_t index, float age);
     bool CastHotEarthSpray(const SpellRuntimeMatch& match);
-    void EmitEarthShot(const MapObjectInstance& earth, const MapObjectInstance& fire);
-    void SpawnEarthProjectileOverlay(Vector2 position, Vector2 travel_velocity);
+    void EmitEarthShot(const MapObjectInstance& earth, Vector2 velocity);
+    enum class EarthShotEvent { Launch, Impact };
+    void PlayEarthShotEffect(EarthShotEvent event, Vector2 position, Vector2 travel_velocity);
     void UpdateHotEarthSprays(float dt);
+    void DrawHotEarthGlows(Rectangle view) const;
     void UpdateProjectiles(float dt);
     void UpdateProjectileTrails(float dt);
     void FinishFireBoltTrail(Projectile& projectile);
     void UpdateExplosions(float dt);
     void UpdateLightningEffects(float dt);
     void UpdateGrapplingHooks(float dt);
+    void AdvanceGrapplingHead(GrapplingHook& hook, const Player& owner, float dt);
+    bool AdvanceGrapplingPull(GrapplingHook& hook, Player& mover, const Player& owner, float dt);
     void UpdateCompositeEffects(float dt);
     void UpdateFireStormCasts(float dt);
     void UpdateFireStormDummies(float dt);
@@ -192,6 +230,13 @@ class GameApp {
     void PushPlayersOutOfIceWall(const GridCoord& cell);
     void AdvanceKnockback(Player& player);
     void HandleMeleeHit(Player& attacker);
+    const Rune* SelectStaffRune(const HitShapeDefinition& shape, Vector2 pivot, float rotation) const;
+    void TryActivateStaffWave(Player& caster, const HitShapeDefinition& shape, Vector2 pivot, float rotation);
+    void UpdateStaffOrbs(float dt);
+    void AdvanceStaffOrb(StaffOrb& orb, float previous_age);
+    void TryStaffBlink(StaffOrb& orb);
+    bool StaffLandingClear(Vector2 position, int caster_id) const;
+    void PlayStaffImpact(const StaffOrb& orb);
     void HandleEventsHost();
     void UpdateProjectileEmitters();
     void UpdateSnowParticleEmitters(float dt);
@@ -199,16 +244,26 @@ class GameApp {
     void UpdateParticles(float dt);
     void UpdateHammerImpactEffects(float dt);
     void SpawnDamageHitParticles(Vector2 target_pos, std::optional<Vector2> damage_world_pos);
-    void SpawnHammerImpactEffect(Vector2 world_pos);
+    void SpawnHammerImpactEffect(Vector2 world_pos, bool heavy);
     void SpawnProjectileExplosion(const Projectile& projectile, std::optional<int> excluded_target_id);
     void SpawnLightningEffect(Vector2 start, Vector2 end, float idle_duration_seconds, bool volatile_variant = false,
                               const char* born_animation_key = nullptr, const char* idle_animation_key = nullptr,
                               const char* death_animation_key = nullptr);
-    bool TryStartGrapplingHook(Player& player, Vector2 target_world, bool play_audio = true);
-    void SpawnDamagePopup(Vector2 world_pos, int amount, bool is_heal = false);
+    void UpdatePrimaryAttack(Player& player, const ActionIntent& intent, float dt);
+    float SwordDashClearance(const Player& player, float max_distance) const;
+    void AdvanceSwordDash(Player& player, float elapsed);
+    void SpawnHeavyStrikeDebris(Vector2 center, float radius, int player_id);
+    bool HasActiveGrapple(int player_id) const;
+    bool IsGrappleVisible(const GrapplingHook& hook, int viewer_team) const;
+    enum class GrappleTrigger { OffHand, WeaponMastery };
+    bool TryStartGrapplingHook(Player& player, Vector2 target_world,
+                               GrappleTrigger trigger = GrappleTrigger::OffHand);
+    void SpawnDamagePopup(Vector2 world_pos, int amount, bool is_heal = false, int player_id = -1);
     struct DamageApplicationOptions {
-        DamageApplicationOptions(bool play_hit_sound_in = true) : play_hit_sound(play_hit_sound_in) {}
+        DamageApplicationOptions(bool play_hit_sound_in = true, bool show_hit_effects_in = true)
+            : play_hit_sound(play_hit_sound_in), show_hit_effects(show_hit_effects_in) {}
         bool play_hit_sound;
+        bool show_hit_effects;
     };
     bool ApplyDamageToPlayer(Player& target, int attacker_player_id, int damage, const char* source,
                              bool count_kill_for_attacker,
@@ -234,9 +289,7 @@ class GameApp {
     void SpawnStormArcVisuals(const FireStormCast& cast);
     void SpawnStormArcSparkParticle(Vector2 world_pos, float visual_z);
     void SpawnFireSpiritSparkParticle(Vector2 world_pos, Vector2 travel_dir);
-    void SpawnFireWaveSegments(const FireSpirit& spirit, float start_time_seconds);
-    void SpawnPredictedFireWaveSegments(const FireSpirit& spirit, float start_time_seconds);
-    void SpawnPredictedFireWaveSegments(const FireWaveStartMessage& message);
+    void SpawnFireWaveSegments(const FireWaveStartMessage& wave, int damage);
     void ActivateEmbersTouchedByFireWaveSegment(const FireWaveSegment& segment, Vector2 center, float radius);
     void SpawnOrRefreshEmbersTileModifier(const FireWaveSegment& segment, const GridCoord& cell);
     void SpawnFireStormDummyAtCell(int owner_player_id, int owner_team, const GridCoord& cell,
@@ -254,6 +307,10 @@ class GameApp {
     bool IsCastleEquippableRune(RuneType rune_type) const;
     int GetRuneRequiredCastleLevel(RuneType rune_type) const;
     int GetCastleLoadoutCapacity(int castle_level) const;
+    int GetUsedCastleLoadoutPoints(const Player& player) const;
+    bool SetCastleWeaponMastery(Player& player, bool equipped);
+    bool SetCastleStatUpgrades(Player& player, StatUpgrades upgrades);
+    bool UnequipCastleLoadout(Player& player);
     float GetCastleEnergyRequirementForLevel(int castle_level) const;
     int ComputeCastleLevel(float total_energy, float* out_energy_into_current_level = nullptr,
                            float* out_energy_needed_for_next_level = nullptr) const;
@@ -265,6 +322,7 @@ class GameApp {
     bool IsPlayerWithinCastleRange(const Player& player, const CastleState& castle) const;
     Vector2 GetCastleChargePortWorld(const CastleState& castle) const;
     void RefreshCastleDerivedState(CastleState& castle);
+    void AddCastleEnergy(CastleState& castle, Player* contributor, double energy);
     void InitializeCastlesFromSpawnPoints();
     void NormalizePlayerRuneLoadout(Player& player) const;
     bool EquipRuneToCastleLoadout(Player& player, RuneType rune_type, int castle_level);
@@ -294,7 +352,7 @@ class GameApp {
     bool CanPlayerPickUpObject(const Player& player, const MapObjectInstance& object) const;
     void UpdateDroppedItemPickupBlocks();
     bool ApplyObjectDamage(int object_instance_id, int amount, int source_player_id, const char* source,
-                           std::optional<Vector2> damage_world_pos = std::nullopt);
+                           std::optional<Vector2> damage_world_pos = std::nullopt, DamageApplicationOptions options = {});
     bool TryConsumeObject(int object_instance_id, int player_id);
     bool TryActivateItemSlot(Player& player, int slot_index);
     bool TryActivateItemById(Player& player, const std::string& prototype_id);
@@ -306,15 +364,16 @@ class GameApp {
     void DropInventoryDrag(Player& player, SlotFamily family, int slot_index);
     void QueueLocalInventorySync(const Player& player);
     void ApplyInventoryLayoutSync(Player& player, const ClientActionMessage& action);
-    bool PendingLocalInventorySyncMatches(const Player& player) const;
     void RequestLocalWorldDrop(Player& player, SlotFamily family, int slot_index, bool single_instance);
     bool TryDropSlotToWorld(Player& player, SlotFamily family, int slot_index, bool single_instance);
     StatusEffectInstance& AddRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
     void AddManaRegenerationStatus(Player& player, float duration_seconds, float amount_per_second);
+    void ApplyMaimed(Player& target, int attacker_id);
+    void DamageMaimedMovement(Player& player, Vector2 start);
     void AddStunnedStatus(Player& player, float duration_seconds);
     void AddFrozenStatus(Player& player, float duration_seconds);
     void RefreshOrAddRootedStatus(Player& player, int source_id);
-    void RefreshOrAddBurningStatus(Player& player, const EmbersTileModifier& modifier);
+    void RefreshOrAddBurningStatus(Player& player, int source_id, int origin_id, int owner_id);
     void SpawnIceShardDeathParticle(Vector2 position, Vector2 travel_velocity);
     void SpawnIceWaveShardSnowParticle(const Projectile& projectile);
     void SpawnFrozenStatusSnowParticle(const Player& player);
@@ -331,6 +390,8 @@ class GameApp {
     void RenderTopLayerParticles();
     void EnsureMapObjectRenderCaches();
     void MarkMapObjectRenderCachesDirty();
+    void ClearMapObjects();
+    void IndexMapObject(size_t index);
     void RebuildMapObjectIndexLookup();
     void EnsureWorldLayerRenderTarget();
     void EnsureFireSpiritTrailRenderTarget();
@@ -358,6 +419,32 @@ class GameApp {
     void RenderMeleeAttacks();
     void RenderGrapplingHooks();
     void RenderProjectile(const Projectile& projectile);
+    Color StaffColor(RuneType element) const;
+    void RenderStaffWave(int owner_id, Vector2 pivot, float rotation, float seconds) const;
+    void RenderStaffOrb(const StaffOrb& orb) const;
+    void RenderStaffBurn(Vector2 position, int id, float opacity = 1.f) const;
+    void RenderStaffShine(int player_id, Vector2 position, const Texture2D& texture,
+                          Rectangle source, Rectangle destination, Vector2 origin, float rotation) const;
+    float BreachVisualAge(const BreachCast& cast) const;
+    void RenderBreach(const BreachCast& cast) const;
+    void RenderBreachDamage(const BreachCast& cast) const;
+    void RenderRollingBands() const;
+    void UpdateRollingBandTrails();
+    void DrawMaimTrails();
+    void DrawSwordHaste(Vector2 pos, int player_id, unsigned char opacity) const;
+    void LoadWideSwingFx();
+    Texture2D wide_swing_fx_{};
+    struct MaimStain { Vector2 pos; float time; int variant; };
+    std::deque<MaimStain> maim_stains_;
+    std::unordered_map<int, Vector2> maim_last_positions_;
+    void RenderRollingBandTrail(const Player& player, Vector2 position) const;
+    struct BandTrailSample {
+        float time;
+        Vector2 position;
+        Rectangle frame;
+        float rotation;
+    };
+    std::unordered_map<int, std::deque<BandTrailSample>> band_trails_;
     void RenderFireBoltImpactTrail(const FireBoltImpactTrail& trail);
     void RenderParticles();
     void RenderDamagePopups();
@@ -368,11 +455,12 @@ class GameApp {
     void RenderZoneBorderOverlay();
     void RenderMapBoundsFadeOverlay();
     void RenderBottomHud();
+    bool RenderCastleLoadout(Player& player, const CastleState& castle, float hud_y);
     void RenderConsoleLog() const;
     void RenderChatInput() const;
     void RenderFpsCounter();
     void RenderNetworkDebugPanel();
-    void RenderInGameMenu();
+    void RenderGameMenu();
     void RenderMapLoadingScreen() const;
     void UpdateCameraTarget();
     Vector2 GetRenderPlayerPosition(int player_id) const;
@@ -386,7 +474,7 @@ class GameApp {
     void PlaySfxIfVisible(const Sound& sound, bool loaded, Vector2 world_pos) const;
     bool HasVisibleIdleFireStormDummy() const;
     bool HasVisibleEmbers() const;
-    float GetFireSpiritSimTimeSeconds() const;
+    float GetVisualSimulationTimeSeconds() const;
     Vector2 GetFireFlowerSpiritWorldPoint(const MapObjectInstance& flower, int offset_x, int offset_y) const;
     Vector2 EvaluateFireSpiritRenderWorld(const FireSpirit& spirit, float simulation_time_seconds,
                                           float* out_arc_height = nullptr) const;
@@ -398,6 +486,26 @@ class GameApp {
     void UpdateChargingLoopAudio();
     void UpdateEmbersLoopAudio();
     void UpdateHealingFieldAudio(float dt);
+    struct ObjectAudioLoop {
+        Music stream{};
+        bool loaded = false;
+        float gain = 0.0f;
+        float pan = 0.0f;
+    };
+    struct LoopSources {
+        float target = 0.0f;
+        float pan = 0.0f;
+        float weight = 0.0f;
+        void Add(Vector2 screen);
+    };
+    void UpdateSpatialLoop(ObjectAudioLoop& loop, const LoopSources& sources, float volume, float dt, float fade);
+    void UpdateObjectAudioLoop(ObjectAudioLoop& loop, const std::vector<size_t>& indices, float volume, float dt);
+    enum class CrystalCue { None, Start, Merge, Form, Crack, Shatter };
+    static CrystalCue AdvanceCrystalCue(const MapObjectInstance& crystal, CrystalCue& last);
+    void UpdateManaCrystalAudio(float dt);
+    void UpdateHotEarthAudio(float dt);
+    void UpdateBreachAudio(float dt);
+    void UpdateRollingBandAudio(float dt);
     void UpdateLocalFootstepAudio();
     Vector2 GetRenderGrapplingHookHeadPosition(int hook_id, Vector2 fallback) const;
     Vector2 GetRenderFireSpiritPosition(int spirit_id, Vector2 fallback) const;
@@ -420,8 +528,13 @@ class GameApp {
     struct OccluderReveals {
         std::array<Vector4, Constants::kOccluderRevealMaxCircles> circles{};
         int count = 0;
+        bool overflow = false;
     };
-    OccluderReveals GatherOccluderReveals(Rectangle world_dst, float sort_y);
+    OccluderReveals GatherOccluderReveals(Rectangle world_dst, float sort_y, bool grass = false);
+    void RenderGrassBatch(size_t first, size_t end);
+    void BeginMaskedOccluder(Rectangle src, const OccluderReveals& reveals, float inside_alpha);
+    void RenderManaCrystalEffects(const MapObjectInstance& object, Rectangle dst, int max_hp,
+                                  const OccluderReveals& reveals);
     bool DrawMaskedOccluder(Rectangle world_dst, Texture2D texture, Rectangle src, const OccluderReveals& reveals);
     void DrawWorldLayerWithZonePostProcess();
     bool RenderModularTreeObject(const MapObjectInstance& object, const ObjectPrototype& proto, float sort_y);
@@ -445,7 +558,7 @@ class GameApp {
     std::string ResolvePrimaryWeaponAttackModularTag(const Player& player) const;
     Vector2 ResolveHammerImpactWorldPosition(const Player& player) const;
     float GetModularTagFrameStartSeconds(const std::string& tag_name, int frame_index, std::string* out_layer_name = nullptr) const;
-    bool ShouldPlayImmediateMeleeSwingSfx(const Player& player) const;
+    void PlayMeleeSwingSfx(const AttackProfile* attack, Vector2 position) const;
     std::string ResolvePlayerModularAnimationName(const Player& player) const;
     std::string ResolvePlayerModularTag(const Player& player) const;
     float ResolvePlayerModularTime(const Player& player) const;
@@ -462,9 +575,9 @@ class GameApp {
     void RegisterSpellRuntimes();
     bool CastRuntimeSpell(const SpellRuntimeMatch& match);
     Rectangle GetPlayerSpriteRect(Vector2 draw_pos, const std::string& layer_name = "main") const;
-    void RenderPlayerModularLayers(const Player& player, Vector2 draw_pos) const;
+    void RenderPlayerModularLayers(const Player& player, Vector2 draw_pos, bool attack_fx_only = false) const;
     void RenderPlayerAttachedAnimation(const std::string& animation_key, float age_seconds, float offset_x,
-                                       float offset_y, Vector2 draw_pos) const;
+                                       float offset_y, Vector2 draw_pos, Color tint = WHITE) const;
     std::string GetClientLobbyStatusText() const;
     std::string GetPlayerDisplayName(int player_id) const;
     Rectangle GetCameraWorldCullRect(float padding_world = 0.0f) const;
@@ -482,7 +595,6 @@ class GameApp {
     SpriteMetadataLoader sprite_metadata_tall_;
     SpriteMetadataLoader sprite_metadata_96x96_;
     SpriteMetadataLoader sprite_metadata_128x128_;
-    std::vector<Texture2D> sprite_sheet_128x128_team_variants_;
     ModularCharacterAsset modular_player_asset_;
     ModularCharacterAsset modular_tree_asset_;
     SpellPatternLoader spell_patterns_;
@@ -517,7 +629,15 @@ class GameApp {
     std::unordered_map<int, std::string> known_player_names_;
     struct ActiveModularAttackVisual {
         std::string tag;
+        MasteryAction mastery = MasteryAction::None;
         std::string weapon_item_id;
+        std::string hit_shape_id;
+        std::vector<std::string> equipped_layers;
+        bool uses_wave_fx = false;
+        float playback_speed = 1.0f;
+        float active_window_seconds = 0.0f;
+        float last_active_remaining = 0.0f;
+        float swing_time_seconds = 0.0f;
         float elapsed_seconds = 0.0f;
         float duration_seconds = 0.0f;
         float snapped_angle_radians = 0.0f;
@@ -532,6 +652,7 @@ class GameApp {
     std::unordered_map<int, ActiveModularAttackVisual> active_modular_attack_visuals_;
     struct HammerImpactEffect {
         Vector2 world_pos = {0.0f, 0.0f};
+        bool heavy = false;
         float age_seconds = 0.0f;
         float duration_seconds = 0.0f;
         bool alive = true;
@@ -550,9 +671,16 @@ class GameApp {
     std::vector<HammerImpactEffect> hammer_impact_effects_;
     std::vector<StormArcVisual> storm_arc_visuals_;
     struct FireWaveDamageLedger {
+        int damage = 0;
+        const char* cause = "fire_spirit_wave";
         std::unordered_set<int> damaged_player_ids;
         std::unordered_set<int> damaged_object_ids;
     };
+    struct PendingFireExplosion {
+        FireWaveStartMessage wave;
+        double arrival_seconds = 0.0;  // Match time on the host, monotonic local time on a client.
+    };
+    std::vector<PendingFireExplosion> pending_fire_explosions_;
     struct FireFlowerRuntimeState {
         float send_cooldown_remaining = 0.0f;
         float spawn_cooldown_remaining = 0.0f;
@@ -599,13 +727,16 @@ class GameApp {
         const SpriteMetadataLoader* metadata;
     };
     std::vector<FlatRenderItem> flat_render_items_;
+    std::vector<size_t> hot_earth_emitter_indices_;
     std::vector<size_t> water_plant_indices_;
     std::vector<size_t> ysorted_map_object_indices_;
     std::vector<size_t> shadow_map_object_indices_;
     std::vector<size_t> consumable_map_object_indices_;
     std::vector<uint8_t> rune_preview_blocked_;
-    // Gameplay code still addresses map objects by id, so keep one shared id->index table.
+    // Both lookups are needed in headless matches as well as by the renderer.
     std::unordered_map<int, size_t> map_object_index_by_id_;
+    std::vector<size_t> mana_crystal_indices_;
+    bool rolling_band_obstacles_changed_ = false;
     int static_decoration_chunk_cols_ = 0;
     int static_decoration_chunk_rows_ = 0;
     bool map_object_render_caches_dirty_ = true;
@@ -641,6 +772,9 @@ class GameApp {
     double snapshot_accumulator_ = 0.0;
     double lobby_broadcast_accumulator_ = 0.0;
     int winning_team_ = -1;
+    bool showing_match_statistics_ = false;
+    float post_match_seconds_ = 0.f;
+    std::optional<Vector2> pending_post_match_click_;
     std::unordered_map<int, Vector2> render_fire_spirit_positions_;
     std::unordered_map<int, Vector2> render_fire_wave_center_positions_;
 
@@ -688,7 +822,6 @@ class GameApp {
     std::string resolved_equipment_profiles_path_;
     std::string resolved_hit_shapes_path_;
     std::string resolved_loot_tables_path_;
-    std::string resolved_menu_background_path_;
     std::string resolved_occluder_reveal_shader_path_;
     std::string resolved_water_gradient_shader_path_;
     std::string resolved_zone_post_process_shader_path_;
@@ -739,7 +872,7 @@ class GameApp {
     int hovered_world_rune_id_ = -1;
     float world_rune_hover_seconds_ = 0;
     bool in_game_menu_open_ = false;
-    enum class InGameMenuPage {
+    enum class GameMenuPage {
         Home,
         Settings,
         Audio,
@@ -751,7 +884,7 @@ class GameApp {
     void BackFromGameMenu();
     int rebinding_action_ = -1;
     int dragging_volume_ = -1;
-    InGameMenuPage in_game_menu_page_ = InGameMenuPage::Home;
+    GameMenuPage game_menu_page_ = GameMenuPage::Home;
     enum class InventoryUiMode {
         Closed,
         Inventory,
@@ -760,6 +893,7 @@ class GameApp {
     InventoryUiMode local_inventory_ui_mode_ = InventoryUiMode::Closed;
     bool pending_open_initial_loadout_ui_ = false;
     bool last_sent_inventory_open_ = false;
+    bool last_sent_primary_held_ = false;
 
     bool pending_primary_pressed_ = false;
     bool pending_grappling_pressed_ = false;
@@ -788,6 +922,7 @@ class GameApp {
     bool pending_world_drop_single_instance_ = false;
     std::optional<Player> pending_local_inventory_sync_;
     bool pending_local_inventory_sync_dirty_ = false;
+    int pending_local_inventory_sync_seq_ = 0;
     struct PendingObjectSpawn {
         std::string prototype_id;
         GridCoord cell;
@@ -809,8 +944,8 @@ class GameApp {
     int next_predicted_entity_id_ = -1;
     std::mt19937 rng_;
     std::mt19937 visual_rng_;
-    Texture2D menu_background_texture_ = {};
-    bool has_menu_background_texture_ = false;
+    MenuLogo menu_logo_;
+    MenuBackground menu_background_;
     RenderTexture2D world_layer_target_ = {};
     bool has_world_layer_target_ = false;
     RenderTexture2D fire_spirit_trail_target_ = {};
@@ -823,6 +958,7 @@ class GameApp {
     bool has_occluder_reveal_shader_ = false;
     StaticShadows static_shadows_;
     water::MapWater map_water_;
+    TallGrassRenderer tall_grass_;
     Shader water_gradient_shader_ = {};
     bool has_water_gradient_shader_ = false;
     Shader zone_post_process_shader_ = {};
@@ -836,10 +972,14 @@ class GameApp {
     Shader influence_zone_overlay_shader_ = {};
     bool has_influence_zone_overlay_shader_ = false;
     Shader firebolt_trail_shader_ = {};
+    SpriteTeleportRenderer teleport_renderer_;
     int firebolt_rect_loc_ = -1;
     int firebolt_frame_loc_ = -1;
     int firebolt_fade_axis_loc_ = -1;
     Shader damage_flash_shader_ = {};
+    Shader band_trail_shader_{};
+    Shader staff_shine_shader_{};
+    int staff_shine_frame_loc_ = -1;
     bool has_damage_flash_shader_ = false;
     Shader tree_composite_shader_ = {};
     bool has_tree_composite_shader_ = false;
@@ -968,7 +1108,8 @@ class GameApp {
     };
     std::vector<EffectVolume> effect_volumes_;
     LoadedSfx sfx_fireball_created_;
-    LoadedSfx sfx_melee_attack_;
+    LoadedSfx sfx_sword_swing_;
+    LoadedSfx sfx_magic_wave_;
     LoadedSfx sfx_create_rune_;
     LoadedSfx sfx_volatile_cast_;
     LoadedSfx sfx_explosion_;
@@ -983,6 +1124,29 @@ class GameApp {
     Music healing_field_loop_{};
     bool has_healing_field_loop_ = false;
     float healing_field_gain_ = 0.0f;
+    LoadedSfx sfx_mana_crystal_start_;
+    LoadedSfx sfx_mana_crystal_merge_;
+    LoadedSfx sfx_mana_crystal_form_;
+    LoadedSfx sfx_mana_crystal_crack_;
+    LoadedSfx sfx_mana_crystal_shatter_;
+    ObjectAudioLoop mana_crystal_loop_;
+    std::unordered_map<int, CrystalCue> mana_crystal_cues_;
+    LoadedSfx sfx_hot_earth_launch_;
+    LoadedSfx sfx_hot_earth_impact_;
+    ObjectAudioLoop hot_earth_loop_;
+    LoadedSfx sfx_breach_formation_;
+    LoadedSfx sfx_breach_launch_;
+    ObjectAudioLoop breach_cruise_;
+    ObjectAudioLoop breach_grind_;
+    enum class BreachCue { None, Formation, Launch };
+    std::unordered_map<int, BreachCue> breach_cues_;
+    LoadedSfx sfx_band_unroll_;
+    LoadedSfx sfx_band_impact_;
+    LoadedSfx sfx_band_retract_;
+    ObjectAudioLoop rolling_band_loop_;
+    enum class BandCue { None, Unroll, Impact, Retract };
+    std::unordered_map<int, BandCue> band_cues_;
+    std::array<LoadedSfx, 3> sfx_arcane_puff_{};
     LoadedSfx sfx_fire_spirit_launch_;
     LoadedSfx sfx_fire_storm_cast_;
     LoadedSfx sfx_fire_storm_impact_;
@@ -1003,10 +1167,14 @@ class GameApp {
     std::array<LoadedSfx, 5> sfx_footstep_dirt_{};
     Music bgm_forest_day_ = {};
     bool has_bgm_forest_day_ = false;
-    Music bgm_outside_game_ = {};
-    bool has_bgm_outside_game_ = false;
+    struct MenuTrack {
+        Music stream{};
+        bool loaded = false;
+        bool active = false;
+    };
+    MenuTrack menu_ambience_, menu_theme_;
+    std::optional<double> menu_theme_start_time_;
     bool bgm_forest_day_active_last_frame_ = false;
-    bool bgm_outside_game_active_last_frame_ = false;
     Music fire_storm_ambient_ = {};
     bool has_fire_storm_ambient_ = false;
     float fire_storm_ambient_gain_ = 0.0f;

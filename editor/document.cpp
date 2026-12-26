@@ -40,6 +40,14 @@ WaterFloorGrid Board::WaterFloor() const {
     return grid;
 }
 
+TallGrassGrid Board::TallGrass() const {
+    TallGrassGrid grid;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            grid.Mark(width, height, x, y, At({x, y}).terrain->tall_grass);
+    return grid;
+}
+
 Document::Document(const ObjectsDatabase& objects) : objects_(objects), grass_(objects.FindById("grass")) {
     if (!grass_ || !grass_->has_map_key) throw std::runtime_error("Missing grass in objects.json");
 }

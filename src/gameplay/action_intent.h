@@ -13,6 +13,8 @@ struct ActionIntent {
     Vector2 move = {0.0f, 0.0f};
     Vector2 aim_world = {0.0f, 0.0f};
     bool primary_pressed = false;
+    bool primary_held = false;
+    bool cancel_primary = false;
     bool mobility_pressed = false;
     int request_rune_type = -1;
     std::string request_item_id;
@@ -28,6 +30,8 @@ inline ActionIntent BuildActionIntent(const ClientInputMessage& input) {
     intent.move = {input.move_x, input.move_y};
     intent.aim_world = {input.aim_x, input.aim_y};
     intent.primary_pressed = input.primary_pressed;
+    intent.primary_held = input.primary_held;
+    intent.cancel_primary = input.cancel_primary;
     intent.mobility_pressed = input.grappling_pressed;
     intent.request_rune_type = input.request_rune_type;
     intent.request_item_id = input.request_item_id;

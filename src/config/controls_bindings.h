@@ -36,7 +36,7 @@ inline constexpr std::array<ActionRow, 16> kActionRows = {{
     {"Move Up", &ControlsBindings::move_up},
     {"Move Down", &ControlsBindings::move_down},
     {"Primary Action", &ControlsBindings::primary_action},
-    {"Grappling Hook", &ControlsBindings::grappling_hook_action},
+    {"Grappling Chain", &ControlsBindings::grappling_hook_action},
     {"Rune Slot 1", &ControlsBindings::select_rune_slot_1},
     {"Rune Slot 2", &ControlsBindings::select_rune_slot_2},
     {"Rune Slot 3", &ControlsBindings::select_rune_slot_3},

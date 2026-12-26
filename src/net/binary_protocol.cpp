@@ -1,19 +1,26 @@
 #include "net/binary_protocol.h"
 
+#include "game/map_object.h"
+#include "game/terrain.h"
+
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 12;
+constexpr uint16_t kVersion = 20;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
   public:
     void WriteU8(uint8_t value) { bytes_.push_back(value); }
     void WriteBool(bool value) { WriteU8(value ? 1u : 0u); }
+    void WriteCastleSkills(bool mastery, StatUpgrades stats) {
+        WriteU8((mastery ? 1u : 0u) | (stats.health ? 2u : 0u) | (stats.mana ? 4u : 0u));
+    }
     void WriteU16(uint16_t value) {
         bytes_.push_back(static_cast<uint8_t>(value & 0xFFu));
         bytes_.push_back(static_cast<uint8_t>((value >> 8u) & 0xFFu));
@@ -53,6 +60,13 @@ class BufferReader {
     bool ReadU8(uint8_t& out) {
         if (offset_ + 1 > size_) return false;
         out = data_[offset_++];
+        return true;
+    }
+    bool ReadCastleSkills(bool& mastery, StatUpgrades& stats) {
+        uint8_t bits;
+        if (!ReadU8(bits) || bits > 7) return false;
+        mastery = (bits & 1u) != 0;
+        stats = {(bits & 2u) != 0, (bits & 4u) != 0};
         return true;
     }
     bool ReadBool(bool& out) {
@@ -181,6 +195,11 @@ std::vector<uint8_t> EncodeClientActionPacket(const ClientActionMessage& message
     payload.WriteI32(message.seq);
     payload.WriteI32(message.last_received_snapshot_id);
     payload.WriteBool(message.primary_pressed);
+    payload.WriteBool(message.primary_held);
+    payload.WriteBool(message.cancel_primary);
+    payload.WriteF32(message.aim_x);
+    payload.WriteF32(message.aim_y);
+    payload.WriteCastleSkills(message.weapon_mastery, message.stat_upgrades);
     payload.WriteBool(message.grappling_pressed);
     payload.WriteI32(message.request_rune_type);
     payload.WriteString(message.request_item_id);
@@ -218,7 +237,12 @@ std::optional<ClientActionMessage> DecodeClientActionPayload(const uint8_t* payl
     BufferReader reader(payload, payload_size);
     ClientActionMessage out;
     if (!reader.ReadI32(out.player_id) || !reader.ReadI32(out.seq) || !reader.ReadI32(out.last_received_snapshot_id) ||
-        !reader.ReadBool(out.primary_pressed) || !reader.ReadBool(out.grappling_pressed) ||
+        !reader.ReadBool(out.primary_pressed) ||
+        !reader.ReadBool(out.primary_held) ||
+        !reader.ReadBool(out.cancel_primary) ||
+        !reader.ReadF32(out.aim_x) ||
+        !reader.ReadF32(out.aim_y) ||
+        !reader.ReadCastleSkills(out.weapon_mastery, out.stat_upgrades) || !reader.ReadBool(out.grappling_pressed) ||
         !reader.ReadI32(out.request_rune_type) || !reader.ReadString(out.request_item_id) ||
         !reader.ReadBool(out.inventory_open) || !reader.ReadBool(out.has_inventory_layout_sync) ||
         !reader.ReadI32(out.selected_rune_slot)) {
@@ -372,6 +396,12 @@ std::vector<uint8_t> EncodeFireWaveStartPacket(const FireWaveStartMessage& messa
     payload.WriteF32(message.start_time_seconds);
     payload.WriteF32(message.duration_seconds);
     payload.WriteF32(message.range_world);
+    // Keep ordinary Fire Flower impacts byte-for-byte unchanged.
+    if (message.teleport) {
+        payload.WriteF32(message.teleport->from_x);
+        payload.WriteF32(message.teleport->from_y);
+        payload.WriteF32(message.teleport->duration_seconds);
+    }
     return MakePacket(PacketType::FireWaveStart, payload.Bytes());
 }
 
@@ -381,13 +411,38 @@ std::optional<FireWaveStartMessage> DecodeFireWaveStartPayload(const uint8_t* pa
     if (!reader.ReadI32(out.source_spirit_id) || !reader.ReadI32(out.owner_player_id) ||
         !reader.ReadI32(out.owner_team) || !reader.ReadF32(out.origin_world_x) ||
         !reader.ReadF32(out.origin_world_y) || !reader.ReadF32(out.start_time_seconds) ||
-        !reader.ReadF32(out.duration_seconds) || !reader.ReadF32(out.range_world) || !reader.End()) {
+        !reader.ReadF32(out.duration_seconds) || !reader.ReadF32(out.range_world)) {
         return std::nullopt;
+    }
+    if (!reader.End()) {
+        auto& lead = out.teleport.emplace();
+        if (!reader.ReadF32(lead.from_x) || !reader.ReadF32(lead.from_y) ||
+            !reader.ReadF32(lead.duration_seconds) || !reader.End() ||
+            !std::isfinite(lead.from_x) || !std::isfinite(lead.from_y) ||
+            !std::isfinite(lead.duration_seconds) || lead.duration_seconds <= 0.0f ||
+            !std::isfinite(out.origin_world_x) || !std::isfinite(out.origin_world_y) ||
+            !std::isfinite(out.start_time_seconds)) return std::nullopt;
     }
     return out;
 }
 
-std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) {
+std::vector<uint8_t> EncodeArcanePuffPacket(const ArcanePuffMessage& message) {
+    BufferWriter payload;
+    payload.WriteI32(message.cell_x);
+    payload.WriteI32(message.cell_y);
+    payload.WriteF32(message.start_time_seconds);
+    return MakePacket(PacketType::ArcanePuff, payload.Bytes());
+}
+
+std::optional<ArcanePuffMessage> DecodeArcanePuffPayload(const uint8_t* payload, size_t payload_size) {
+    BufferReader reader(payload, payload_size);
+    ArcanePuffMessage out;
+    if (!reader.ReadI32(out.cell_x) || !reader.ReadI32(out.cell_y) || !reader.ReadF32(out.start_time_seconds) ||
+        !reader.End() || out.cell_x < 0 || out.cell_y < 0 || !std::isfinite(out.start_time_seconds)) return std::nullopt;
+    return out;
+}
+
+std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message, int viewer_team) {
     BufferWriter payload;
     payload.WriteI32(message.server_tick);
     payload.WriteI32(message.snapshot_id);
@@ -418,6 +473,61 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteBool(cast.descending);
         payload.WriteF32(cast.start_seconds);
     }
+    const auto breach_count = static_cast<uint16_t>(std::min<size_t>(message.breaches.size(), 65535));
+    payload.WriteU16(breach_count);
+    for (size_t i = 0; i < breach_count; ++i) {
+        const auto& cast = message.breaches[i];
+        payload.WriteI32(cast.id);
+        payload.WriteI32(cast.earth.x);
+        payload.WriteI32(cast.earth.y);
+        payload.WriteU8(static_cast<uint8_t>(cast.direction));
+        payload.WriteF32(cast.age);
+        payload.WriteF32(cast.contact_age);
+        payload.WriteF32(cast.end_age);
+        payload.WriteF32(cast.stop_distance);
+        if (cast.contact_age >= 0) {
+            payload.WriteU8(static_cast<uint8_t>(cast.target));
+            payload.WriteI32(cast.target_id);
+            payload.WriteU8(static_cast<uint8_t>(cast.damage));
+        }
+    }
+    const auto orb_count = static_cast<uint16_t>(std::min<size_t>(message.staff_orbs.size(), 65535));
+    payload.WriteU16(orb_count);
+    for (size_t i = 0; i < orb_count; ++i) {
+        const auto& orb = message.staff_orbs[i];
+        payload.WriteI32(orb.id);
+        payload.WriteI32(orb.owner_player_id);
+        payload.WriteU8(static_cast<uint8_t>(orb.team));
+        payload.WriteU8(static_cast<uint8_t>(orb.element));
+        payload.WriteF32(orb.origin.x);
+        payload.WriteF32(orb.origin.y);
+        payload.WriteF32(orb.direction.x);
+        payload.WriteF32(orb.direction.y);
+        payload.WriteF32(orb.age);
+        payload.WriteU8(static_cast<uint8_t>(orb.impact));
+        if (orb.impact != StaffOrb::Impact::Flying) {
+            payload.WriteF32(orb.impact_age);
+            payload.WriteI32(orb.target_id);
+        }
+        if (orb.impact == StaffOrb::Impact::Blink) {
+            payload.WriteF32(orb.departure.x);
+            payload.WriteF32(orb.departure.y);
+            payload.WriteF32(orb.landing.x);
+            payload.WriteF32(orb.landing.y);
+        }
+    }
+    const auto band_count = static_cast<uint16_t>(std::min<size_t>(message.rolling_bands.size(), 65535));
+    payload.WriteU16(band_count);
+    for (size_t i = 0; i < band_count; ++i) {
+        const auto& band = message.rolling_bands[i];
+        payload.WriteI32(band.id);
+        payload.WriteI32(band.start.x);
+        payload.WriteI32(band.start.y);
+        payload.WriteU8(static_cast<uint8_t>(band.team));
+        payload.WriteU8(static_cast<uint8_t>(band.direction));
+        payload.WriteU8(static_cast<uint8_t>(band.tiles));
+        payload.WriteF32(band.start_seconds);
+    }
     payload.WriteU16(static_cast<uint16_t>(std::min<size_t>(message.kill_timeline.size(), 65535)));
     for (size_t i = 0; i < message.kill_timeline.size() && i < 65535; ++i) {
         payload.WriteF32(message.kill_timeline[i].elapsed_seconds);
@@ -430,12 +540,15 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         const auto& player = message.players[i];
         payload.WriteI32(player.id);
         payload.WriteI32(player.team);
-        payload.WriteF32(player.pos_x);
-        payload.WriteF32(player.pos_y);
-        payload.WriteF32(player.vel_x);
-        payload.WriteF32(player.vel_y);
-        payload.WriteU8(player.knockback_ticks);
-        if (player.knockback_ticks) {
+        const bool hidden = player.opponent_opacity == 0 && player.team != viewer_team;
+        const Vector2 position{player.pos_x, player.pos_y};
+        const Vector2 point = hidden ? GrassRustleAnchor(position) : position;
+        payload.WriteF32(point.x);
+        payload.WriteF32(point.y);
+        payload.WriteF32(hidden ? 0.f : player.vel_x);
+        payload.WriteF32(hidden ? 0.f : player.vel_y);
+        payload.WriteU8(hidden ? 0 : player.knockback_ticks);
+        if (!hidden && player.knockback_ticks) {
             payload.WriteF32(player.knockback_x);
             payload.WriteF32(player.knockback_y);
         }
@@ -447,10 +560,24 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteI32(player.assists);
         payload.WriteF32(player.castle_energy);
         payload.WriteBool(player.alive);
+        payload.WriteBool(player.riding_band);
+        payload.WriteU8(player.opponent_opacity);
         payload.WriteI32(player.facing);
         payload.WriteI32(player.action_state);
         payload.WriteF32(player.melee_active_remaining);
         payload.WriteF32(player.melee_cooldown_remaining);
+        payload.WriteCastleSkills(player.weapon_mastery, player.stat_upgrades);
+        payload.WriteF32(player.mastery_charge_seconds);
+        payload.WriteF32(player.mastery_cooldown_remaining);
+        payload.WriteF32(player.mastery_cooldown_total);
+        payload.WriteU8(static_cast<uint8_t>(player.mastery_strike));
+        if (player.mastery_strike == MasteryAction::SwordDash) {
+            payload.WriteF32(player.dash_start_x);
+            payload.WriteF32(player.dash_start_y);
+            payload.WriteF32(player.dash_end_x);
+            payload.WriteF32(player.dash_end_y);
+        }
+        payload.WriteI32(player.last_inventory_sync_seq);
         payload.WriteBool(player.rune_placing_mode);
         payload.WriteI32(player.selected_rune_slot);
         payload.WriteI32(player.selected_rune_type);
@@ -656,6 +783,7 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteI32(object.cell_y);
         payload.WriteI32(object.object_type);
         payload.WriteI32(object.hp);
+        if (object.object_type == static_cast<int>(ObjectType::Unit)) payload.WriteF32(object.stunned_until);
         payload.WriteI32(object.state);
         payload.WriteF32(object.state_time);
         payload.WriteF32(object.death_duration);
@@ -751,6 +879,8 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
         payload.WriteF32(hook.pull_destination_y);
         payload.WriteI32(hook.phase);
         payload.WriteI32(hook.latch_target_type);
+        payload.WriteI32(hook.mode);
+        payload.WriteF32(hook.pull_distance_remaining);
         payload.WriteI32(hook.latch_target_id);
         payload.WriteI32(hook.latch_cell_x);
         payload.WriteI32(hook.latch_cell_y);
@@ -805,6 +935,12 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message) 
     for (size_t i = 0; i < message.removed_grappling_hook_ids.size() && i < 65535; ++i) {
         payload.WriteI32(message.removed_grappling_hook_ids[i]);
     }
+    const auto removed_bands = static_cast<uint16_t>(std::min<size_t>(message.removed_rolling_band_ids.size(), 65535));
+    payload.WriteU16(removed_bands);
+    for (size_t i = 0; i < removed_bands; ++i) payload.WriteI32(message.removed_rolling_band_ids[i]);
+    const auto removed_orbs = static_cast<uint16_t>(std::min<size_t>(message.removed_staff_orb_ids.size(), 65535));
+    payload.WriteU16(removed_orbs);
+    for (size_t i = 0; i < removed_orbs; ++i) payload.WriteI32(message.removed_staff_orb_ids[i]);
 
     return MakePacket(PacketType::Snapshot, payload.Bytes());
 }
@@ -834,6 +970,59 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             !reader.ReadF32(cast.start_seconds)) return std::nullopt;
         out.healing_fields.push_back(cast);
     }
+    uint16_t breach_count = 0;
+    if (!reader.ReadU16(breach_count)) return std::nullopt;
+    for (uint16_t i = 0; i < breach_count; ++i) {
+        BreachCast cast;
+        uint8_t direction = 0;
+        if (!reader.ReadI32(cast.id) || !reader.ReadI32(cast.earth.x) || !reader.ReadI32(cast.earth.y) ||
+            !reader.ReadU8(direction) || !reader.ReadF32(cast.age) || !reader.ReadF32(cast.contact_age) ||
+            !reader.ReadF32(cast.end_age) || !reader.ReadF32(cast.stop_distance)) return std::nullopt;
+        cast.direction = static_cast<SpellDirection>(direction);
+        if (cast.contact_age >= 0) {
+            uint8_t target = 0, damage = 0;
+            if (!reader.ReadU8(target) || !reader.ReadI32(cast.target_id) || !reader.ReadU8(damage)) return std::nullopt;
+            cast.target = static_cast<BreachCast::Target>(target);
+            cast.damage = damage;
+        }
+        if (!cast.Valid()) return std::nullopt;
+        out.breaches.push_back(cast);
+    }
+    uint16_t orb_count = 0;
+    if (!reader.ReadU16(orb_count)) return std::nullopt;
+    for (uint16_t i = 0; i < orb_count; ++i) {
+        StaffOrb orb;
+        uint8_t team, element, impact;
+        if (!reader.ReadI32(orb.id) || !reader.ReadI32(orb.owner_player_id) ||
+            !reader.ReadU8(team) || !reader.ReadU8(element) ||
+            !reader.ReadF32(orb.origin.x) || !reader.ReadF32(orb.origin.y) ||
+            !reader.ReadF32(orb.direction.x) || !reader.ReadF32(orb.direction.y) ||
+            !reader.ReadF32(orb.age) || !reader.ReadU8(impact)) return std::nullopt;
+        orb.team = team;
+        orb.element = static_cast<RuneType>(element);
+        orb.impact = static_cast<StaffOrb::Impact>(impact);
+        if (orb.impact != StaffOrb::Impact::Flying &&
+            (!reader.ReadF32(orb.impact_age) || !reader.ReadI32(orb.target_id))) return std::nullopt;
+        if (orb.impact == StaffOrb::Impact::Blink &&
+            (!reader.ReadF32(orb.departure.x) || !reader.ReadF32(orb.departure.y) ||
+             !reader.ReadF32(orb.landing.x) || !reader.ReadF32(orb.landing.y))) return std::nullopt;
+        if (!orb.Valid()) return std::nullopt;
+        out.staff_orbs.push_back(orb);
+    }
+    uint16_t band_count = 0;
+    if (!reader.ReadU16(band_count)) return std::nullopt;
+    for (uint16_t i = 0; i < band_count; ++i) {
+        RollingBand band;
+        uint8_t team, direction, tiles;
+        if (!reader.ReadI32(band.id) || !reader.ReadI32(band.start.x) || !reader.ReadI32(band.start.y) ||
+            !reader.ReadU8(team) || !reader.ReadU8(direction) || !reader.ReadU8(tiles) ||
+            !reader.ReadF32(band.start_seconds)) return std::nullopt;
+        band.team = team;
+        band.direction = static_cast<SpellDirection>(direction);
+        band.tiles = tiles;
+        if (!band.Valid()) return std::nullopt;
+        out.rolling_bands.push_back(band);
+    }
     uint16_t kill_timeline_count = 0;
     if (!reader.ReadU16(kill_timeline_count)) return std::nullopt;
     out.kill_timeline.reserve(kill_timeline_count);
@@ -858,9 +1047,21 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             !reader.ReadF32(player.aim_dir_x) || !reader.ReadF32(player.aim_dir_y) || !reader.ReadI32(player.hp) ||
             !reader.ReadI32(player.kills) || !reader.ReadI32(player.deaths) ||
             !reader.ReadI32(player.assists) || !reader.ReadF32(player.castle_energy) ||
-            !reader.ReadBool(player.alive) || !reader.ReadI32(player.facing) ||
+            !reader.ReadBool(player.alive) || !reader.ReadBool(player.riding_band) ||
+            !reader.ReadU8(player.opponent_opacity) || !reader.ReadI32(player.facing) ||
             !reader.ReadI32(player.action_state) || !reader.ReadF32(player.melee_active_remaining) ||
-            !reader.ReadF32(player.melee_cooldown_remaining) || !reader.ReadBool(player.rune_placing_mode) ||
+            !reader.ReadF32(player.melee_cooldown_remaining) ||
+            !reader.ReadCastleSkills(player.weapon_mastery, player.stat_upgrades) ||
+            !reader.ReadF32(player.mastery_charge_seconds) ||
+            !reader.ReadF32(player.mastery_cooldown_remaining) ||
+            !reader.ReadF32(player.mastery_cooldown_total)) return std::nullopt;
+        uint8_t strike = 0;
+        if (!reader.ReadU8(strike) || strike > static_cast<uint8_t>(MasteryAction::WideSwing)) return std::nullopt;
+        player.mastery_strike = static_cast<MasteryAction>(strike);
+        if (player.mastery_strike == MasteryAction::SwordDash &&
+            (!reader.ReadF32(player.dash_start_x) || !reader.ReadF32(player.dash_start_y) ||
+             !reader.ReadF32(player.dash_end_x) || !reader.ReadF32(player.dash_end_y))) return std::nullopt;
+        if (!reader.ReadI32(player.last_inventory_sync_seq) || !reader.ReadBool(player.rune_placing_mode) ||
             !reader.ReadI32(player.selected_rune_slot) || !reader.ReadI32(player.selected_rune_type)) {
             return std::nullopt;
         }
@@ -1079,6 +1280,7 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         if (!reader.ReadI32(object.id) || !reader.ReadI32(object.owner_player_id) ||
             !reader.ReadI32(object.owner_team) || !reader.ReadString(object.prototype_id) || !reader.ReadI32(object.cell_x) ||
             !reader.ReadI32(object.cell_y) || !reader.ReadI32(object.object_type) || !reader.ReadI32(object.hp) ||
+            (object.object_type == static_cast<int>(ObjectType::Unit) && !reader.ReadF32(object.stunned_until)) ||
             !reader.ReadI32(object.state) || !reader.ReadF32(object.state_time) ||
             !reader.ReadF32(object.death_duration) || !reader.ReadBool(object.collision_enabled) ||
             !reader.ReadBool(object.alive)) {
@@ -1192,6 +1394,8 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             !reader.ReadF32(hook.latch_point_x) || !reader.ReadF32(hook.latch_point_y) ||
             !reader.ReadF32(hook.pull_destination_x) || !reader.ReadF32(hook.pull_destination_y) ||
             !reader.ReadI32(hook.phase) || !reader.ReadI32(hook.latch_target_type) ||
+            !reader.ReadI32(hook.mode) ||
+            !reader.ReadF32(hook.pull_distance_remaining) ||
             !reader.ReadI32(hook.latch_target_id) || !reader.ReadI32(hook.latch_cell_x) ||
             !reader.ReadI32(hook.latch_cell_y) || !reader.ReadBool(hook.latched) ||
             !reader.ReadF32(hook.animation_time) || !reader.ReadF32(hook.pull_elapsed_seconds) ||
@@ -1298,6 +1502,20 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         int32_t id = 0;
         if (!reader.ReadI32(id)) return std::nullopt;
         out.removed_grappling_hook_ids.push_back(id);
+    }
+    uint16_t removed_bands = 0;
+    if (!reader.ReadU16(removed_bands)) return std::nullopt;
+    for (uint16_t i = 0; i < removed_bands; ++i) {
+        int32_t id;
+        if (!reader.ReadI32(id)) return std::nullopt;
+        out.removed_rolling_band_ids.push_back(id);
+    }
+    uint16_t removed_orbs = 0;
+    if (!reader.ReadU16(removed_orbs)) return std::nullopt;
+    for (uint16_t i = 0; i < removed_orbs; ++i) {
+        int32_t id;
+        if (!reader.ReadI32(id)) return std::nullopt;
+        out.removed_staff_orb_ids.push_back(id);
     }
 
     if (!reader.End()) return std::nullopt;

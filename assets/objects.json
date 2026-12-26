@@ -20,8 +20,10 @@
         "hp": 50,
         "on_destroy": {
           "drops": [
-            { "object_id": "sword_item", "chance": 0.3, "min": 1, "max": 1 },
-            { "object_id": "hammer_item", "chance": 0.3, "min": 1, "max": 1 },
+            { "object_id": "sword_item", "chance": 0.15, "min": 1, "max": 1 },
+            { "object_id": "hammer_item", "chance": 0.15, "min": 1, "max": 1 },
+            { "object_id": "tide_hook_item", "chance": 0.15, "min": 1, "max": 1 },
+            { "object_id": "staff_item", "chance": 0.15, "min": 1, "max": 1 },
             { "object_id": "health_small", "chance": 0.25, "min": 1, "max": 1 },
             { "object_id": "mana_small", "chance": 0.25, "min": 1, "max": 1 }
           ]
@@ -38,6 +40,22 @@
       "sprite": { "sheet": "base32", "idle": "tile_grass" },
       "walkable": true,
       "stops_projectiles": false
+    },
+    "tall_grass_broadleaf": {
+      "editor_group": "Tall grass",
+      "editor_name": "Broadleaf",
+      "type": "Terrain",
+      "map_key": [93, 112, 42],
+      "terrain_tile": "tile_grass",
+      "sprite": { "sheet": "base32", "idle": "tall_grass_broadleaf" }
+    },
+    "tall_grass_fineblade": {
+      "editor_group": "Tall grass",
+      "editor_name": "Fineblade",
+      "type": "Terrain",
+      "map_key": [117, 129, 49],
+      "terrain_tile": "tile_grass",
+      "sprite": { "sheet": "base32", "idle": "tall_grass_fineblade" }
     },
     "water": {
       "editor_group": "Terrain",
@@ -400,8 +418,10 @@
       "destructible": {
         "on_destroy": {
           "drops": [
-            { "object_id": "sword_item", "chance": 0.5, "min": 1, "max": 1 },
-            { "object_id": "hammer_item", "chance": 0.5, "min": 1, "max": 1 }
+            { "object_id": "sword_item", "chance": 0.25, "min": 1, "max": 1 },
+            { "object_id": "hammer_item", "chance": 0.25, "min": 1, "max": 1 },
+            { "object_id": "tide_hook_item", "chance": 0.25, "min": 1, "max": 1 },
+            { "object_id": "staff_item", "chance": 0.25, "min": 1, "max": 1 }
           ]
         }
       }
@@ -460,13 +480,21 @@
       "walkable": true,
       "stops_projectiles": false
     },
-    "hot-earth-emitter(fire)": {
-      "type": "Decoration",
-      "sprite": { "sheet": "base32", "born": "fire_emitter_born", "idle": "fire_emitter_idle", "death": "fire_emitter_death" },
-      "flat": true,
+    "mana_crystal": {
+      "type": "Unit",
+      "map_key": null,
+      "masked_occluder": true,
+      "sprite": {
+        "sheet": "tall32x64",
+        "idle": "mana_crystal_idle",
+        "born": "mana_crystal_born",
+        "death": "mana_crystal_death"
+      },
+      "walkable": false,
+      "stops_projectiles": true,
       "casts_shadow": false,
-      "walkable": true,
-      "stops_projectiles": false
+      "collision_box": { "x": 3, "y": 38, "w": 26, "h": 20 },
+      "unit": { "hp": 300 }
     },
     "fire_flower": {
       "type": "Unit",
@@ -512,6 +540,20 @@
       "walkable": true,
       "stops_projectiles": false
     },
+    "tide_hook_item": {
+      "type": "Consumable",
+      "map_key": null,
+      "sprite": { "sheet": "base32", "idle": "tide_hook_item_drop", "shadow": "shadow_general" },
+      "walkable": true,
+      "stops_projectiles": false
+    },
+    "staff_item": {
+      "type": "Consumable",
+      "map_key": null,
+      "sprite": { "sheet": "base32", "idle": "staff_item_drop", "shadow": "shadow_general" },
+      "walkable": true,
+      "stops_projectiles": false
+    },
     "hammer_item": {
       "type": "Consumable",
       "map_key": null,
@@ -520,6 +562,7 @@
       "stops_projectiles": false
     },
     "grappling_hook_item": {
+      "editor_name": "Grappling Chain",
       "type": "Consumable",
       "map_key": null,
       "sprite": { "sheet": "base32", "idle": "ghook_item_drop", "shadow": "shadow_general" },

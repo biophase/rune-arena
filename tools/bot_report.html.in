@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Castle loadout trials · OGAN</title>
+<style>
+:root {color-scheme:dark;--base:#0d1620;--card:#152230;--line:#2b3c4c;--fg:#f4f3ec;
+       --muted:#aec1cf;--gold:#ffce72;--up:#72ddc1;--down:#ffa092;--soft:#253746}
+* {box-sizing:border-box}
+body {margin:0;background:var(--base);color:var(--fg);font:15px/1.5 system-ui,sans-serif;
+      font-variant-numeric:tabular-nums}
+main {max-width:1220px;margin:auto;padding:28px 30px 54px}
+header,.bar,.fields,.summary,nav {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header {justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:18px}
+header img {width:92px;image-rendering:pixelated}
+header .bar span {color:var(--gold);font-size:12px;letter-spacing:1.6px;font-weight:650}
+h1,h2,p {margin:0}
+h1 {font-size:clamp(26px,4vw,36px);line-height:1.2;letter-spacing:-.7px;margin:22px 0 7px}
+h2 {font-size:18px;font-weight:640}
+p,small,header,label,summary,.quiet {color:var(--muted)}
+p {max-width:90ch}
+header,small,label,summary,.note {font-size:13px}
+button,select {border:1px solid var(--line);border-radius:6px;color:var(--fg);font:inherit;
+               cursor:pointer;padding:9px 13px;background:var(--card)}
+button:hover,select:hover {background:var(--soft)}
+:focus-visible {outline:2px solid var(--gold);outline-offset:3px}
+nav {margin:22px 0 15px;gap:6px}
+nav button {font-size:14px;font-weight:600}
+nav button[aria-pressed=true] {border-color:var(--gold);background:var(--gold);color:#18202a}
+nav button:disabled {opacity:.45;cursor:default}
+.fields {gap:10px;align-items:end}
+.fields label {flex:1 1 124px}
+.fields label.ref {flex-grow:1.55;flex-basis:218px}
+#metric,#core {display:inline-block;width:auto;margin:0 0 0 7px;padding:4px 8px}
+select {display:block;width:100%;margin-top:5px;font-size:14px;padding:8px;color:var(--fg)}
+summary {cursor:pointer;padding:12px 0;width:fit-content}
+details[open] {padding-bottom:12px}
+#filters {margin:10px 0 0}
+#filters label:has(select:disabled) {opacity:.55}
+#filters button {font-size:13px}
+.summary {margin:15px 0 20px;align-items:stretch;gap:12px}
+.stat,.panel {border:1px solid var(--line);border-radius:10px;background:var(--card)}
+.stat {padding:15px 19px;flex:1 1 190px}
+.stat small {display:block}
+.stat strong {display:block;font-size:26px;font-weight:620;letter-spacing:-.6px;margin:3px 0}
+.stat:first-child {flex-grow:1.5}
+.stat:first-child strong {color:var(--gold)}
+.stat:first-child small:first-child {color:var(--fg)}
+.bar {justify-content:space-between;align-items:baseline;margin:20px 0 10px}
+.note {font-size:13px;margin:11px 0 15px}
+.panel {overflow:auto}
+table {border-collapse:collapse;width:100%;text-align:right;font-size:14px;white-space:nowrap}
+th,td {padding:11px 16px}
+td {border-top:1px solid var(--line)}
+th {color:var(--muted);background:#111e2a;font-weight:550;font-size:13px}
+th:first-child,td:first-child {text-align:left}
+tbody tr:hover {background:#1b2c3b}
+tbody tr.focus {background:#1e3445;box-shadow:inset 3px 0 #83b7e5}
+tbody tr.selected {background:#28333b;box-shadow:inset 3px 0 var(--gold)}
+tr.selected .pin {color:var(--gold)}
+.pin {text-align:left;border:0;background:none;font-weight:590;font-size:14px;padding:0 2px}
+.pin:hover {background:none;text-decoration:underline;text-underline-offset:3px}
+.skills {display:inline-flex;gap:3px;vertical-align:middle;margin-right:8px}
+.skills span {display:inline-block;font:700 12px/21px ui-monospace,monospace;text-align:center;
+             color:var(--color);background:color-mix(in srgb,var(--color) 13%,transparent);
+             min-width:21px;border-radius:4px}
+.score {display:flex;align-items:center;justify-content:flex-end;gap:12px}
+.fill {background:#354757;position:relative;width:clamp(72px,11vw,155px);height:8px;border-radius:3px}
+.fill:after {content:"";position:absolute;left:50%;top:-3px;height:14px;width:1px;background:#d1dce7}
+.fill b {display:block;height:100%;background:#83b7e5;border-radius:3px}
+.selected .fill b {background:var(--gold)}
+.score strong {min-width:52px;font-weight:620}
+.up {color:var(--up)} .down {color:var(--down)}
+#warning {color:var(--gold)}
+footer {margin-top:26px;border-top:1px solid var(--line);padding-top:12px}
+footer p {font-size:14px;margin:7px 0;max-width:100ch}
+footer summary {font-weight:600;font-size:14px;color:var(--fg)}
+#modeTable {margin-top:22px}
+@media (max-width:740px) {
+ main {padding:18px 14px} header {gap:7px}
+ .stat:first-child {flex-basis:100%} .stat {padding:12px;flex:1 1 34%}
+ td,th {padding:10px} nav button {flex-grow:1;padding:8px}
+ .skills {display:none} .summary {gap:8px} .stat strong {font-size:22px}
+ header .bar {gap:8px} header img {width:68px}
+}
+</style>
+<main>
+<header>
+ <div class="bar"><img src="data:image/png;base64,__LOGO__" alt="OGAN"><span>BOT LAB</span></div>
+ <span id="run"></span>
+</header>
+<h1>Castle loadout trials</h1>
+<p>What changes when one wizard buys a different skill? Each trial replays the same match and changes that wizard’s purchases at one tier.</p>
+<nav aria-label="Castle shopping tier">
+ <button data-tier="1">Opening · 1 point</button>
+ <button data-tier="2">Midgame · 2 points</button>
+ <button data-tier="3">Late game · 3 points</button>
+</nav>
+<div class="fields">
+ <label>Mode<select id="mode"></select></label>
+ <label>Team size<select id="size"></select></label>
+ <label>Map<select id="arena"></select></label>
+ <label class="ref">Test loadout<select id="pick"></select></label>
+ <label class="ref">Compare with<select id="ref"></select></label>
+</div>
+<details>
+ <summary>Filter by personality and shop conditions</summary>
+ <div class="fields" id="filters">
+  <label>Personality<select id="player"></select></label>
+  <label>Natural opener<select id="starter"></select></label>
+  <label id="priorLabel" hidden>Previous loadout<select id="prior"></select></label>
+  <label>Weapon at purchase<select id="weapon"></select></label>
+  <label>Team at purchase<select id="lead"></select></label>
+  <label>Purchase time<select id="clock"></select></label>
+  <button id="reset">Reset filters</button>
+ </div>
+</details>
+<div id="summary" class="summary" aria-live="polite"></div>
+<p class="note" id="warning"></p>
+<div class="bar">
+ <h2>Team results</h2>
+ <label id="coreLabel" hidden>Hold fixed<select id="core"></select></label>
+ <label>Rank by<select id="metric"><option value="win">Win rate</option><option value="score">Team score</option></select></label>
+</div>
+<div class="panel" tabindex="0" role="region" aria-label="Loadout results">
+ <table>
+  <thead><tr><th>Loadout</th><th id="primary">Team score</th><th>Change</th><th>95% interval</th><th id="secondary">Win rate</th><th>Wins / draws / losses</th></tr></thead>
+  <tbody id="results"></tbody>
+ </table>
+</div>
+<p class="note">A win scores 1, a draw ½ and a loss 0. Click a name to test it against the gold row. Changes are in percentage points (pp). The white mark is 50%. Win rate counts outright wins only.</p>
+<section id="modeTable">
+ <div class="bar"><h2 id="comparison">Across modes</h2><small id="paired"></small></div>
+ <div class="panel" tabindex="0" role="region" aria-label="Breakdown by mode">
+  <table>
+   <thead><tr><th>Mode</th><th>Eligible</th><th>Change</th><th>95% interval</th><th>Better</th><th>Same</th><th>Worse</th></tr></thead>
+   <tbody id="modes"></tbody>
+  </table>
+ </div>
+</section>
+<section id="sensitivity" hidden>
+ <div class="bar"><h2>Water relative to Fire</h2><small id="selection"></small></div>
+ <p class="note" id="rule"></p>
+ <div class="panel" tabindex="0" role="region" aria-label="Opening comparison across rule sets">
+  <table>
+   <thead><tr><th>Rules</th><th>Fire</th><th>Water</th><th>Water minus Fire</th><th>95% interval</th></tr></thead>
+   <tbody id="versions"></tbody>
+  </table>
+ </div>
+ <p class="note">Each row compares the two opening runes on the same fixtures. A negative shift means Water lost ground relative to Fire. Both teams play under the same rules in each run.</p>
+</section>
+<footer>
+ <details open>
+  <summary>How to read these trials</summary>
+  <p id="method"></p>
+  <p><b>Adaptive</b> follows the trained bot throughout. A fixed loadout starts at that tier’s first real castle visit and stays fixed while that tier is current. The next tier returns to adaptive shopping. Use <b>Hold fixed</b> to see every loadout containing one skill or to compare the last point with two skills held constant. This only filters the choices in the table. At level 3, <b>Previous loadout</b> selects wizards who actually arrived with those skills. Pick the same pair in both controls to compare spending the last point without exchanging anything. Purchase time is measured from the start of the match. A wizard can skip a tier. The catch-up or closing situations in each tier can differ, so compare rows within a tier.</p>
+  <p><b>Coverage</b> counts natural controls matching the selected map, mode, size, personality and opener. Weapon and score filters narrow the eligible shop visits. A lead means more castle energy in Castle Charge, or more kills elsewhere. “Within one score” means a gap of at most 100 energy or one kill. Filters always use information available before the purchase.</p>
+  <p>Fire and Water are the opening runes. Earth, Arcane, Health (+30 HP) and Mana (+15) unlock at level 2. Weapon Mastery is legal immediately and requires a sword, hammer or Tide Hook for a special. Equipping only upgrades leaves a wizard without a basic rune.</p>
+  <p><b>Uncertainty</b> estimates how far the paired result might move on fresh seeds. The 95% intervals group the paired differences by seed, keeping both colors together. A dash means no estimate. The intervals cover one comparison at a time. Treat small samples, close rankings and results found by searching many filters as exploratory. Bot behavior and map mix can change the results.</p>
+ </details>
+</footer>
+</main>
+<script id="data" type="application/json">__TRIAL_DATA__</script>
+<script>
+"use strict";
+const d=JSON.parse(document.getElementById("data").textContent);
+const el=id=>document.getElementById(id);
+const fmt=x=>x.toLocaleString("en-US");
+const pct=x=>(x*100).toFixed(1)+"%";
+const pp=x=>(x>=.0005?"+":"")+(Math.abs(x)<.0005?0:x*100).toFixed(1);
+const name=k=>k==="auto"?"Adaptive":[...k].map(c=>d.skills[c]).join(" + ");
+const modeNames={castle:"Castle Charge",kills:"Most Kills",best:"First to "+d.target_kills};
+const colors={F:"#ffa786",W:"#83d4ff",E:"#b3d68c",A:"#d6b1ff",H:"#ff94a0",M:"#81b8fb",K:"#ffcf64"};
+const points={L:0,D:.5,W:1,U:.5}, winsOnly={L:0,D:0,W:1,U:0};
+const all=d.cases[1];
+const previous=d.previous&&new Map(all.map((row,i)=>[row,d.previous[i]]));
+const modes=[...new Set(all.map(c=>c[2]))];
+const weapons={compatible:"Mastery weapon",sword_item:"Sword",hammer_item:"Hammer",tide_hook_item:"Tide Hook",staff_item:"Staff",none:"Unarmed"};
+const empty="—";
+let tier=1;
+function options(id,values,text,first){
+  const node=el(id);
+  node.replaceChildren();
+  if(first) node.add(new Option(first,""));
+  for(const key of values) node.add(new Option(text(key),key));
+}
+function selected(id,value){return !el(id).value||el(id).value===String(value)}
+function visible(c,ignoreMode=false){
+  return (ignoreMode||selected("mode",c[2]))&&selected("size",c[3])&&selected("arena",c[4])
+      &&selected("player",c[5])&&selected("starter",c[6]);
+}
+function eligible(c,ignoreMode=false){
+  return visible(c,ignoreMode)&&(tier===1||(selected("clock",c[9]<120?"early":c[9]<240?"mid":"late")&&
+         (el("weapon").value==="compatible"?d.special_weapons.includes(c[8]):selected("weapon",c[8]||"none"))&&
+         selected("prior",c[11])&&
+         (el("lead").value==="close"?Math.abs(c[10])<=(c[2]==="castle"?100:1):
+          selected("lead",c[10]>0?"ahead":c[10]<0?"behind":"tied"))));
+}
+function paired(rows,differenceFor){
+  let better=0,worse=0;
+  let sum=0;
+  const clusters=new Map();
+  for(const c of rows){
+    const diff=differenceFor(c);
+    better+=diff>0;worse+=diff<0;sum+=diff;
+    let group=clusters.get(c[0]);
+    if(!group){group=[0,0];clusters.set(c[0],group)}
+    group[0]+=diff;group[1]++;
+  }
+  const n=rows.length, g=clusters.size, change=sum/n;
+  let sq=0;
+  for(const [a,count] of clusters.values()) sq+=(a-count*change)**2;
+  const radius=g>1?1.959963985*Math.sqrt(g/(g-1)*sq)/n:0;
+  return {n,g,change,better,worse,interval:radius<1e-10?empty:pp(change-radius)+" to "+pp(change+radius)};
+}
+function result(rows,j,base){
+  const metric=el("metric").value==="win"?winsOnly:points;
+  let wins=0,draws=0,unfinished=0;
+  const contrast=paired(rows,c=>{
+    const value=points[c[12][j]];
+    wins+=value===1;draws+=value===.5;unfinished+=c[12][j]==="U";
+    return metric[c[12][j]]-metric[c[12][base]];
+  });
+  const n=rows.length,score=(wins+draws*.5)/n,rate=wins/n;
+  return {...contrast,j,wins,draws,unfinished,primary:metric===points?score:rate,secondary:metric===points?rate:score};
+}
+function stats(label,value,detail){
+  return '<div class="stat"><small>'+label+'</small><strong>'+value+'</strong><small>'+detail+'</small></div>';
+}
+function difference(x){
+  const cls=x.interval===empty?"quiet":x.change>0?"up":"down";
+  return '<td class="'+cls+'">'+pp(x.change)+' pp</td><td class="quiet">'+x.interval+'</td>';
+}
+function rules(rows){
+  el("sensitivity").hidden=!previous||tier!==1||!rows.length;
+  if(el("sensitivity").hidden)return;
+  const metric=el("metric").value==="win"?winsOnly:points;
+  el("selection").textContent=el("metric").selectedOptions[0].text+" · "+fmt(rows.length)+" paired openings";
+  el("rule").textContent=d.note;
+  el("versions").replaceChildren();
+  function add(label,sample,fire,water){
+    let f=0,w=0;
+    const gap=c=>metric[sample(c)[water]]-metric[sample(c)[fire]];
+    for(const c of rows){ f+=metric[sample(c)[fire]];w+=metric[sample(c)[water]]; }
+    el("versions").insertRow().innerHTML="<td>"+label+"</td><td>"+pct(f/rows.length)+"</td><td>"+
+      pct(w/rows.length)+"</td>"+difference(paired(rows,gap));
+    return gap;
+  }
+  const old=add("Reference",c=>previous.get(c),0,1);
+  const now=add("Current",c=>c[12],d.keys[1].indexOf("F"),d.keys[1].indexOf("W"));
+  el("versions").insertRow().innerHTML='<td colspan="3">Shift in the gap</td>'+difference(paired(rows,c=>now(c)-old(c)));
+}
+function render(){
+  const controls=all.filter(c=>visible(c)).length;
+  const rows=d.cases[tier].filter(c=>eligible(c)), n=rows.length;
+  const keys=d.keys[tier], base=keys.indexOf(el("ref").value);
+  rules(rows);
+  el("modeTable").hidden=true;
+  el("results").replaceChildren();
+  if(!n){
+    el("summary").textContent="No eligible purchases. Try a broader filter.";
+    el("warning").textContent="";
+    return;
+  }
+  const win=el("metric").value==="win";
+  el("primary").textContent=win?"Win rate":"Team score";
+  el("secondary").textContent=win?"Team score":"Win rate";
+  const table=shownKeys().map(key=>result(rows,keys.indexOf(key),base)).sort((a,b)=>b.primary-a.primary);
+  const focus=table.find(x=>keys[x.j]===el("pick").value&&x.j!==base);
+  const seconds=rows.map(c=>c[9]).sort((a,b)=>a-b);
+  const t=(seconds[Math.floor((n-1)/2)]+seconds[Math.floor(n/2)])/2;
+  const median=t<1?"At spawn":Math.round(t)+" s";
+  const extra=focus?stats(name(keys[focus.j])+" vs "+name(keys[base]),pp(focus.change)+" pp",
+    fmt(focus.better)+" better · "+fmt(focus.worse)+" worse · "+fmt(n-focus.better-focus.worse)+" unchanged"):"";
+  el("summary").innerHTML=extra+
+    stats("Eligible purchases",fmt(n)+" / "+fmt(controls),pct(n/controls)+" of natural controls")+
+    stats("Median purchase",median,fmt(table[0].g)+(table[0].g===1?" distinct seed":" distinct seeds"));
+  el("warning").textContent=table[0].g<100?"Small sample. Ranking and interval estimates may be unstable.":"";
+  if(table.some(x=>x.unfinished))
+    el("warning").textContent+=" * Unfinished kill races count as draws. The number in parentheses is included in the draw total.";
+  for(const x of table){
+    const key=keys[x.j], row=el("results").insertRow();
+    const badges=key==="auto"?"":[...key].map(k=>'<span style="--color:'+colors[k]+'">'+k+'</span>').join("");
+    const current=x.j===base;
+    if(current)row.className="selected";
+    else if(x===focus)row.className="focus";
+    row.innerHTML='<td><button class="pin" aria-pressed="'+(x===focus)+'"><span class="skills" aria-hidden="true">'+badges+
+      '</span>'+name(key)+'</button></td><td><div class="score"><div class="fill"><b style="width:'+pct(x.primary)+
+      '"></b></div><strong>'+pct(x.primary)+'</strong></div></td>'+
+      (current?'<td class="quiet">Reference</td><td>'+empty+'</td>':difference(x))+
+      '<td>'+pct(x.secondary)+'</td><td class="quiet">'+[x.wins,x.draws,n-x.wins-x.draws].map(fmt).join(" / ")+
+      (x.unfinished?" ("+fmt(x.unfinished)+"*)":"")+'</td>';
+    row.querySelector("button").onclick=()=>{
+      if(current)el("ref").value=el("pick").value;
+      el("pick").value=key;
+      render();
+      el("results").querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    };
+  }
+  if(!focus||modes.length===1)return;
+  el("modeTable").hidden=false;
+  el("comparison").textContent=name(keys[focus.j])+" vs "+name(keys[base])+" by mode";
+  el("paired").textContent="Same filters, broken down by mode";
+  el("modes").replaceChildren();
+  const broad=d.cases[tier].filter(c=>eligible(c,true));
+  for(const mode of modes){
+    const subset=broad.filter(c=>c[2]===mode);
+    if(!subset.length)continue;
+    const x=result(subset,focus.j,base);
+    el("modes").insertRow().innerHTML="<td>"+modeNames[mode]+"</td><td>"+fmt(x.n)+"</td>"+
+       difference(x)+"<td>"+fmt(x.better)+"</td><td>"+fmt(x.n-x.better-x.worse)+"</td><td>"+fmt(x.worse)+"</td>";
+  }
+}
+function shownKeys(){
+  const core=el("core").value;
+  return core?d.keys[tier].filter(k=>k!=="auto"&&[...core].every(c=>k.includes(c))):d.keys[tier];
+}
+function setChoices(){
+  const keys=shownKeys();
+  options("ref",keys,name);
+  options("pick",keys,name);
+  if(tier===1&&keys.includes("F"))el("ref").value="F";
+  const preferred=["","W","FH","FWH"][tier];
+  el("pick").value=keys.includes(preferred)&&preferred!==el("ref").value?preferred:keys.find(k=>k!==el("ref").value)||"auto";
+  render();
+}
+function setTier(value){
+  tier=value;
+  for(const button of document.querySelectorAll("nav button"))button.setAttribute("aria-pressed",Number(button.dataset.tier)===tier);
+  // List only cores with at least two alternatives, even in a partial study.
+  const counts=new Map();
+  if(tier===3){
+    for(const key of d.keys[tier].slice(1))for(const skill of key)
+      counts.set(skill,(counts.get(skill)||0)+1);
+  }
+  for(const key of d.keys[tier].slice(1))for(const skill of key){
+    const core=key.replace(skill,"");
+    if(core)counts.set(core,(counts.get(core)||0)+1);
+  }
+  const cores=[...counts.keys()].filter(k=>counts.get(k)>1);
+  el("coreLabel").hidden=!cores.length;
+  el("priorLabel").hidden=tier!==3;
+  el("prior").value="";
+  options("core",cores,name,"No fixed skills");
+  for(const key of ["weapon","lead","clock"]){
+    el(key).disabled=tier===1;
+    if(tier===1)el(key).value="";
+  }
+  setChoices();
+}
+el("run").textContent=fmt(d.simulations)+" simulations · "+fmt(all.length)+" controls · "+(d.zone?"Zone on in kill modes":"Zone off");
+el("method").textContent="Each seed is played in both colors with "+d.difficulty+" bots. "+
+  (modes.some(m=>m!=="best")?"Timed matches last up to "+d.seconds+" seconds. ":"")+
+  (modes.includes("best")?"The race to "+d.target_kills+" kills has a simulation cap of "+d.best_limit+" seconds. ":"")+
+  (d.zone?"The shrinking zone is enabled in kill modes.":"The shrinking zone is off.")+" Seed series starts at "+d.seed+".";
+const unique=i=>[...new Set(all.map(c=>c[i]))].sort();
+options("mode",modes,k=>modeNames[k],"All modes");
+options("size",unique(3),k=>k+"v"+k,"All sizes");
+options("arena",unique(4),k=>k.replaceAll("_"," "),"All maps");
+options("player",unique(5),k=>k,"All personalities");
+options("starter",unique(6),name,"All openers");
+options("prior",[...new Set((d.cases[3]||[]).map(c=>c[11]))].sort(),name,"Any loadout");
+options("weapon",Object.keys(weapons),k=>weapons[k],"All weapons");
+options("clock",["early","mid","late"],k=>({early:"Under 2 min",mid:"2 to <4 min",late:"4 min or later"})[k],"Any time");
+options("lead",["ahead","tied","behind","close"],k=>k==="close"?"Within one score":k,"Any score");
+for(const button of document.querySelectorAll("nav button")){
+  button.disabled=!d.cases[button.dataset.tier]||d.keys[button.dataset.tier].length===1;
+  button.onclick=()=>setTier(Number(button.dataset.tier));
+}
+el("reset").onclick=()=>{for(const node of document.querySelectorAll("select"))node.selectedIndex=0;setTier(tier)};
+for(const node of document.querySelectorAll("select"))node.onchange=()=>{
+  if(node.id==="core"){setChoices();return}
+  if(el("pick").value===el("ref").value){
+    const other=el(node.id==="pick"?"ref":"pick");
+    other.value=shownKeys().find(k=>k!==node.value)||"auto";
+  }
+  render();
+};
+setTier(Number(document.querySelector("nav button:enabled")?.dataset.tier||1));
+</script>
+</html>

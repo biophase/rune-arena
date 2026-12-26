@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <vector>
 #include <raylib.h>
 
@@ -35,5 +36,6 @@ struct HealingField {
     bool CanHeal(int player_id, int team, float now) const;
     bool Contains(Vector2 position, float tile) const;
     void GeneratePillars(float tile);
+    bool UsesTeamColor(std::size_t index, float age) const;
     void DrawGlow(float tile, float age) const;
 };

@@ -1,5 +1,6 @@
 #include "assets/sprite_metadata.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <exception>
@@ -11,6 +12,27 @@
 #include <nlohmann/json.hpp>
 
 namespace {
+
+// Weight the actual border ink by opacity and chroma. Transparent pixels,
+// white glints and dark outlines shouldn't shift the element's hue.
+Color SampleBorder(const Image& image, Rectangle frame) {
+    Vector3 sum{};
+    float total = 0;
+    for (int y = int(frame.y); y < frame.y + frame.height; ++y) {
+        for (int x = int(frame.x); x < frame.x + frame.width; ++x) {
+            const auto ink = GetImageColor(image, x, y);
+            const float chroma = std::max({ink.r, ink.g, ink.b}) - std::min({ink.r, ink.g, ink.b});
+            const float weight = (ink.a / 255.f) * chroma * chroma;
+            sum.x += weight * ink.r;
+            sum.y += weight * ink.g;
+            sum.z += weight * ink.b;
+            total += weight;
+        }
+    }
+    if (total == 0) return WHITE;
+    const auto channel = [total](float v) { return static_cast<unsigned char>(std::round(v / total)); };
+    return {channel(sum.x), channel(sum.y), channel(sum.z), 255};
+}
 
 // Pack untrimmed Aseprite frames after the authored rows. Keep original UVs
 // intact and center smaller art (e.g. duckweed) without stretching it.
@@ -248,7 +270,7 @@ bool IsIntegerKey(const std::string& key) {
 
 SpriteMetadataLoader::~SpriteMetadataLoader() { Unload(); }
 
-bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_textures) {
+bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_textures, const TeamPalette& palette) {
     Unload();
 
     std::ifstream input(json_path);
@@ -296,12 +318,13 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_
             return false;
         }
 
+        // Use the final atlas, including appended modular rows, for identical UVs.
+        team_textures_.Load(source_image, palette);
         Image mirrored_image = ImageCopy(source_image);
         ImageFlipHorizontal(&mirrored_image);
         mirrored_texture_ = LoadTextureFromImage(mirrored_image);
 
         UnloadImage(mirrored_image);
-        UnloadImage(source_image);
 
         SetTextureFilter(texture_, TEXTURE_FILTER_POINT);
         if (mirrored_texture_.id != 0) {
@@ -318,6 +341,7 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_
     const auto animations_it = json.find("animations");
     if (animations_it == json.end() || !animations_it->is_object()) {
         TraceLog(LOG_ERROR, "Invalid animations section in sprite metadata");
+        UnloadImage(source_image);
         Unload();
         return false;
     }
@@ -331,6 +355,10 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_
                 ParseFrameData(facing_it.value(), cell_width_, cell_height_, num_columns_, num_rows,
                                animation_it.key().c_str(), facing_it.key().c_str(), facing_data);
                 if (facing_data.HasAnyFrames()) {
+                    if (source_image.data && facing_it.key() == "default" && !facing_data.frames.empty() &&
+                        animation_it.key().find("_rune_border") != std::string::npos) {
+                        animation_data.border_color = SampleBorder(source_image, facing_data.frames.front());
+                    }
                     animation_data.facings[facing_it.key()] = facing_data;
                 }
             }
@@ -399,11 +427,13 @@ bool SpriteMetadataLoader::LoadFromFile(const std::string& json_path, bool load_
         }
     }
 
+    UnloadImage(source_image);
     loaded_ = load_textures;
     return true;
 }
 
 void SpriteMetadataLoader::Unload() {
+    team_textures_.Unload();
     if (texture_.id != 0) {
         UnloadTexture(texture_);
         texture_ = {};
@@ -418,6 +448,11 @@ void SpriteMetadataLoader::Unload() {
 }
 
 bool SpriteMetadataLoader::IsLoaded() const { return loaded_; }
+
+Color SpriteMetadataLoader::RuneBorderColor(const std::string& animation_name) const {
+    const auto it = animations_.find(animation_name);
+    return it == animations_.end() ? WHITE : it->second.border_color;
+}
 
 const Texture2D& SpriteMetadataLoader::GetTexture(bool use_mirrored) const {
     if (use_mirrored && mirrored_texture_.id != 0) {

@@ -26,9 +26,11 @@ set(MAP_SOURCES
     src/assets/modular_character_asset.cpp
     src/assets/objects_database.cpp
     src/assets/sprite_metadata.cpp
+    src/assets/team_palette.cpp
     src/gameplay/loot_tables.cpp
     src/render/map_water.cpp
     src/render/static_shadows.cpp
+    src/render/tall_grass.cpp
     src/render/water_contacts.cpp
     src/render/water_pipeline.cpp
     src/ui/raygui_impl.cpp
@@ -86,6 +88,27 @@ if(BUILD_TESTING)
     add_executable(bot_tests tests/bot_tests.cpp)
     target_link_libraries(bot_tests PRIVATE rune_arena_core)
     add_test(NAME bot_rules COMMAND bot_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(tide_hook_tests tests/tide_hook_tests.cpp)
+    target_link_libraries(tide_hook_tests PRIVATE rune_arena_core)
+    add_test(NAME tide_hook COMMAND tide_hook_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(mana_crystal_tests tests/mana_crystal_tests.cpp)
+    target_link_libraries(mana_crystal_tests PRIVATE rune_arena_core)
+    add_test(NAME mana_crystal COMMAND mana_crystal_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(breach_tests tests/breach_tests.cpp)
+    target_link_libraries(breach_tests PRIVATE rune_arena_core)
+    add_test(NAME breach COMMAND breach_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(rolling_band_tests tests/rolling_band_tests.cpp)
+    target_link_libraries(rolling_band_tests PRIVATE rune_arena_core)
+    add_test(NAME rolling_band COMMAND rolling_band_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(staff_wave_tests tests/staff_wave_tests.cpp)
+    target_link_libraries(staff_wave_tests PRIVATE rune_arena_core)
+    add_test(NAME staff_wave COMMAND staff_wave_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(castle_skill_tests tests/castle_skill_tests.cpp)
+    target_link_libraries(castle_skill_tests PRIVATE rune_arena_core)
+    add_test(NAME castle_skills COMMAND castle_skill_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(tall_grass_tests tests/tall_grass_tests.cpp)
+    target_link_libraries(tall_grass_tests PRIVATE rune_arena_core)
+    add_test(NAME tall_grass COMMAND tall_grass_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
     find_package(Python3 COMPONENTS Interpreter QUIET)
     if(Python3_Interpreter_FOUND)

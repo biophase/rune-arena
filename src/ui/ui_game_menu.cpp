@@ -1,4 +1,5 @@
 #include "core/game_app.h"
+#include "ui/game_theme.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,21 +15,21 @@ void GameApp::BackFromGameMenu() {
         dragging_volume_ = -1;
         config_manager_.Save(settings_);
     }
-    if (in_game_menu_page_ == InGameMenuPage::Home) {
+    if (game_menu_page_ == GameMenuPage::Home) {
         in_game_menu_open_ = false;
     } else {
-        in_game_menu_page_ = in_game_menu_page_ == InGameMenuPage::Settings ? InGameMenuPage::Home
-                                                                           : InGameMenuPage::Settings;
+        game_menu_page_ = game_menu_page_ == GameMenuPage::Settings ? GameMenuPage::Home
+                                                                           : GameMenuPage::Settings;
     }
 }
 
-void GameApp::RenderInGameMenu() {
-    if (app_screen_ != AppScreen::InMatch || !in_game_menu_open_) {
+void GameApp::RenderGameMenu() {
+    if (app_screen_ == AppScreen::InMatch && !in_game_menu_open_) {
         return;
     }
 
-    using Page = InGameMenuPage;
-    const Page page = in_game_menu_page_;
+    using Page = GameMenuPage;
+    const Page page = game_menu_page_;
     struct Category {
         Page page;
         const char* title;
@@ -42,24 +43,23 @@ void GameApp::RenderInGameMenu() {
         }
     }
 
-    const float width = page == Page::Controls ? 600 : 380;
+    const float width = page == Page::Controls ? 752 : 436;
     const float height = page == Page::Controls ? 456 : (page == Page::Settings ? 364 : 306);
     const float x = std::floor((GetScreenWidth() - width) / 2);
     const float y = std::floor((GetScreenHeight() - height) / 2);
     const float left = x + 24;
     const float inner = width - 48;
-    const Color accent = {149, 206, 247, 255};
+    const Color accent = GameUi::gold;
     const Color muted = {172, 186, 208, 255};
     DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), Color{0, 0, 0, 145});
-    DrawRectangleRec({x, y, width, height}, Color{25, 28, 34, 252});
-    DrawRectangleLinesEx({x, y, width, height}, 1, Color{79, 93, 113, 255});
-    DrawText(title, left, y + 20, 26, RAYWHITE);
+    GameUi::Panel({x, y, width, height}, 2);
+    DrawText(title, left, y + 20, 30, RAYWHITE);
     DrawLine(left, y + 58, left + inner, y + 58, Color{68, 78, 96, 255});
 
     const int old_size = GuiGetStyle(DEFAULT, TEXT_SIZE);
-    GuiSetStyle(DEFAULT, TEXT_SIZE, 16);
+    GuiSetStyle(DEFAULT, TEXT_SIZE, 20);
     const auto button = [&](int row, const char* label) {
-        return GuiButton({left, y + 76 + row * 46, inner, 38}, label);
+        return GameUi::Button({left, y + 76 + row * 46, inner, 38}, label, page == Page::Home && row == 0, 20);
     };
     const auto check = [&](int row, const char* label, bool& value) {
         return GuiCheckBox({left, y + 82 + row * 46, 22, 22}, label, &value);
@@ -71,13 +71,13 @@ void GameApp::RenderInGameMenu() {
     switch (page) {
         case Page::Home:
             if (button(0, "Return to Game")) in_game_menu_open_ = false;
-            if (button(1, "Settings")) in_game_menu_page_ = Page::Settings;
+            if (button(1, "Settings")) game_menu_page_ = Page::Settings;
             if (button(3, "Leave Game")) ReturnToMainMenu();
             break;
         case Page::Settings: {
             int row = 0;
             for (const auto& category : categories) {
-                if (button(row++, category.title)) in_game_menu_page_ = category.page;
+                if (button(row++, category.title)) game_menu_page_ = category.page;
             }
             break;
         }
@@ -93,9 +93,9 @@ void GameApp::RenderInGameMenu() {
                 if (active) {
                     volume = std::round(100 * std::clamp((mouse.x - left) / inner, 0.0f, 1.0f)) / 100;
                 }
-                DrawText(label, left, top, 16, RAYWHITE);
+                DrawText(label, left, top, 20, RAYWHITE);
                 const char* percent = TextFormat("%d%%", static_cast<int>(std::round(volume * 100)));
-                DrawText(percent, left + inner - MeasureText(percent, 16), top, 16, accent);
+                DrawText(percent, left + inner - MeasureText(percent, 20), top, 20, accent);
                 DrawRectangleRec({left, top + 29, inner, 6}, Color{63, 76, 94, 255});
                 DrawRectangleRec({left, top + 29, inner * volume, 6}, accent);
                 DrawRectangleRec({left + inner * volume - 5, top + 23, 10, 18}, active || hover ? WHITE : accent);
@@ -125,12 +125,12 @@ void GameApp::RenderInGameMenu() {
                 save = true;
             }
             if (check(1, "Show FPS", settings_.show_fps)) save = true;
-            DrawText("Frame rate limit", left, y + 177, 16, RAYWHITE);
+            DrawText("Frame rate limit", left, y + 177, 20, RAYWHITE);
             constexpr int rates[] = {30, 60, 90, 120, 144, 240};
             int column = 0;
             for (int rate : rates) {
-                const Rectangle bounds = {left + column++ * 56, y + 202, 52, 32};
-                if (GuiButton(bounds, TextFormat("%d", rate))) {
+                const Rectangle bounds = {left + column++ * 66, y + 202, 58, 32};
+                if (GameUi::Button(bounds, TextFormat("%d", rate))) {
                     settings_.target_fps = rate;
                     SetTargetFPS(rate);
                     save = true;
@@ -150,17 +150,17 @@ void GameApp::RenderInGameMenu() {
         case Page::Controls: {
             for (size_t i = 0; i < kActionRows.size(); ++i) {
                 const auto& action = kActionRows[i];
-                const float col = left + (i / 8) * 286;
+                const float col = left + (i / 8) * 360;
                 const float top = y + 75 + (i % 8) * 36;
-                DrawText(action.label, col, top + 7, 16, RAYWHITE);
+                DrawText(action.label, col, top + 5, 20, RAYWHITE);
                 const bool waiting = rebinding_action_ == static_cast<int>(i);
                 const std::string label = waiting ? "Press key" : BindingToString(controls_bindings_.*action.member);
-                if (GuiButton({col + 150, top, 116, 30}, label.c_str()) && !capturing) {
+                if (GameUi::Button({col + 194, top, 150, 30}, label.c_str()) && !capturing) {
                     rebinding_action_ = static_cast<int>(i);
                 }
             }
             DrawText(capturing ? "Press a key or mouse button. Esc cancels." : "Select a binding to change it.",
-                     left, y + 372, 15, muted);
+                     left, y + 372, 20, muted);
             if (capturing && !pending_escape_pressed_) {
                 // Consume the release so a left-click binding cannot also start another rebind.
                 auto key = PollAnyBindingPressed();
@@ -184,11 +184,11 @@ void GameApp::RenderInGameMenu() {
             }
             if (check(1, "Show Collision Shapes", settings_.show_collision_shapes)) save = true;
             if (check(2, "Show Trail Geometry", settings_.show_trail_geometry)) save = true;
-            DrawText("Trail geometry replaces fire sprites\nwith solid colors.", left, y + 212, 15, muted);
+            DrawText("Show solid colors instead of flames.", left, y + 208, 20, muted);
             break;
     }
     if (page != Page::Home && !dragging && !capturing &&
-        GuiButton({left, y + height - 52, 118, 32}, "Back")) {
+        GameUi::Button({left, y + height - 52, 118, 32}, "Back")) {
         BackFromGameMenu();
     }
     if (save) config_manager_.Save(settings_);

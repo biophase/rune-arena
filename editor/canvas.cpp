@@ -99,7 +99,8 @@ void Window::Load(const fs::path& assets, const std::string& initial) {
     for (auto sheet : {&base_, &tall_, &large_}) {
         Image image = LoadImageFromTexture(sheet->GetTexture());
         for (const auto& asset : objects_.All()) {
-            if (&Sheet(asset.sprite_sheet) != sheet || asset.type == ObjectType::Terrain) continue;
+            if (&Sheet(asset.sprite_sheet) != sheet ||
+                (asset.type == ObjectType::Terrain && asset.tall_grass == GrassSpecies::None)) continue;
             const auto frame = sheet->GetFrame(asset.idle_animation, "default", 0);
             Image crop = ImageFromImage(image, frame);
             auto bounds = GetImageAlphaBorder(crop, 0.05f);
@@ -171,7 +172,7 @@ void Window::Preview(Asset asset, Rectangle box) {
     if (!asset) return;
     if (asset->IsDeepWater()) {
         water_.floor.Preview(Contain(box, tile, tile));
-    } else if (OnTerrainLayer(asset)) {
+    } else if (OnTerrainLayer(asset) && asset->tall_grass == GrassSpecies::None) {
         const auto terrain = asset->terrain_tile;
         DrawTerrain({terrain == TileType::Grass ? 15 : 0, terrain == TileType::StoneTiles ? 15 : 0,
                      terrain == TileType::Water}, Contain(box, tile, tile), 0);
@@ -400,6 +401,13 @@ void Window::RenderScene(float time) {
     if (show_objects_) {
         const Color tint{255,255,255,Constants::kGlobalShadowAlpha};
         for (const auto& shadow : water_.shadows) water_.contacts.DrawShadow(shadow, sample, tint);
+    }
+    if (!grass_.cells.empty()) {
+        tall_grass_.Prepare(grass_, base_, {x0,y0}, {x1,y1}, time,
+                            [&](GridCoord cell) { return board.At(cell).terrain->terrain_tile; });
+        for (const auto& clump : tall_grass_.Clumps()) tall_grass_.Draw(clump);
+    }
+    if (show_objects_) {
         for (bool flat : {true, false}) {
             for (int y = std::max(0, y0); y <= y1; ++y) {
                 for (int x = std::max(0, x0); x <= x1; ++x) {
@@ -437,9 +445,10 @@ void Window::DrawBoard() {
         refresh_at_ = 0;
     }
     const double now = GetTime();
-    if (depth_version_ != doc_->Generation()) {
+    if (terrain_version_ != doc_->Generation()) {
         depth_ = doc_->Data().WaterFloor();
-        depth_version_ = doc_->Generation();
+        grass_ = doc_->Data().TallGrass();
+        terrain_version_ = doc_->Generation();
     }
     const bool refresh = !scene_.id || now >= refresh_at_ || scene_version_ != doc_->Generation() ||
                          !Vector2Equals(camera_.target, rendered_camera_.target) || rendered_camera_.zoom != camera_.zoom ||
@@ -541,6 +550,7 @@ void Window::DrawOverview(Rectangle rect) {
         colors.reserve(board.cells.size());
         for (const auto& cell : board.cells) {
             colors.push_back(cell.terrain->IsDeepWater() ? Color{17, 66, 98, 255} :
+                             cell.terrain->tall_grass != GrassSpecies::None ? Color{80, 95, 37, 255} :
                              cell.terrain->terrain_tile == TileType::Water ? Color{47, 105, 139, 255} :
                              cell.terrain->terrain_tile == TileType::StoneTiles ? Color{155, 150, 131, 255} :
                              Color{142, 154, 77, 255});

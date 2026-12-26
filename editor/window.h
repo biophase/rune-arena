@@ -12,6 +12,7 @@
 #include "document.h"
 #include "render/map_water.h"
 #include "render/static_shadows.h"
+#include "render/tall_grass.h"
 
 namespace editor {
 namespace fs = std::filesystem;
@@ -52,7 +53,9 @@ class Window {
     StaticShadows static_shadows_;
     water::MapWater water_;
     WaterFloorGrid depth_;
-    size_t depth_version_ = 0;
+    TallGrassGrid grass_;
+    TallGrassRenderer tall_grass_;
+    size_t terrain_version_ = 0;
     Vector2 tree_anchor_{};
     std::map<Asset, Rectangle> thumbnails_;
 

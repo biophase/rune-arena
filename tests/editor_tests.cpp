@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -35,7 +36,7 @@ void CatalogAndImport(const ObjectsDatabase& db, const fs::path& root) {
     const auto paths = MapCatalog::List("assets/maps");
     CHECK(std::none_of(paths.begin(), paths.end(), [](const fs::path& p) { return p.stem() == "classic"; }));
     CHECK(std::find(paths.begin(), paths.end(), fs::path("assets/maps/twinlane")) != paths.end());
-    for (const auto& path : {"assets/maps/twinlane", "assets/maps/islands.png", "assets/maps/default.png",
+    for (const auto& path : {"assets/maps/twinlane", "assets/maps/twinlane_grass", "assets/maps/islands.png", "tests/fixtures/default.png",
                              "assets/maps/default_old.png"}) {
         Document doc(db);
         doc.Open(path);
@@ -50,6 +51,7 @@ void CatalogAndImport(const ObjectsDatabase& db, const fs::path& root) {
         CHECK(original.width == after.width && original.height == after.height);
         CHECK(original.loot_overrides.size() == after.loot_overrides.size());
         CHECK(original.tiles == after.tiles && original.spawn_points == after.spawn_points);
+        CHECK(original.tall_grass.cells == after.tall_grass.cells);
         CHECK(original.object_seeds.size() == after.object_seeds.size());
         for (size_t i = 0; i < original.object_seeds.size(); ++i) {
             CHECK(original.object_seeds[i].cell == after.object_seeds[i].cell);
@@ -60,6 +62,46 @@ void CatalogAndImport(const ObjectsDatabase& db, const fs::path& root) {
     for (const auto& bad : {"", ".editing-name", "classic", "Classic", "..", "aux", "test/f", "a\\b", "try."}) {
         CHECK(!Document::CheckName(bad).empty());
     }
+}
+
+void TallGrass(const ObjectsDatabase& db, const fs::path& root) {
+    const auto* broad = db.FindById("tall_grass_broadleaf");
+    const auto* fine = db.FindById("tall_grass_fineblade");
+    SpriteMetadataLoader sheet;
+    CHECK(sheet.LoadFromFile("assets/sprite_sheet.json", false));
+    for (const auto* brush : {broad, fine}) {
+        CHECK(brush && brush->editor_group == "Tall grass" && brush->terrain_tile == TileType::Grass);
+        CHECK(brush->type == ObjectType::Terrain && brush->tall_grass != GrassSpecies::None);
+        int frames = 0;
+        float fps = 0;
+        CHECK(sheet.GetAnimationStats(brush->idle_animation, "default", frames, fps) && frames == 6);
+    }
+
+    Document doc(db);
+    doc.New(8, 8);
+    doc.Paint({3, 3}, broad, false);
+    doc.Paint({4, 3}, fine, false);
+    doc.Commit();
+    CHECK(doc.Data().Corners(3, 3).grass_mask == 15);
+    CHECK(doc.Data().TallGrass().At(3, 3) == GrassSpecies::Broadleaf);
+    CHECK(doc.Data().TallGrass().At(4, 3) == GrassSpecies::Fineblade);
+    doc.Paint({3, 3}, db.FindById("grass"), false);
+    doc.Commit();
+    CHECK(doc.Data().TallGrass().At(3, 3) == GrassSpecies::None);
+    doc.Undo();
+    CHECK(doc.Data().TallGrass().At(3, 3) == GrassSpecies::Broadleaf);
+    doc.Redo();
+    CHECK(doc.Data().TallGrass().At(3, 3) == GrassSpecies::None);
+    doc.Fill({0, 0}, broad);
+    const auto path = root / "meadow";
+    doc.Save(path);
+    MapData map;
+    CHECK(MapLoader{}.Load(path.string(), &db, map));
+    CHECK(map.tall_grass.cells == doc.Data().TallGrass().cells);
+    CHECK(map.tall_grass.At(0, 0) == GrassSpecies::Broadleaf);
+    CHECK(map.tall_grass.At(4, 3) == GrassSpecies::Fineblade);
+    CHECK(map.GetTile({3, 3}) == TileType::Grass && map.object_seeds.empty());
+    CHECK(MapLoader{}.Load("assets/maps/twinlane", &db, map) && map.tall_grass.cells.empty());
 }
 
 void SpawnLayers(const ObjectsDatabase& db, const fs::path& root) {
@@ -158,6 +200,45 @@ void Painting(const ObjectsDatabase& db, const fs::path& root) {
     d.Paint({1, 1}, stone, false);
     d.Save(d.Path());
     CHECK(!d.Dirty());
+}
+
+void SpellAndEquipmentExports() {
+    // These tags play straight through. Keep the game and Aseprite in sync
+    // without imposing that convention on the terrain and facing sequences.
+    SpriteMetadataLoader sprites;
+    CHECK(sprites.LoadFromFile(Constants::kSpriteMetadataPath, false));
+    const auto sheet = nlohmann::json::parse(std::ifstream("assets/sprite_sheet_aseprite.json"));
+    const auto& tags = sheet.at("meta").at("frameTags");
+    const auto check = [&](const std::string& name) {
+        const auto tag = std::find_if(tags.begin(), tags.end(), [&](const auto& t) { return t.at("name") == name; });
+        if (tag == tags.end()) throw std::runtime_error("Missing Aseprite tag " + name);
+        const int first = tag->at("from");
+        int count;
+        float fps;
+        if (!sprites.GetAnimationStats(name, "default", count, fps) || tag->at("to") != first + count - 1 ||
+            tag->at("direction") != "forward") {
+            throw std::runtime_error("Animation range differs from Aseprite for " + name);
+        }
+        for (int i = 0; i < count; ++i) {
+            const auto key = "sprite_sheet " + std::to_string(first + i) + ".aseprite";
+            const auto& frame = sheet.at("frames").at(key);
+            const auto& rect = frame.at("frame");
+            const auto src = sprites.GetFrameByIndex(name, "default", i);
+            if (rect.at("x") != src.x || rect.at("y") != src.y || rect.at("w") != src.width ||
+                rect.at("h") != src.height || (count > 1 && std::abs(frame.at("duration").get<float>() * fps - 1000) > .01f)) {
+                throw std::runtime_error("Sprite position or duration differs for " + name + " at " + key);
+            }
+        }
+    };
+    for (const std::string rune : {"fire", "water", "earth", "arcane", "catalyst"}) {
+        for (const auto* part : {"object", "border", "sparkles"}) check(rune + "_rune_" + part);
+    }
+    for (const auto* tag : {"staff_item", "staff_item_drop", "earth_emitter", "earth_emitter_death",
+                            "arcane_spark", "arcane_shard", "arcane_puff", "tide_hook_item", "tide_hook_item_drop",
+                            "tide_hook_flight", "weapon_mastery", "weapon_mastery_frame", "weapon_mastery_charging",
+                            "weapon_mastery_shine", "heavy_strike_soil", "heavy_strike_grass", "heavy_strike_stone"}) {
+        check(tag);
+    }
 }
 
 void WaterFloorExports() {
@@ -361,11 +442,22 @@ void Drops(const ObjectsDatabase& db, const fs::path& root) {
         CHECK(vase && vase->editor_group == "Vases" && vase->has_map_key);
         CHECK(vase->destructible_hp == 50 && vase->walkable && vase->stops_projectiles);
         CHECK(vase->sprite_sheet == SpriteSheetType::Tall32x64 && vase->death_animation == "vase_destroyed");
-        CHECK(vase->on_destroy_drops.size() == ((i == 1 || i == 3) ? 2 : 4));
+        CHECK(vase->on_destroy_drops.size() == (i == 1 ? 4 : i == 3 ? 2 : 6));
+        CHECK(std::any_of(vase->on_destroy_drops.begin(), vase->on_destroy_drops.end(),
+                          [](const auto& drop) { return drop.object_id == "tide_hook_item" && drop.chance > 0; }) == (i != 3));
+        CHECK(std::any_of(vase->on_destroy_drops.begin(), vase->on_destroy_drops.end(),
+                          [](const auto& drop) { return drop.object_id == "staff_item" && drop.chance > 0; }) == (i != 3));
         CHECK(tall.HasAnimation(vase->idle_animation));
         const auto src = tall.GetFrame(vase->idle_animation, "default", 0);
         CHECK(src.x == ((i - 1) % 4) * 32 && src.y == (1 + (i - 1) / 4) * 64);
-        CHECK(defaults.FindTableForSource(vase->id));
+        const auto* table = defaults.FindTableForSource(vase->id);
+        CHECK(table);
+        CHECK(std::any_of(table->outcomes.begin(), table->outcomes.end(), [](const auto& roll) {
+            return roll.weight > 0 && roll.items.size() == 1 && roll.items.front().object_id == "tide_hook_item";
+        }));
+        CHECK(std::any_of(table->outcomes.begin(), table->outcomes.end(), [](const auto& roll) {
+            return roll.weight > 0 && roll.items.size() == 1 && roll.items.front().object_id == "staff_item";
+        }));
         doc.Paint({i, 1}, vase, false);
     }
     doc.Commit();
@@ -450,8 +542,10 @@ int main() {
         ObjectsDatabase db;
         CHECK(db.LoadFromFile("assets/objects.json"));
         CatalogAndImport(db, temp.path);
+        TallGrass(db, temp.path);
         SpawnLayers(db, temp.path);
         Painting(db, temp.path);
+        SpellAndEquipmentExports();
         WaterFloorExports();
         DeepWater(db, temp.path);
         ShoreFootprints();

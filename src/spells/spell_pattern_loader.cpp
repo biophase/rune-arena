@@ -96,6 +96,8 @@ bool SpellPatternLoader::LoadFromFile(const std::string& path) {
                 rune_type = RuneType::Catalyst;
             } else if (it.key().find("earth") != std::string::npos) {
                 rune_type = RuneType::Earth;
+            } else if (it.key().find("arcane") != std::string::npos) {
+                rune_type = RuneType::Arcane;
             }
             auto add_symbol = [&](const std::string& symbol_text, PlacementConstraint explicit_constraint) {
                 PlacementConstraint constraint = explicit_constraint;
@@ -198,6 +200,10 @@ SpellDirection SpellPatternLoader::ParseDirection(const std::string& text) const
     if (text == "bot") {
         return SpellDirection::Bottom;
     }
+    if (text == "top_left") return SpellDirection::TopLeft;
+    if (text == "top_right") return SpellDirection::TopRight;
+    if (text == "bot_left") return SpellDirection::BottomLeft;
+    if (text == "bot_right") return SpellDirection::BottomRight;
     if (text == "horizontal") {
         return SpellDirection::Horizontal;
     }

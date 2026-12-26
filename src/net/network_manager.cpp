@@ -1,6 +1,7 @@
 #include "net/network_manager.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
@@ -25,12 +26,19 @@ void NetLog(const char* fmt, ...) {
 
 bool AreEqual(const PlayerSnapshot& a, const PlayerSnapshot& b) {
     return a.id == b.id && a.team == b.team && a.pos_x == b.pos_x && a.pos_y == b.pos_y && a.vel_x == b.vel_x &&
+           a.riding_band == b.riding_band && a.opponent_opacity == b.opponent_opacity &&
            a.knockback_ticks == b.knockback_ticks && a.knockback_x == b.knockback_x && a.knockback_y == b.knockback_y &&
            a.vel_y == b.vel_y && a.aim_dir_x == b.aim_dir_x && a.aim_dir_y == b.aim_dir_y && a.hp == b.hp &&
            a.kills == b.kills && a.deaths == b.deaths && a.assists == b.assists &&
            a.castle_energy == b.castle_energy && a.alive == b.alive &&
            a.facing == b.facing && a.action_state == b.action_state &&
-           a.melee_active_remaining == b.melee_active_remaining &&
+           a.melee_active_remaining == b.melee_active_remaining && a.mastery_strike == b.mastery_strike &&
+           a.dash_start_x == b.dash_start_x && a.dash_start_y == b.dash_start_y &&
+           a.dash_end_x == b.dash_end_x && a.dash_end_y == b.dash_end_y &&
+           a.weapon_mastery == b.weapon_mastery && a.stat_upgrades == b.stat_upgrades &&
+           a.mastery_charge_seconds == b.mastery_charge_seconds &&
+           a.mastery_cooldown_remaining == b.mastery_cooldown_remaining &&
+           a.mastery_cooldown_total == b.mastery_cooldown_total && a.last_inventory_sync_seq == b.last_inventory_sync_seq &&
            a.melee_cooldown_remaining == b.melee_cooldown_remaining && a.rune_placing_mode == b.rune_placing_mode &&
            a.selected_rune_slot == b.selected_rune_slot &&
            a.selected_rune_type == b.selected_rune_type &&
@@ -56,6 +64,7 @@ bool AreEqual(const GrapplingHookSnapshot& a, const GrapplingHookSnapshot& b) {
            a.target_pos_x == b.target_pos_x && a.target_pos_y == b.target_pos_y &&
            a.latch_point_x == b.latch_point_x && a.latch_point_y == b.latch_point_y &&
            a.pull_destination_x == b.pull_destination_x && a.pull_destination_y == b.pull_destination_y &&
+           a.mode == b.mode && a.pull_distance_remaining == b.pull_distance_remaining &&
            a.phase == b.phase && a.latch_target_type == b.latch_target_type &&
            a.latch_target_id == b.latch_target_id && a.latch_cell_x == b.latch_cell_x &&
            a.latch_cell_y == b.latch_cell_y && a.latched == b.latched &&
@@ -149,7 +158,7 @@ bool AreEqual(const IceWallSnapshot& a, const IceWallSnapshot& b) {
 bool AreEqual(const MapObjectSnapshot& a, const MapObjectSnapshot& b) {
     return a.id == b.id && a.owner_player_id == b.owner_player_id && a.owner_team == b.owner_team &&
            a.prototype_id == b.prototype_id && a.cell_x == b.cell_x && a.cell_y == b.cell_y &&
-           a.object_type == b.object_type && a.hp == b.hp && a.state == b.state &&
+           a.object_type == b.object_type && a.hp == b.hp && a.stunned_until == b.stunned_until && a.state == b.state &&
            a.state_time == b.state_time && a.death_duration == b.death_duration &&
            a.collision_enabled == b.collision_enabled && a.alive == b.alive;
 }
@@ -242,6 +251,40 @@ ServerSnapshotMessage BuildDeltaSnapshot(const ServerSnapshotMessage& base, cons
     delta.removed_earth_roots_group_ids.clear();
     delta.grappling_hooks.clear();
     delta.removed_grappling_hook_ids.clear();
+
+    // The flight path is immutable. New shots, impacts and expiry need
+    // updates, while an unchanged orb can advance with the match clock.
+    delta.staff_orbs.clear();
+    delta.removed_staff_orb_ids.clear();
+    if (!base.staff_orbs.empty() || !current.staff_orbs.empty()) {
+        const auto old_orbs = BuildIdMap(base.staff_orbs);
+        const auto new_orbs = BuildIdMap(current.staff_orbs);
+        const float elapsed = current.simulation_time_seconds - base.simulation_time_seconds;
+        for (const auto& orb : current.staff_orbs) {
+            const auto it = old_orbs.find(orb.id);
+            if (it == old_orbs.end() || it->second->impact != orb.impact ||
+                std::abs(orb.age - it->second->age - elapsed) > .0005f) delta.staff_orbs.push_back(orb);
+        }
+        for (const auto& orb : base.staff_orbs) {
+            if (!new_orbs.count(orb.id)) delta.removed_staff_orb_ids.push_back(orb.id);
+        }
+    }
+
+    // Bands can outlive thousands of snapshots. Only a new cast, an
+    // obstruction shortening a lane, or its removal needs to be sent.
+    delta.rolling_bands.clear();
+    delta.removed_rolling_band_ids.clear();
+    if (!base.rolling_bands.empty() || !current.rolling_bands.empty()) {
+        const auto old_bands = BuildIdMap(base.rolling_bands);
+        const auto new_bands = BuildIdMap(current.rolling_bands);
+        for (const auto& band : current.rolling_bands) {
+            const auto it = old_bands.find(band.id);
+            if (it == old_bands.end() || it->second->tiles != band.tiles) delta.rolling_bands.push_back(band);
+        }
+        for (const auto& band : base.rolling_bands) {
+            if (!new_bands.count(band.id)) delta.removed_rolling_band_ids.push_back(band.id);
+        }
+    }
 
     const auto base_players = BuildIdMap(base.players);
     const auto current_players = BuildIdMap(current.players);
@@ -442,6 +485,12 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     out.simulation_time_seconds = delta.simulation_time_seconds;
     // Small, complete list of active casts, including an empty list on expiry.
     out.healing_fields = delta.healing_fields;
+    out.breaches = delta.breaches;
+    RemoveByIds(out.staff_orbs, delta.removed_staff_orb_ids);
+    for (auto& orb : out.staff_orbs) orb.age += delta.simulation_time_seconds - base.simulation_time_seconds;
+    for (const auto& orb : delta.staff_orbs) UpsertById(out.staff_orbs, orb);
+    RemoveByIds(out.rolling_bands, delta.removed_rolling_band_ids);
+    for (const auto& band : delta.rolling_bands) UpsertById(out.rolling_bands, band);
     out.time_remaining = delta.time_remaining;
     out.zone_enabled = delta.zone_enabled;
     out.shrink_tiles_per_second = delta.shrink_tiles_per_second;
@@ -529,6 +578,7 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     out.removed_fire_storm_cast_ids.clear();
     out.removed_earth_roots_group_ids.clear();
     out.removed_grappling_hook_ids.clear();
+    out.removed_rolling_band_ids.clear();
     return out;
 }
 
@@ -629,6 +679,9 @@ void NetworkManager::Stop() {
     latest_lobby_state_.reset();
     pending_match_start_.reset();
     pending_console_messages_.clear();
+    pending_fire_spirit_launches_.clear();
+    pending_fire_wave_starts_.clear();
+    pending_arcane_puffs_.clear();
     disconnected_remote_players_.clear();
     latest_map_transfer_begin_.reset();
     pending_map_transfer_chunks_.clear();
@@ -864,6 +917,12 @@ void NetworkManager::Poll() {
                             }
                             break;
                         }
+                        case binary::PacketType::ArcanePuff: {
+                            if (auto message = binary::DecodeArcanePuffPayload(header.payload, header.payload_size)) {
+                                pending_arcane_puffs_.push_back(*message);
+                            }
+                            break;
+                        }
                         default:
                             break;
                     }
@@ -966,9 +1025,21 @@ void NetworkManager::BroadcastSnapshot(const ServerSnapshotMessage& message) {
     host_snapshot_history_[full.snapshot_id] = full;
     TrimSnapshotHistory(host_snapshot_history_, full.snapshot_id);
 
-    const std::vector<uint8_t> full_packet = binary::EncodeSnapshotPacket(full);
+    // Keep one authoritative delta history. Mask coordinates at the wire
+    // boundary on both packet types, sharing encoded keyframes by team.
+    const bool has_hidden = std::any_of(full.players.begin(), full.players.end(),
+                                        [](const auto& p) { return p.opponent_opacity == 0; });
+    std::unordered_map<int, std::vector<uint8_t>> packets;
 
     for (auto& [peer, peer_info] : peers_) {
+        int viewer_team = -1;
+        if (has_hidden) {
+            const auto viewer = std::find_if(full.players.begin(), full.players.end(),
+                                              [&](const auto& p) { return p.id == peer_info.player_id; });
+            if (viewer != full.players.end()) viewer_team = viewer->team;
+        }
+        auto& full_packet = packets[viewer_team];
+        if (full_packet.empty()) full_packet = binary::EncodeSnapshotPacket(full, viewer_team);
         // The host stops sending snapshots after the result. Losing this packet would
         // otherwise strand clients in the match, with no later keyframe to recover.
         const bool force_keyframe = full.match_finished || (peer_info.last_keyframe_snapshot_id_sent <= 0) ||
@@ -979,7 +1050,7 @@ void NetworkManager::BroadcastSnapshot(const ServerSnapshotMessage& message) {
             auto base_it = host_snapshot_history_.find(peer_info.last_acked_snapshot_id);
             if (base_it != host_snapshot_history_.end() && base_it->first < full.snapshot_id) {
                 ServerSnapshotMessage delta = BuildDeltaSnapshot(base_it->second, full);
-                const std::vector<uint8_t> delta_packet = binary::EncodeSnapshotPacket(delta);
+                const std::vector<uint8_t> delta_packet = binary::EncodeSnapshotPacket(delta, viewer_team);
                 if (delta_packet.size() < full_packet.size()) {
                     SendPacketToPeer(peer, delta_packet, NetworkPacketReliability::Unreliable, kChannelRealtime, true);
                     telemetry_.delta_snapshots_sent_total += 1;
@@ -1097,6 +1168,17 @@ void NetworkManager::BroadcastFireWaveStart(const FireWaveStartMessage& message)
 std::vector<FireWaveStartMessage> NetworkManager::ConsumeFireWaveStarts() {
     std::vector<FireWaveStartMessage> out;
     out.swap(pending_fire_wave_starts_);
+    return out;
+}
+
+void NetworkManager::BroadcastArcanePuff(const ArcanePuffMessage& message) {
+    if (!is_host_) return;
+    BroadcastPacket(binary::EncodeArcanePuffPacket(message), NetworkPacketReliability::Reliable, kChannelReliable, false);
+}
+
+std::vector<ArcanePuffMessage> NetworkManager::ConsumeArcanePuffs() {
+    std::vector<ArcanePuffMessage> out;
+    out.swap(pending_arcane_puffs_);
     return out;
 }
 

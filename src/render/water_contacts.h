@@ -9,7 +9,8 @@
 
 namespace water {
 constexpr float foamStrength = .29f, shadowOpacity = .26f, shadowOffset = 4.f;
-void DrawSwayingPlant(Texture texture, Rectangle src, Rectangle dst, Color tint, float time);
+void DrawSwayingPlant(Texture texture, Rectangle src, Rectangle dst, Color tint, float time,
+                      float extra_bend = 0.f);
 
 // The study and both map renderers build the same RGB distance/shadow field.
 void StampPlant(Image field, WaterContact kind, Image art, int left, int top);

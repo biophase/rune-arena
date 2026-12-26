@@ -22,6 +22,7 @@ struct Board {
     const MapCell& At(GridCoord p) const { return cells.at(p.y * width + p.x); }
     TerrainCorners Corners(int x, int y) const;
     WaterFloorGrid WaterFloor() const;
+    TallGrassGrid TallGrass() const;
 };
 
 struct Summary {

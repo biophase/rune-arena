@@ -11,7 +11,7 @@ namespace {
 
 // Only value HP the recipient can use after their current regeneration finishes.
 float UsefulHeal(const Player& player) {
-    float missing = float(Constants::kMaxHp - player.hp);
+    float missing = float(player.MaxHp() - player.hp);
     for (const auto& status : player.status_effects) {
         if (status.type == StatusEffectType::Regeneration && status.remaining_seconds > 0) {
             missing -= status.remaining_seconds * status.magnitude_per_second + status.accumulated_magnitude;
@@ -25,7 +25,7 @@ float UsefulHeal(const Player& player) {
 Order BotDirector::SeekHealing(const GameApp& game, const Brain& b, const Player& p, const Player* enemy) const {
     const auto& state = game.state_;
     Order best;
-    if (state.healing_fields.empty() || p.hp >= Constants::kMaxHp) return best;
+    if (state.healing_fields.empty() || p.hp >= p.MaxHp()) return best;
     const float hp = UsefulHeal(p);
     const float speed = Constants::kPlayerMaxSpeed * game.GetPlayerMovementSpeedMultiplier(p);
     if (hp < 1 || speed < 1) return best;
@@ -64,7 +64,7 @@ SpellChoice BotDirector::PlanHealing(const GameApp& game, const Brain& b, const 
     struct Patient { Vector2 position, velocity; float value; };
     std::vector<Patient> patients;
     for (const auto& ally : state.players) {
-        if (!ally.alive || ally.team != p.team || ally.hp >= Constants::kMaxHp) continue;
+        if (!ally.alive || ally.team != p.team || ally.hp >= ally.MaxHp()) continue;
         const bool self = p.id == ally.id;
         if (!self && ally.id >= kBotIdBase && ally.id - kBotIdBase < int(bots_.size()) &&
             bots_[ally.id - kBotIdBase].goal.task == Task::Heal) continue;
@@ -88,7 +88,7 @@ SpellChoice BotDirector::PlanHealing(const GameApp& game, const Brain& b, const 
                 covered = true;
         }
         if (covered) continue;
-        const float urgency = 1 + (1 - float(ally.hp) / Constants::kMaxHp) * b.traits.retreat;
+        const float urgency = 1 + (1 - float(ally.hp) / ally.MaxHp()) * b.traits.retreat;
         const float support = self ? 1.0f : (b.role == Role::Support ? 1.2f : 0.65f + 0.4f * b.traits.control);
         patients.push_back({ally.pos, ally.vel, useful * urgency * support});
     }

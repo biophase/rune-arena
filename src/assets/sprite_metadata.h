@@ -6,6 +6,8 @@
 
 #include <raylib.h>
 
+#include "assets/team_palette.h"
+
 enum class SpriteFrameLayer {
     Single,
     Background,
@@ -29,6 +31,7 @@ struct SpriteFacingData {
 };
 
 struct SpriteAnimationData {
+    Color border_color = WHITE;
     std::unordered_map<std::string, SpriteFacingData> facings;
     std::unordered_map<int, SpriteFacingData> bitmask_variants;
     std::unordered_map<int, SpriteFacingData> dual_grid_variants;
@@ -39,14 +42,16 @@ class SpriteMetadataLoader {
     SpriteMetadataLoader() = default;
     ~SpriteMetadataLoader();
 
-    bool LoadFromFile(const std::string& json_path, bool load_textures = true);
+    bool LoadFromFile(const std::string& json_path, bool load_textures = true, const TeamPalette& palette = {});
     void Unload();
 
     bool IsLoaded() const;
     const Texture2D& GetTexture(bool use_mirrored = false) const;
+    const Texture2D& GetTeamTexture(int team) const { return team_textures_.Get(team, texture_); }
     int GetCellWidth() const;
     int GetCellHeight() const;
     bool HasAnimation(const std::string& animation_name) const;
+    Color RuneBorderColor(const std::string& animation_name) const;
     bool HasDualGridAnimation(const std::string& animation_name) const;
     bool HasBitmaskAnimation(const std::string& animation_name) const;
     Rectangle GetFrame(const std::string& animation_name, const std::string& facing, float time_seconds) const;
@@ -71,6 +76,7 @@ class SpriteMetadataLoader {
 
     Texture2D texture_ = {};
     Texture2D mirrored_texture_ = {};
+    TeamTextureVariants team_textures_;
     bool loaded_ = false;
     int cell_width_ = 32;
     int cell_height_ = 32;

@@ -3,6 +3,7 @@
   "cell_width": 96,
   "cell_height": 96,
   "num_columns" : 4,
+  "modular_sheets": ["breach_modular/exports/breach_96x96.json"],
 
   "animations": {
     "fire_storm_spell_effect":{

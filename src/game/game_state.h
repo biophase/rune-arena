@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -7,6 +8,9 @@
 
 #include "game/game_types.h"
 #include "game/terrain.h"
+#include "game/breach.h"
+#include "game/rolling_band.h"
+#include "game/staff_orb.h"
 #include "game/castle.h"
 #include "game/composite_effect.h"
 #include "game/damage_popup.h"
@@ -35,6 +39,7 @@ struct MapData {
     int cell_size = 32;
     std::vector<TileType> tiles;
     WaterFloorGrid water_floor;
+    TallGrassGrid tall_grass;
     std::vector<std::string> decorations;
     std::vector<MapObjectSeed> object_seeds;
     std::vector<GridCoord> spawn_points;
@@ -42,6 +47,16 @@ struct MapData {
 
     bool IsInside(const GridCoord& cell) const {
         return cell.x >= 0 && cell.y >= 0 && cell.x < width && cell.y < height;
+    }
+
+    GridCoord WorldToCell(Vector2 world) const {
+        return {static_cast<int>(std::floor(world.x / cell_size)), static_cast<int>(std::floor(world.y / cell_size))};
+    }
+
+    bool InTallGrass(Vector2 world) const {
+        if (tall_grass.cells.empty()) return false;
+        const auto tile = WorldToCell(world);
+        return tall_grass.At(tile.x, tile.y) != GrassSpecies::None;
     }
 
     TileType GetTile(const GridCoord& cell) const {
@@ -65,12 +80,15 @@ struct InfluenceZoneCell {
     GridCoord cell;
 };
 
-// Host-only timing. Clients receive the emitter objects and shots through snapshots.
+// One earth rune can match several adjacent fire runes on the same tick.
+// Only the host needs this timer. Clients receive the emitter and its shots.
 struct HotEarthSpray {
-    int earth_id;
-    int fire_id;
+    static constexpr const char* kEmitter = "hot-earth-emitter(earth)";
+    static constexpr const char* kProjectile = "hotEarth_projectile";
+    int earth_id = -1;
+    std::vector<Vector2> velocities;
     double elapsed = 0.0;
-    int shots_fired = 0;
+    int volleys_fired = 1;  // The cast fires the first volley immediately.
 };
 
 struct GameState {
@@ -78,8 +96,11 @@ struct GameState {
     std::vector<Player> players;
     std::vector<Rune> runes;
     std::vector<Projectile> projectiles;
+    std::vector<StaffOrb> staff_orbs;
     std::vector<FireBoltImpactTrail> fire_bolt_impact_trails;
     std::vector<HealingField> healing_fields;
+    std::vector<BreachDrill> breach_drills;
+    std::vector<RollingBand> rolling_bands;
     std::vector<HotEarthSpray> hot_earth_sprays;
     std::vector<FireSpirit> fire_spirits;
     std::vector<FireWaveSegment> fire_wave_segments;
@@ -102,4 +123,12 @@ struct GameState {
     int local_player_id = -1;
     int next_entity_id = 1;
     int next_rune_placement_order = 1;
+
+    int LocalTeam() const {
+        for (const Player& player : players)
+            if (player.id == local_player_id) return player.team;
+        return -1;
+    }
+
+    void UpdatePlayerVisibility();
 };

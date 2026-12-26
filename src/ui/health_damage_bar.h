@@ -5,7 +5,13 @@
 class HealthDamageBar {
 public:
     // Share hit detection with the sprite flash, including on network snapshots.
-    bool Observe(int hp, float now) {
+    bool Observe(int hp, float now, int max_hp = 0) {
+        // Rescaling health at the castle isn't a hit.
+        if (max_hp != last_max_hp_) {
+            last_max_hp_ = max_hp;
+            last_hp_ = hp;
+            start_hp_ = hit_hp_ = hp;
+        }
         const bool damaged = hp < last_hp_;
         if (damaged) {
             start_hp_ = Edge(now);
@@ -26,6 +32,7 @@ public:
 
 private:
     int last_hp_ = -1;
+    int last_max_hp_ = 0;
     float start_hp_ = 0;
     float hit_hp_ = 0;
     float hit_time_ = 0;

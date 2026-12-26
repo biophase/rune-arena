@@ -19,10 +19,27 @@
         "earth_rune" :{
             "old":"e",
             "latest":"E"
+        },
+        "arcane_rune" :{
+            "old":"a",
+            "latest":"A"
         }
     },
 
     "spell_patterns":{
+        "fire_explosion": {
+            "order_relevant": true,
+            "directions": {
+                "right":     [["A", "f"]],
+                "left":      [["f", "A"]],
+                "top":       [["f"], ["A"]],
+                "bot":       [["A"], ["f"]],
+                "top_left":  [["f", null], [null, "A"]],
+                "top_right": [[null, "f"], ["A", null]],
+                "bot_left":  [[null, "A"], ["f", null]],
+                "bot_right": [["A", null], [null, "f"]]
+            }
+        },
         "healing_field": {
             "order_relevant": true,
             "directions": {
@@ -32,6 +49,24 @@
                     [[null, "E"], ["w", null]],
                     [[null, "w"], ["E", null]]
                 ]
+            }
+        },
+        "rolling_band": {
+            "order_relevant": true,
+            "directions": {
+                "right": [["A", "e"]],
+                "left":  [["e", "A"]],
+                "top":   [["e"], ["A"]],
+                "bot":   [["A"], ["e"]]
+            }
+        },
+        "breach": {
+            "order_relevant": true,
+            "directions": {
+                "right": [["F", "e"]],
+                "left":  [["e", "F"]],
+                "top":   [["e"], ["F"]],
+                "bot":   [["F"], ["e"]]
             }
         },
         "hot_earth_spray": {
@@ -155,6 +190,14 @@
                             ["f",   null,   "f" ]
                         ]
                     ]
+                ]
+            }
+        },
+        "mana_crystal":{
+            "order_relevant": false,
+            "directions":{
+                "default": [
+                    [["w"], ["c"], ["w"]]
                 ]
             }
         },

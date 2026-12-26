@@ -1,0 +1,58 @@
+These Freesound samples are CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/).
+
+Magic Wave and staff
+
+Deep Whoosh #1 by Kinoton
+https://freesound.org/people/Kinoton/sounds/351256/
+Whoosh Magic Sparkle by Qvantor
+https://freesound.org/people/Qvantor/sounds/877981/
+The wave combines filtered, time-scaled layers with synthesized swells and a
+short harmonic tail. Its loudest passage coincides with the 240 ms hit window.
+
+Hot Earth Spray
+
+Volcano.wav by morganpurkis
+https://freesound.org/people/morganpurkis/sounds/385098/
+The launch and ambient loop use pitch-shifted, filtered layers of the volcanic rumble.
+The loop adds synthesized fire, crackle and an equal-power crossfade.
+
+Short-Fireball-Woosh.flac by wjl
+https://freesound.org/people/wjl/sounds/267887/
+The launch and impact use short filtered bursts of the fire sound.
+
+Dull Decompression Punch Impact Explodes 96kHz by qubodup
+https://freesound.org/people/qubodup/sounds/71274/
+The impact combines a pitched, softened transient with synthesized cinders.
+
+Mana Crystal
+
+The rush, merge, formation, idle and shattering sounds use recordings
+generated with OpenAI Sound. The crystal forms with a low resonance layered
+with a filtered, slowed excerpt from assets/sfx/Arcane_AttackF1.wav.
+The following sounds from assets/sfx/ogg/SFX supply the splash, stone
+movement, ice crackle and pool ambience.
+
+Footsteps/Water/Water Walk 1.ogg
+Footsteps/Stone/Stone Walk 2.ogg
+Spells/Spell Impact 2.ogg
+Spells/Ice Freeze 1.ogg
+Waterfalls Rivers and Streams/River Stream Loop.ogg
+
+The idle stream has a 1.25-second equal-power crossfade. The lethal hit
+plays the initial fracture separately from the glass and draining water.
+
+Breach
+
+The four cues use a recording generated with OpenAI Sound. The formation
+layers the stream and stone sounds with EM_FIRE_CAST_01.ogg and
+EM_EARTH_IMPACT_01.ogg. The ignition, flying jet and muffled rotary grind
+use separate sections of the recording. The flight and drilling loops
+have equal-power crossfades of 0.29 and 0.48 seconds respectively.
+
+Rolling Band
+
+Two recordings generated with OpenAI Sound provide the rolling stones,
+mechanical clacks and rush of air. The unrolling sound follows the six
+tiles at 80 ms intervals. The impact and retraction also use filtered
+layers of EM_EARTH_IMPACT_01.ogg and Arcane_AttackF2.wav. The four-second
+rolling loop crossfades over 224 ms and spans 18 passing plates.

@@ -25,6 +25,9 @@ struct Particle {
     bool use_visual_z = false;
     float visual_z = 0.0f;
     float visual_z_velocity = 0.0f;
+    float gravity = 0.0f;
+    float spin_degrees_per_second = 0.0f;
+    int fixed_frame = -1;
     float sway_amplitude = 0.0f;
     float sway_frequency_hz = 0.0f;
     float sway_phase = 0.0f;

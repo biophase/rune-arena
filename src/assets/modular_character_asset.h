@@ -6,6 +6,7 @@
 
 #include <raylib.h>
 
+#include "assets/team_palette.h"
 #include "game/game_types.h"
 
 // Caller owns the image. Only the first frame of an untrimmed Aseprite tag is copied.
@@ -20,8 +21,7 @@ struct ModularFrameRange {
 
 struct ModularLayerAsset {
     Texture2D texture = {};
-    std::vector<Texture2D> team_variant_textures;
-    int source_team_index = 0;
+    TeamTextureVariants team_textures;
     std::unordered_map<std::string, ModularFrameRange> tags;
     int frame_width = 0;
     int frame_height = 0;

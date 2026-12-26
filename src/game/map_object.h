@@ -89,6 +89,7 @@ struct ObjectPrototype {
     bool has_terrain_tile_override = false;
     bool terrain_is_spawn_point = false;
     bool IsDeepWater() const { return id == "deep_water"; }
+    GrassSpecies tall_grass = GrassSpecies::None;
 
     float wind_strength_pixels = 0.0f;
     float wind_speed_multiplier = 1.0f;
@@ -124,7 +125,9 @@ struct MapObjectInstance {
     bool collision_enabled = true;
 
     int hp = 0;
+    float stunned_until = 0.0f;  // Match clock. Only units can be stunned.
     MapObjectState state = MapObjectState::Active;
+    // Birth/death use elapsed seconds. An active Mana Crystal holds its activation time.
     float state_time = 0.0f;
     float death_duration = 0.0f;
 

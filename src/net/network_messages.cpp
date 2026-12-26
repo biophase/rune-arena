@@ -17,6 +17,8 @@ nlohmann::json ToJson(const ClientInputMessage& message) {
         {"aim_x", message.aim_x},
         {"aim_y", message.aim_y},
         {"primary_pressed", message.primary_pressed},
+        {"primary_held", message.primary_held},
+        {"cancel_primary", message.cancel_primary},
         {"grappling_pressed", message.grappling_pressed},
         {"request_rune_type", message.request_rune_type},
         {"request_item_id", message.request_item_id},
@@ -34,6 +36,8 @@ std::optional<ClientInputMessage> ClientInputFromJson(const nlohmann::json& json
     out.aim_x = json.value("aim_x", 0.0f);
     out.aim_y = json.value("aim_y", 0.0f);
     out.primary_pressed = json.value("primary_pressed", false);
+    out.primary_held = json.value("primary_held", false);
+    out.cancel_primary = json.value("cancel_primary", false);
     out.grappling_pressed = json.value("grappling_pressed", false);
     out.request_rune_type = json.value("request_rune_type", -1);
     out.request_item_id = json.value("request_item_id", std::string{});
@@ -70,11 +74,18 @@ nlohmann::json ToJson(const ClientActionMessage& message) {
         {"seq", message.seq},
         {"last_received_snapshot_id", message.last_received_snapshot_id},
         {"primary_pressed", message.primary_pressed},
+        {"primary_held", message.primary_held},
+        {"cancel_primary", message.cancel_primary},
         {"grappling_pressed", message.grappling_pressed},
         {"request_rune_type", message.request_rune_type},
         {"request_item_id", message.request_item_id},
         {"inventory_open", message.inventory_open},
         {"has_inventory_layout_sync", message.has_inventory_layout_sync},
+        {"aim_x", message.aim_x},
+        {"aim_y", message.aim_y},
+        {"weapon_mastery", message.weapon_mastery},
+        {"health_upgrade", message.stat_upgrades.health},
+        {"mana_upgrade", message.stat_upgrades.mana},
         {"selected_rune_slot", message.selected_rune_slot},
         {"rune_slots", message.rune_slots},
         {"item_slots", message.item_slots},
@@ -94,11 +105,17 @@ std::optional<ClientActionMessage> ClientActionFromJson(const nlohmann::json& js
     out.seq = json.value("seq", 0);
     out.last_received_snapshot_id = json.value("last_received_snapshot_id", 0);
     out.primary_pressed = json.value("primary_pressed", false);
+    out.primary_held = json.value("primary_held", false);
+    out.cancel_primary = json.value("cancel_primary", false);
     out.grappling_pressed = json.value("grappling_pressed", false);
     out.request_rune_type = json.value("request_rune_type", -1);
     out.request_item_id = json.value("request_item_id", std::string{});
     out.inventory_open = json.value("inventory_open", false);
     out.has_inventory_layout_sync = json.value("has_inventory_layout_sync", false);
+    out.aim_x = json.value("aim_x", 0.0f);
+    out.aim_y = json.value("aim_y", 0.0f);
+    out.weapon_mastery = json.value("weapon_mastery", false);
+    out.stat_upgrades = {json.value("health_upgrade", false), json.value("mana_upgrade", false)};
     out.selected_rune_slot = json.value("selected_rune_slot", 0);
     out.rune_slots = json.value("rune_slots", std::vector<int>{});
     out.item_slots = json.value("item_slots", std::vector<std::string>{});
@@ -214,7 +231,7 @@ std::optional<FireSpiritLaunchMessage> FireSpiritLaunchFromJson(const nlohmann::
 }
 
 nlohmann::json ToJson(const FireWaveStartMessage& message) {
-    return {
+    nlohmann::json out = {
         {"source_spirit_id", message.source_spirit_id},
         {"owner_player_id", message.owner_player_id},
         {"owner_team", message.owner_team},
@@ -224,9 +241,16 @@ nlohmann::json ToJson(const FireWaveStartMessage& message) {
         {"duration_seconds", Quantize2(message.duration_seconds)},
         {"range_world", Quantize2(message.range_world)},
     };
+    if (message.teleport) {
+        out["teleport"] = {{"from_x", Quantize2(message.teleport->from_x)},
+                           {"from_y", Quantize2(message.teleport->from_y)},
+                           {"duration_seconds", Quantize2(message.teleport->duration_seconds)}};
+    }
+    return out;
 }
 
 std::optional<FireWaveStartMessage> FireWaveStartFromJson(const nlohmann::json& json) {
+    if (!json.is_object()) return std::nullopt;
     FireWaveStartMessage out;
     out.source_spirit_id = json.value("source_spirit_id", -1);
     out.owner_player_id = json.value("owner_player_id", -1);
@@ -236,6 +260,18 @@ std::optional<FireWaveStartMessage> FireWaveStartFromJson(const nlohmann::json& 
     out.start_time_seconds = json.value("start_time_seconds", 0.0f);
     out.duration_seconds = json.value("duration_seconds", 0.0f);
     out.range_world = json.value("range_world", 0.0f);
+    if (const auto it = json.find("teleport"); it != json.end()) {
+        if (!it->is_object()) return std::nullopt;
+        for (const char* name : {"from_x", "from_y", "duration_seconds"}) {
+            if (!it->contains(name) || !it->at(name).is_number()) return std::nullopt;
+        }
+        auto& lead = out.teleport.emplace();
+        lead.from_x = it->at("from_x").get<float>();
+        lead.from_y = it->at("from_y").get<float>();
+        lead.duration_seconds = it->at("duration_seconds").get<float>();
+        if (lead.duration_seconds <= 0.0f || !std::isfinite(lead.duration_seconds) ||
+            !std::isfinite(lead.from_x) || !std::isfinite(lead.from_y)) return std::nullopt;
+    }
     return out;
 }
 
@@ -251,6 +287,29 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
         out["healing_fields"].push_back({{"id", cast.id}, {"team", cast.team}, {"x", cast.center.x},
                                          {"y", cast.center.y}, {"descending", cast.descending},
                                          {"start_seconds", cast.start_seconds}});
+    }
+    out["breaches"] = nlohmann::json::array();
+    for (const auto& cast : message.breaches) {
+        out["breaches"].push_back({{"id", cast.id}, {"x", cast.earth.x}, {"y", cast.earth.y},
+                                   {"direction", static_cast<int>(cast.direction)}, {"age", cast.age},
+                                   {"contact_age", cast.contact_age}, {"end_age", cast.end_age},
+                                   {"stop_distance", cast.stop_distance}, {"target", static_cast<int>(cast.target)},
+                                   {"target_id", cast.target_id}, {"damage", cast.damage}});
+    }
+    out["staff_orbs"] = nlohmann::json::array();
+    for (const auto& orb : message.staff_orbs) {
+        out["staff_orbs"].push_back({
+            {"id", orb.id}, {"owner", orb.owner_player_id}, {"team", orb.team},
+            {"element", static_cast<int>(orb.element)}, {"x", orb.origin.x}, {"y", orb.origin.y},
+            {"dx", orb.direction.x}, {"dy", orb.direction.y}, {"age", orb.age},
+            {"impact", static_cast<int>(orb.impact)}, {"impact_age", orb.impact_age}, {"target", orb.target_id},
+            {"from_x", orb.departure.x}, {"from_y", orb.departure.y}, {"to_x", orb.landing.x}, {"to_y", orb.landing.y}});
+    }
+    out["rolling_bands"] = nlohmann::json::array();
+    for (const auto& band : message.rolling_bands) {
+        out["rolling_bands"].push_back({{"id", band.id}, {"x", band.start.x}, {"y", band.start.y},
+                                        {"team", band.team}, {"direction", static_cast<int>(band.direction)},
+                                        {"tiles", band.tiles}, {"start_seconds", band.start_seconds}});
     }
     out["time_remaining"] = message.time_remaining;
     out["zone_enabled"] = message.zone_enabled;
@@ -294,10 +353,22 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"assists", player.assists},
             {"castle_energy", player.castle_energy},
             {"alive", player.alive},
+            {"riding_band", player.riding_band},
+            {"opponent_opacity", player.opponent_opacity},
             {"facing", player.facing},
             {"action_state", player.action_state},
             {"melee_active_remaining", player.melee_active_remaining},
             {"melee_cooldown_remaining", player.melee_cooldown_remaining},
+            {"weapon_mastery", player.weapon_mastery},
+            {"health_upgrade", player.stat_upgrades.health},
+            {"mana_upgrade", player.stat_upgrades.mana},
+            {"mastery_charge_seconds", player.mastery_charge_seconds},
+            {"mastery_cooldown_remaining", player.mastery_cooldown_remaining},
+            {"mastery_cooldown_total", player.mastery_cooldown_total},
+            {"mastery_strike", static_cast<int>(player.mastery_strike)},
+            {"dash_start_x", player.dash_start_x}, {"dash_start_y", player.dash_start_y},
+            {"dash_end_x", player.dash_end_x}, {"dash_end_y", player.dash_end_y},
+            {"last_inventory_sync_seq", player.last_inventory_sync_seq},
             {"rune_placing_mode", player.rune_placing_mode},
             {"selected_rune_slot", player.selected_rune_slot},
             {"selected_rune_type", player.selected_rune_type},
@@ -486,6 +557,7 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"cell_y", object.cell_y},
             {"object_type", object.object_type},
             {"hp", object.hp},
+            {"stunned_until", object.stunned_until},
             {"state", object.state},
             {"state_time", Quantize2(object.state_time)},
             {"death_duration", Quantize2(object.death_duration)},
@@ -575,6 +647,8 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"pull_destination_y", Quantize2(hook.pull_destination_y)},
             {"phase", hook.phase},
             {"latch_target_type", hook.latch_target_type},
+            {"mode", hook.mode},
+            {"pull_distance_remaining", hook.pull_distance_remaining},
             {"latch_target_id", hook.latch_target_id},
             {"latch_cell_x", hook.latch_cell_x},
             {"latch_cell_y", hook.latch_cell_y},
@@ -597,6 +671,8 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
     out["removed_fire_storm_cast_ids"] = message.removed_fire_storm_cast_ids;
     out["removed_earth_roots_group_ids"] = message.removed_earth_roots_group_ids;
     out["removed_grappling_hook_ids"] = message.removed_grappling_hook_ids;
+    out["removed_rolling_band_ids"] = message.removed_rolling_band_ids;
+    out["removed_staff_orb_ids"] = message.removed_staff_orb_ids;
 
     return out;
 }
@@ -613,6 +689,42 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             out.healing_fields.push_back({cast.value("id", -1), cast.value("team", 0),
                                           {cast.value("x", 0.0f), cast.value("y", 0.0f)},
                                           cast.value("descending", false), cast.value("start_seconds", 0.0f)});
+        }
+    }
+    if (json.contains("breaches") && json["breaches"].is_array()) {
+        for (const auto& row : json["breaches"]) {
+            BreachCast cast{row.value("id", -1), {row.value("x", -1), row.value("y", -1)},
+                            static_cast<SpellDirection>(row.value("direction", -1)), row.value("age", -1.0f),
+                            row.value("contact_age", -1.0f), row.value("end_age", -1.0f),
+                            row.value("stop_distance", 0.0f), static_cast<BreachCast::Target>(row.value("target", 0)),
+                            row.value("target_id", -1), row.value("damage", 0)};
+            if (!cast.Valid()) return std::nullopt;
+            out.breaches.push_back(cast);
+        }
+    }
+    if (json.contains("staff_orbs")) {
+        if (!json["staff_orbs"].is_array()) return std::nullopt;
+        for (const auto& row : json["staff_orbs"]) {
+            if (!row.is_object()) return std::nullopt;
+            StaffOrb orb{row.value("id", -1), row.value("owner", -1), row.value("team", -1),
+                         static_cast<RuneType>(row.value("element", -1)), {row.value("x", 0.f), row.value("y", 0.f)},
+                         {row.value("dx", 0.f), row.value("dy", 0.f)}, row.value("age", -1.f),
+                         static_cast<StaffOrb::Impact>(row.value("impact", -1)), row.value("impact_age", -1.f),
+                         row.value("target", -1), {row.value("from_x", 0.f), row.value("from_y", 0.f)},
+                         {row.value("to_x", 0.f), row.value("to_y", 0.f)}};
+            if (!orb.Valid()) return std::nullopt;
+            out.staff_orbs.push_back(orb);
+        }
+    }
+    if (json.contains("rolling_bands")) {
+        if (!json["rolling_bands"].is_array()) return std::nullopt;
+        for (const auto& row : json["rolling_bands"]) {
+            if (!row.is_object()) return std::nullopt;
+            RollingBand band{row.value("id", -1), {row.value("x", -1), row.value("y", -1)},
+                             row.value("team", -1), static_cast<SpellDirection>(row.value("direction", -1)),
+                             row.value("tiles", 0), row.value("start_seconds", -1.0f)};
+            if (!band.Valid()) return std::nullopt;
+            out.rolling_bands.push_back(band);
         }
     }
     out.time_remaining = json.value("time_remaining", 0.0f);
@@ -659,10 +771,23 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             player.assists = item.value("assists", 0);
             player.castle_energy = item.value("castle_energy", 0.0f);
             player.alive = item.value("alive", true);
+            player.riding_band = item.value("riding_band", false);
+            player.opponent_opacity = item.value("opponent_opacity", uint8_t{255});
             player.facing = item.value("facing", 0);
             player.action_state = item.value("action_state", 0);
             player.melee_active_remaining = item.value("melee_active_remaining", 0.0f);
             player.melee_cooldown_remaining = item.value("melee_cooldown_remaining", 0.0f);
+            player.weapon_mastery = item.value("weapon_mastery", false);
+            player.stat_upgrades = {item.value("health_upgrade", false), item.value("mana_upgrade", false)};
+            player.mastery_charge_seconds = item.value("mastery_charge_seconds", 0.0f);
+            player.mastery_cooldown_remaining = item.value("mastery_cooldown_remaining", 0.0f);
+            player.mastery_cooldown_total = item.value("mastery_cooldown_total", 0.0f);
+            player.mastery_strike = static_cast<MasteryAction>(item.value("mastery_strike", 0));
+            player.dash_start_x = item.value("dash_start_x", 0.f);
+            player.dash_start_y = item.value("dash_start_y", 0.f);
+            player.dash_end_x = item.value("dash_end_x", 0.f);
+            player.dash_end_y = item.value("dash_end_y", 0.f);
+            player.last_inventory_sync_seq = item.value("last_inventory_sync_seq", 0);
             player.rune_placing_mode = item.value("rune_placing_mode", false);
             player.selected_rune_slot = item.value("selected_rune_slot", 0);
             player.selected_rune_type = item.value("selected_rune_type", 0);
@@ -867,6 +992,7 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             object.cell_y = item.value("cell_y", 0);
             object.object_type = item.value("object_type", 0);
             object.hp = item.value("hp", 0);
+            object.stunned_until = item.value("stunned_until", 0.f);
             object.state = item.value("state", 0);
             object.state_time = item.value("state_time", 0.0f);
             object.death_duration = item.value("death_duration", 0.0f);
@@ -962,6 +1088,8 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             hook.pull_destination_y = item.value("pull_destination_y", 0.0f);
             hook.phase = item.value("phase", 0);
             hook.latch_target_type = item.value("latch_target_type", 0);
+            hook.mode = item.value("mode", 0);
+            hook.pull_distance_remaining = item.value("pull_distance_remaining", 0.0f);
             hook.latch_target_id = item.value("latch_target_id", -1);
             hook.latch_cell_x = item.value("latch_cell_x", 0);
             hook.latch_cell_y = item.value("latch_cell_y", 0);
@@ -1034,6 +1162,8 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             out.removed_earth_roots_group_ids.push_back(item.get<int>());
         }
     }
+    out.removed_rolling_band_ids = json.value("removed_rolling_band_ids", std::vector<int>{});
+    out.removed_staff_orb_ids = json.value("removed_staff_orb_ids", std::vector<int>{});
     const auto removed_hooks_it = json.find("removed_grappling_hook_ids");
     if (removed_hooks_it != json.end() && removed_hooks_it->is_array()) {
         for (const auto& item : *removed_hooks_it) {

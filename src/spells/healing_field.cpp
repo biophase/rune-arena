@@ -1,4 +1,5 @@
 #include "core/game_app.h"
+#include "render/spell_glow.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,12 @@ constexpr float kDiagonal = 0.70710678f;
 constexpr float kHalfLength = 1.0f + kDiagonal;
 constexpr float kHealDuration = Constants::kPotionSmallRegenDurationSeconds;
 constexpr float kHealPerSecond = HealingField::kTotalHeal / kHealDuration;
+constexpr int kPillarCount = 36;
+
+// Give every pillar a different time slot, independent of placement order.
+int PhaseSlot(int index) {
+    return (index * 13) % kPillarCount;
+}
 
 Vector2 FieldAxis(const HealingFieldCast& cast) {
     return {kDiagonal, cast.descending ? kDiagonal : -kDiagonal};
@@ -75,15 +82,14 @@ void GameApp::UpdateHealingFields() {
 }
 
 void HealingField::GeneratePillars(float tile) {
-    constexpr int count = 36;
     std::mt19937 rng(cast.id);
     const auto random = [&]() { return static_cast<float>(rng() >> 8) / 16777216.0f; };
     const Vector2 axis = FieldAxis(cast);
     const Vector2 normal{-axis.y, axis.x};
     pillars.clear();
-    pillars.reserve(count);
+    pillars.reserve(kPillarCount);
     // Best-candidate sampling approximates farthest-point placement once per visible cast.
-    for (int i = 0; i < count; ++i) {
+    for (int i = 0; i < kPillarCount; ++i) {
         Vector2 best{};
         float best_distance = -1;
         for (int j = 0; j < 12; ++j) {
@@ -100,7 +106,7 @@ void HealingField::GeneratePillars(float tile) {
             }
         }
         // Stagger the 13-frame cycle evenly so the stalks never all recede together.
-        const float offset = kPillarCycle * ((i * 13) % count + random()) / count;
+        const float offset = kPillarCycle * (PhaseSlot(i) + random()) / kPillarCount;
         // Finish the cycle already in progress when healing stops, without starting another.
         const float end_age = std::ceil((kDuration + offset) / kPillarCycle) * kPillarCycle - offset;
         pillars.push_back({best, 0.8f + 0.6f * random(), 0.85f + 0.3f * random(),
@@ -108,26 +114,31 @@ void HealingField::GeneratePillars(float tile) {
     }
 }
 
+bool HealingField::UsesTeamColor(std::size_t index, float age) const {
+    // Higher offsets restart first. Coloring every 13th start leaves two or
+    // three of the 36 pillars accented, with no mid-animation color switches.
+    constexpr int interval = 13;
+    const int loop = static_cast<int>((age + pillars[index].animation_offset) / kPillarCycle);
+    const int start = loop * kPillarCount + (kPillarCount - 1 - PhaseSlot(static_cast<int>(index)));
+    return (start + cast.id % interval) % interval == 0;
+}
+
 void HealingField::DrawGlow(float tile, float age) const {
-    const float fade = std::clamp(std::min(age, kDuration - age) / 0.3f, 0.0f, 1.0f);
-    if (fade <= 0) return;
+    const auto pulse = spell_glow::Sample(age, kDuration);
+    if (pulse.alpha <= 0) return;
     // Keep the inner glow aligned with the healing area and pulse the fringe in tiles.
-    const float pulse = 0.5f + 0.5f * std::sin(2 * PI * 3 * age / kDuration);
-    const float alpha = fade * (19.0f + 44.0f * pulse);
-    const float fringe = 0.44f + 0.72f * pulse;
+    const float fringe = 0.44f + 0.72f * pulse.intensity;
     const float x[] = {-kHalfLength - fringe, -kHalfLength, 0, kHalfLength, kHalfLength + fringe};
     const float y[] = {-0.5f - fringe, -0.5f, 0, 0.5f, 0.5f + fringe};
     constexpr float falloff[] = {0, 0.6f, 1, 0.6f, 0};
     const auto color = [&](int i, int j) {
-        return Color{100, 219, 124, static_cast<unsigned char>(alpha * falloff[i] * falloff[j])};
+        return Color{100, 219, 124, static_cast<unsigned char>(pulse.alpha * falloff[i] * falloff[j])};
     };
     rlPushMatrix();
     rlTranslatef(cast.center.x, cast.center.y, 0);
     rlRotatef(cast.descending ? 45.0f : -45.0f, 0, 0, 1);
     rlScalef(tile, tile, 1);
-    // Add light without changing the world render target's alpha.
-    rlSetBlendFactorsSeparate(RL_SRC_ALPHA, RL_ONE, RL_ZERO, RL_ONE, RL_FUNC_ADD, RL_FUNC_ADD);
-    BeginBlendMode(BLEND_CUSTOM_SEPARATE);
+    spell_glow::Begin();
     for (int j = 0; j < 4; ++j) {
         for (int i = 0; i < 4; ++i) {
             DrawRectangleGradientEx({x[i], y[j], x[i + 1] - x[i], y[j + 1] - y[j]},
@@ -138,10 +149,13 @@ void HealingField::DrawGlow(float tile, float age) const {
     rlPopMatrix();
 }
 
-void GameApp::RenderHealingPillar(const HealingPillar& pillar, float age) {
-    static const std::string animation = "healing_field_pillar";
-    const auto src = sprite_metadata_.GetFrame(animation, "default", age + pillar.animation_offset);
-    const auto& texture = sprite_metadata_.GetTexture();
+void GameApp::RenderHealingPillar(const HealingField& field, std::size_t index, float age) {
+    static const std::string original = "healing_field_pillar";
+    static const std::string accent = "healing_field_pillar_team_color";
+    const auto& pillar = field.pillars[index];
+    const bool colored = field.UsesTeamColor(index, age) && sprite_metadata_.HasAnimation(accent);
+    const auto src = sprite_metadata_.GetFrame(colored ? accent : original, "default", age + pillar.animation_offset);
+    const auto& texture = colored ? sprite_metadata_.GetTeamTexture(field.cast.team) : sprite_metadata_.GetTexture();
     const float growth = std::clamp(age / 0.24f, 0.0f, 1.0f);
     const float height = src.height * 0.5f * pillar.height_scale;
     if (height * growth < 0.5f) return;

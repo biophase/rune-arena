@@ -25,6 +25,7 @@ enum class PacketType : uint8_t {
     ConsoleMessage = 12,
     FireSpiritLaunch = 13,
     FireWaveStart = 14,
+    ArcanePuff = 15,
 };
 
 struct DecodedPacketHeader {
@@ -46,7 +47,7 @@ std::optional<ClientMoveMessage> DecodeClientMovePayload(const uint8_t* payload,
 std::vector<uint8_t> EncodeClientActionPacket(const ClientActionMessage& message);
 std::optional<ClientActionMessage> DecodeClientActionPayload(const uint8_t* payload, size_t payload_size);
 
-std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message);
+std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message, int viewer_team = -1);
 std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payload, size_t payload_size);
 
 std::vector<uint8_t> EncodeLobbyStatePacket(const LobbyStateMessage& message);
@@ -75,6 +76,9 @@ std::optional<FireSpiritLaunchMessage> DecodeFireSpiritLaunchPayload(const uint8
 
 std::vector<uint8_t> EncodeFireWaveStartPacket(const FireWaveStartMessage& message);
 std::optional<FireWaveStartMessage> DecodeFireWaveStartPayload(const uint8_t* payload, size_t payload_size);
+
+std::vector<uint8_t> EncodeArcanePuffPacket(const ArcanePuffMessage& message);
+std::optional<ArcanePuffMessage> DecodeArcanePuffPayload(const uint8_t* payload, size_t payload_size);
 
 bool DecodePacketHeader(const uint8_t* data, size_t data_size, DecodedPacketHeader& out_header);
 

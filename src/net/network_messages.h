@@ -7,6 +7,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "game/breach.h"
+#include "game/staff_orb.h"
+#include "game/rolling_band.h"
+#include "game/game_types.h"
 #include "game/healing_field.h"
 #include "game/match_state.h"
 
@@ -18,6 +22,8 @@ struct ClientInputMessage {
     float aim_x = 0.0f;
     float aim_y = 0.0f;
     bool primary_pressed = false;
+    bool primary_held = false;
+    bool cancel_primary = false;
     bool grappling_pressed = false;
     int request_rune_type = -1;
     std::string request_item_id;
@@ -42,11 +48,17 @@ struct ClientActionMessage {
     int seq = 0;
     int last_received_snapshot_id = 0;
     bool primary_pressed = false;
+    bool primary_held = false;
+    bool cancel_primary = false;
     bool grappling_pressed = false;
     int request_rune_type = -1;
     std::string request_item_id;
     bool inventory_open = false;
+    float aim_x = 0.0f;
+    float aim_y = 0.0f;
     bool has_inventory_layout_sync = false;
+    bool weapon_mastery = false;
+    StatUpgrades stat_upgrades;
     int selected_rune_slot = 0;
     std::vector<int> rune_slots;
     std::vector<std::string> item_slots;
@@ -95,6 +107,8 @@ struct PlayerSnapshot {
     float pos_y = 0.0f;
     float vel_x = 0.0f;
     float vel_y = 0.0f;
+    bool riding_band = false;
+    uint8_t opponent_opacity = 255;
     float aim_dir_x = 1.0f;
     float aim_dir_y = 0.0f;
     int hp = 100;
@@ -107,6 +121,14 @@ struct PlayerSnapshot {
     int action_state = 0;
     float melee_active_remaining = 0.0f;
     float melee_cooldown_remaining = 0.0f;
+    bool weapon_mastery = false;
+    StatUpgrades stat_upgrades;
+    float mastery_charge_seconds = 0.0f;
+    float mastery_cooldown_remaining = 0.0f;
+    float mastery_cooldown_total = 0.0f;
+    MasteryAction mastery_strike = MasteryAction::None;
+    float dash_start_x = 0, dash_start_y = 0, dash_end_x = 0, dash_end_y = 0;
+    int last_inventory_sync_seq = 0;
     bool rune_placing_mode = false;
     int selected_rune_slot = 0;
     int selected_rune_type = 0;
@@ -297,6 +319,7 @@ struct MapObjectSnapshot {
     int cell_y = 0;
     int object_type = 0;
     int hp = 0;
+    float stunned_until = 0.0f;
     int state = 0;
     float state_time = 0.0f;
     float death_duration = 0.0f;
@@ -360,6 +383,8 @@ struct GrapplingHookSnapshot {
     float pull_destination_y = 0.0f;
     int phase = 0;
     int latch_target_type = 0;
+    int mode = 0;
+    float pull_distance_remaining = 0.0f;
     int latch_target_id = -1;
     int latch_cell_x = 0;
     int latch_cell_y = 0;
@@ -400,6 +425,11 @@ struct ServerSnapshotMessage {
     std::vector<FireSpiritSnapshot> fire_spirits;
     std::vector<int> removed_fire_spirit_ids;
     std::vector<HealingFieldCast> healing_fields;
+    std::vector<BreachCast> breaches;
+    std::vector<StaffOrb> staff_orbs;
+    std::vector<int> removed_staff_orb_ids;
+    std::vector<RollingBand> rolling_bands;
+    std::vector<int> removed_rolling_band_ids;
     std::vector<FireWaveSegmentSnapshot> fire_wave_segments;
     std::vector<int> removed_fire_wave_segment_ids;
     std::vector<EmbersTileModifierSnapshot> embers_tile_modifiers;
@@ -487,6 +517,14 @@ struct FireSpiritLaunchMessage {
     float peak_height = 0.0f;
 };
 
+// Optional lead-in to a fire wave. The wave's origin and start time are
+// already the teleport destination and arrival time.
+struct FireWaveTeleport {
+    float from_x = 0.0f;
+    float from_y = 0.0f;
+    float duration_seconds = 0.0f;
+};
+
 struct FireWaveStartMessage {
     int source_spirit_id = -1;
     int owner_player_id = -1;
@@ -496,6 +534,14 @@ struct FireWaveStartMessage {
     float start_time_seconds = 0.0f;
     float duration_seconds = 0.0f;
     float range_world = 0.0f;
+    std::optional<FireWaveTeleport> teleport = std::nullopt;
+};
+
+// Sent once per consumed Arcane cell, even when it completes multiple spells.
+struct ArcanePuffMessage {
+    int cell_x = 0;
+    int cell_y = 0;
+    float start_time_seconds = 0.0f;
 };
 
 nlohmann::json ToJson(const ClientInputMessage& message);

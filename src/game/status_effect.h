@@ -10,6 +10,9 @@ enum class StatusEffectType {
     RootedRecovery = 4,
     Frozen = 5,
     Burning = 6,
+    ManaCrystal = 7,
+    SwordHaste = 8,
+    Maimed = 9,
 };
 
 struct StatusEffectInstance {
@@ -29,4 +32,13 @@ struct StatusEffectInstance {
     int origin_source_id = -1;
     int source_owner_player_id = -1;
     std::string composite_effect_id;
+
+    // A Mana Crystal aura is bound to its source, with no countdown.
+    bool IsActive() const {
+        return type == StatusEffectType::ManaCrystal ? source_active : remaining_seconds > 0.0f;
+    }
+
+    float AnimationTime(float now) const {
+        return type == StatusEffectType::ManaCrystal ? now : total_seconds - remaining_seconds;
+    }
 };

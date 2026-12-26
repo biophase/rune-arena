@@ -20,13 +20,16 @@ struct AttackProfile {
     EquipmentActionKind kind = EquipmentActionKind::None;
     std::string family_type;
     float cooldown_seconds = 0.0f;
+    float playback_speed = 1.0f;
+    MasteryAction mastery = MasteryAction::None;
+    float mastery_cooldown_seconds = 0.0f;
     float windup_seconds = 0.0f;
     float active_window_seconds = 0.0f;
     float hit_start_seconds = 0.0f;
     float hit_end_seconds = 0.0f;
     float range = 0.0f;
     int damage = 0;
-    float knockback_pixels = 0.0f;
+    float knockback_pixels = 0.0f;  // Negative impulses pull toward the wielder.
     std::string hit_shape_id;
     std::string attack_animation = "melee_attack";
     PlayerActionState action_state = PlayerActionState::Idle;

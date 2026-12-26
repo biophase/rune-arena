@@ -26,12 +26,21 @@ struct Profile {
     float dodge = 0.75f;
     float water = 0.38f;
     float combo = 0.70f;
+    float arcane = 0.60f;
+    float mastery = 0.65f;
+    float health = 0.52f;
+    float mana = 0.38f;
+    float search = 0.65f;
+    float contest = 0.55f;
+    float channel = 0.60f;
 };
 
 struct BotSlot {
     int team = kAutoTeam;
     int profile = 0;
     Skill skill = Skill::Normal;
+    // Headless balance trials can fix one castle tier for one player.
+    std::string trial_loadout;
 };
 
 std::vector<Profile> LoadProfiles(const std::string& path);

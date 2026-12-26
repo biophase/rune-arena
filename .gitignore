@@ -1,3 +1,4 @@
 /build/
+/tools/__pycache__/
 /.rune_arena_config/
 .DS_Store

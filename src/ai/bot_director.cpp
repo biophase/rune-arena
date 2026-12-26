@@ -36,6 +36,11 @@ const char* TaskName(Task task) {
         case Task::Patrol: return "patrol";
         case Task::Raid: return "raid";
         case Task::Setup: return "setup";
+        case Task::Search: return "search";
+        case Task::Cover: return "cover";
+        case Task::Replenish: return "replenish";
+        case Task::ClearIce: return "clear_ice";
+        case Task::Flank: return "flank";
     }
     return "none";
 }
@@ -70,6 +75,14 @@ void BotDirector::Observe(const Event& event) {
         }
     } else if (const auto* death = std::get_if<PlayerDiedEvent>(&event)) {
         if (auto* victim = Stats(death->victim_player_id)) ++victim->deaths;
+        // The kill feed is public. Stop searching a patch for someone
+        // who has just died, including kills by a teammate.
+        for (auto& b : bots_) {
+            if (b.focus != death->victim_player_id) continue;
+            b.focus = -1;
+            b.seen_carrier = false;
+            b.seen_until = b.search_until = 0;
+        }
     } else if (const auto* cast = std::get_if<SpellCastEvent>(&event)) {
         if (auto* caster = Stats(cast->caster_player_id)) ++caster->spells[cast->spell_name];
     }
@@ -79,6 +92,10 @@ void BotDirector::Reset(const GameApp& game, uint32_t seed) {
     *this = BotDirector{};
     if (game.bot_slots_.empty()) return;
     nav_.Build(game.state_.map);
+    const auto& grass = game.state_.map.tall_grass;
+    for (int y = 0; y < grass.height; ++y)
+        for (int x = 0; x < grass.width; ++x)
+            if (grass.At(x, y) != GrassSpecies::None) grass_cells_.push_back({x, y});
     for (const auto& altar : game.altars_) {
         for (int id : altar.slot_object_ids) {
             if (const auto* slot = game.FindMapObjectById(id)) altar_cells_.push_back(slot->cell);
@@ -89,13 +106,15 @@ void BotDirector::Reset(const GameApp& game, uint32_t seed) {
         brain.id = kBotIdBase + int(bots_.size()) - 1;
         brain.skill = slot.skill;
         brain.traits = game.bot_profiles_.at(slot.profile);
+        brain.trial_loadout = slot.trial_loadout;
         brain.random.seed(seed + 0x9e3779b9u * uint32_t(bots_.size()));
     }
     for (const auto& pattern : game.spell_patterns_.GetPatterns()) {
         for (const auto& direction : pattern.directional_patterns) {
             for (const auto& grid : direction.variants) {
                 if (!pattern.order_relevant) {
-                    if (pattern.spell_name != "fire_flower" && pattern.spell_name != "fire_storm") continue;
+                    if (pattern.spell_name != "fire_flower" && pattern.spell_name != "fire_storm" &&
+                        pattern.spell_name != Constants::kManaCrystalId) continue;
                     AreaRecipe recipe;
                     recipe.name = pattern.spell_name;
                     std::optional<GridCoord> center;
@@ -147,11 +166,14 @@ void BotDirector::RefreshWorld(const GameApp& game) {
     projectile_blocks_.clear();
     pickup_ids_.clear();
     breakable_ids_.clear();
+    structure_ids_.clear();
     for (const auto& object : game.state_.map_objects) {
         if (!object.alive || object.state == MapObjectState::Dying) continue;
         if (object.type == ObjectType::Consumable) pickup_ids_.push_back(object.id);
         if (object.type == ObjectType::Destructible && object.hp > 0) breakable_ids_.push_back(object.id);
         if (!object.collision_enabled || (object.walkable && !object.stops_projectiles)) continue;
+        if (object.type == ObjectType::Unit && BreachDrill::IsStructure(object.prototype_id))
+            structure_ids_.push_back(object.id);
         const auto bounds = game.GetMapObjectCollisionAabb(object, game.FindObjectPrototype(object.prototype_id));
         if (!object.walkable) solids.push_back(bounds);
         if (object.stops_projectiles) projectile_blocks_.push_back(bounds);
@@ -165,30 +187,17 @@ void BotDirector::RefreshWorld(const GameApp& game) {
     nav_.Update(game.state_, solids);
 }
 
-void BotDirector::Equip(GameApp& game, Brain& brain, Player& player) const {
-    const auto* castle = game.GetAlliedCastleForPlayer(player);
-    if (!castle || !game.IsPlayerWithinCastleRange(player, *castle)) return;
-    const bool water = brain.traits.water >= 0.5f;
-    const RuneType priority[] = {water ? RuneType::Water : RuneType::Fire, RuneType::Earth,
-                                 water ? RuneType::Fire : RuneType::Water};
-    for (auto rune : priority) {
-        if (!game.IsRuneAvailableToPlayer(player, rune)) {
-            game.EquipRuneToCastleLoadout(player, rune, castle->level);
-        }
-    }
-}
-
 const Player* BotDirector::Perceive(const GameApp& game, Brain& brain, const Player& player) const {
     const Player* enemy = nullptr;
     float best = -1e6f;
     const float now = game.state_.match.elapsed_seconds;
     const bool castle = game.state_.match.mode_type == MatchModeType::CastleCharge;
-    const float sight = (brain.skill == Skill::Easy ? 11 : 14) * game.state_.map.cell_size;
+    const float sight = float(brain.SightTiles() * game.state_.map.cell_size);
     for (const auto& other : game.state_.players) {
-        if (!other.alive || other.team == player.team) continue;
+        if (!other.alive || other.team == player.team || other.NotVisibleTo(player.team)) continue;
         const float distance = Vector2Distance(player.pos, other.pos);
         if (distance > sight) continue;
-        float score = -distance + (Constants::kMaxHp - other.hp) * 1.1f;
+        float score = -distance + (other.MaxHp() - other.hp) * 1.1f;
         // A visible carrier can score from well outside their castle. Switch off a decoy early.
         if (GetPlayerRuneChargeCount(other, RuneType::Catalyst)) score += castle ? sight + 150 : 135;
         if (other.id == brain.focus) score += 36;
@@ -198,11 +207,24 @@ const Player* BotDirector::Perceive(const GameApp& game, Brain& brain, const Pla
         }
     }
     if (enemy) {
+        if (brain.goal.task == Task::Search && brain.focus == enemy->id) ++brain.metrics.tactics["reacquired"];
+        if (brain.focus != enemy->id || enemy->hp < brain.seen_hp) brain.focus_progress = now;
         brain.focus = enemy->id;
         brain.last_seen = enemy->pos;
+        brain.seen_hp = enemy->hp;
+        brain.patrol.until = 0;
+        brain.seen_velocity = enemy->vel;
+        brain.seen_carrier = GetPlayerRuneChargeCount(*enemy, RuneType::Catalyst) > 0;
         brain.seen_until = now + 2.5f;
-    } else if (now >= brain.seen_until) {
-        brain.focus = -1;
+        brain.search_until = 0;
+    } else {
+        if (brain.focus >= 0 && brain.search_until == 0 && now < brain.seen_until &&
+            !game.state_.map.tall_grass.cells.empty()) {
+            brain.search_started = now;
+            brain.search_until = now + .95f + 2.4f * brain.traits.search + (brain.seen_carrier ? .7f : 0);
+            brain.next_search = now;
+        }
+        if (now >= brain.seen_until) brain.focus = -1;
     }
     return enemy;
 }
@@ -239,6 +261,10 @@ void BotDirector::Tick(GameApp& game, float dt) {
             b.area = {};
             b.goal = {};
             b.focus = b.extra_charge_altar = -1;
+            b.search_until = b.next_search = b.seen_until = b.next_charge = 0;
+            b.patrol = {};
+            b.seen_carrier = false;
+            b.next_anchor = b.wait_anchor_until = b.next_band = 0;
             b.seek_cast_until = 0;
             b.next_decision = b.next_path = b.next_cast = b.next_control = now;
             b.escape_until = b.dodge_until = b.avoid_until = b.steer_until = now;
@@ -259,15 +285,17 @@ void BotDirector::Tick(GameApp& game, float dt) {
             b.next_path = now;
             continue;
         }
+        // A release between decisions would turn every charge into a tap.
+        input.primary_held = p.mastery_charge_seconds > 0;
         if (now >= b.next_decision) {
             const float interval = b.skill == Skill::Hard ? 0.083f : b.skill == Skill::Normal ? 0.14f : 0.26f;
             b.next_decision = now + interval * std::uniform_real_distribution<float>(0.9f, 1.1f)(b.random);
             Equip(game, b, p);
             const auto* enemy = Perceive(game, b, p);
+            p.rune_placing_mode = false;
+            input.primary_held = false;
             b.placing_control = false;
             Decide(game, b, p, enemy, input);
-            // Cancel stale placement just as Escape would before attempting a melee swing.
-            if (input.request_rune_type == int(RuneType::None)) p.rune_placing_mode = false;
         }
         // Roots can immobilize the body while leaving the player able to cast.
         if (game.GetPlayerMovementSpeedMultiplier(p) < 0.2f) {
@@ -288,6 +316,8 @@ void BotDirector::Tick(GameApp& game, float dt) {
         if (game.headless_) {
             ++b.metrics.task_ticks[TaskName(b.goal.task)];
             ++b.metrics.role_ticks[RoleName(b.role)];
+            if (p.riding_band) ++b.metrics.tactics["band_ticks"];
+            if (p.NotVisibleTo(1 - p.team)) ++b.metrics.tactics["hidden_ticks"];
         }
     }
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <raylib.h>
 #include <vector>
 
@@ -7,6 +8,14 @@
 
 class CollisionWorld {
   public:
+    static Rectangle TerrainCellBounds(const GridCoord& cell, int cell_size);
+    // Fraction along start + delta, including a contact at either endpoint.
+    static std::optional<float> SegmentAabb(Vector2 start, Vector2 delta, Rectangle bounds);
+    static std::optional<float> SweptCircleEntry(Vector2 start, Vector2 end, float radius, Rectangle bounds);
+    static bool SweptCircleVsAabb(Vector2 start, Vector2 end, float radius, Rectangle bounds) {
+        return SweptCircleEntry(start, end, radius, bounds).has_value();
+    }
+
     static bool CircleVsCircle(const Vector2& a_center, float a_radius, const Vector2& b_center,
                                float b_radius, Vector2& out_normal, float& out_penetration);
 

@@ -93,6 +93,8 @@ class NetworkManager {
     std::vector<FireSpiritLaunchMessage> ConsumeFireSpiritLaunches();
     void BroadcastFireWaveStart(const FireWaveStartMessage& message);
     std::vector<FireWaveStartMessage> ConsumeFireWaveStarts();
+    void BroadcastArcanePuff(const ArcanePuffMessage& message);
+    std::vector<ArcanePuffMessage> ConsumeArcanePuffs();
     void BroadcastMapTransferBegin(const MapTransferBeginMessage& message);
     void BroadcastMapTransferChunk(const MapTransferChunkMessage& message);
     void BroadcastMapTransferComplete(const MapTransferCompleteMessage& message);
@@ -146,6 +148,7 @@ class NetworkManager {
     std::vector<ConsoleMessageNet> pending_console_messages_;
     std::vector<FireSpiritLaunchMessage> pending_fire_spirit_launches_;
     std::vector<FireWaveStartMessage> pending_fire_wave_starts_;
+    std::vector<ArcanePuffMessage> pending_arcane_puffs_;
     std::vector<RemotePlayerInfo> disconnected_remote_players_;
     std::optional<MapTransferBeginMessage> latest_map_transfer_begin_;
     std::vector<MapTransferChunkMessage> pending_map_transfer_chunks_;

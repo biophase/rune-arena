@@ -1,10 +1,41 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
+
+#include <raylib.h>
 
 #include "core/constants.h"
 #include "game/game_types.h"
+
+// Both the local renderer and opposing network peers get the same coarse
+// disturbance. Applying this again to an already coarsened point is a no-op.
+inline Vector2 GrassRustleAnchor(Vector2 position) {
+    constexpr float step = 2.f * Constants::kRuneCellSize;
+    return {(std::floor(position.x / step) + .5f) * step, (std::floor(position.y / step) + .5f) * step};
+}
+
+// Tall grass is walkable grass with a second, tile-sized cover mask. Maps
+// without cover pay no per-cell cost and never create networked grass objects.
+struct TallGrassGrid {
+    int width = 0, height = 0;
+    std::vector<GrassSpecies> cells;
+
+    void Mark(int cols, int rows, int x, int y, GrassSpecies species) {
+        if (species == GrassSpecies::None) return;
+        if (cells.empty()) {
+            width = cols;
+            height = rows;
+            cells.resize(width * height);
+        }
+        cells[y * width + x] = species;
+    }
+
+    GrassSpecies At(int x, int y) const {
+        return x >= 0 && y >= 0 && x < width && y < height ? cells[y * width + x] : GrassSpecies::None;
+    }
+};
 
 // Depth is a visual layer. Both water types use the same 32px collision terrain.
 struct WaterFloorGrid {

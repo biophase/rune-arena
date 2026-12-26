@@ -32,6 +32,11 @@ void main() {
     vec2 atlasSize = vec2(textureSize(texture0, 0));
     vec2 atlasPx = fragTexCoord * atlasSize;
     vec2 localSpritePx = floor(atlasPx - uSourceRectPx.xy);
+    // Grass has many overlapping, swaying sprites. A zero width requests
+    // one shared, world-aligned dither pattern for the entire patch.
+    if (uSourceRectPx.z == 0.0) {
+        localSpritePx = floor((screenPos - uSourceRectPx.xy) / uSourceRectPx.w);
+    }
 
     float reveal = 0.0;
     for (int i = 0; i < 8; ++i) {

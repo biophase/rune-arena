@@ -988,6 +988,7 @@
   "layers": [
    { "name": "shadow", "opacity": 128, "blendMode": "normal" },
    { "name": "main", "opacity": 255, "blendMode": "normal" },
+   { "name": "team_color", "opacity": 255, "blendMode": "normal" },
    { "name": "foreground", "opacity": 255, "blendMode": "normal" },
    { "name": "canopy_foreground", "opacity": 255, "blendMode": "normal" }
   ]

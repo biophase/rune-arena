@@ -37,6 +37,21 @@ cmake --build build --target rune_arena --config Release -j4
 Classic is retired from the map picker and the default bot rotation. Its PNG
 remains available to historical tests and explicit headless runs.
 
+## Paint tall grass
+
+Open `twinlane_grass` for an example. In **Tall grass**, select **Broadleaf**
+for arching leaves or **Fineblade** for upright blades. Left-drag to paint
+32×32 tiles and right-drag to restore plain grass. Each brush paints walkable
+terrain and preserves the object layer. Taller clumps fill the interior and
+shorter tufts soften the boundary. If the tile directly south is water,
+the front tufts sit four pixels farther inland. The two species can share
+an edge and provide identical cover.
+
+Edit `assets/tall_grass_modular/tall_grass_32x32.aseprite` and run
+`assets/build_modular.sh tall_grass` to re-export. Each species tag has
+three full-height cels followed by three sparse cels, all rooted along the
+bottom. The renderer picks a variation per clump and animates the wind.
+
 ## Paint deep water
 
 Select **Terrain → Deep water**. Each square on the highlighted grid covers

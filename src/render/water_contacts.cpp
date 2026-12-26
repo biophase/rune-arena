@@ -320,13 +320,13 @@ void Contacts::DrawSilhouette(const Shadow& shadow, Color tint) const {
 
 // Keep each row on the pixel grid. Consecutive rows with the same bend
 // share a quad, so a two-pixel sway needs at most three batched quads.
-void DrawSwayingPlant(Texture texture, Rectangle src, Rectangle dst, Color tint, float time) {
+void DrawSwayingPlant(Texture texture, Rectangle src, Rectangle dst, Color tint, float time, float extra_bend) {
     const float phase = dst.x*.034f + dst.y*.019f;
     const float wind = .76f*std::sin(time*1.35f + phase) + .24f*std::sin(time*2.1f + phase*1.7f);
-    const float bend = wind * (dst.height > cell ? 2.2f : 1.15f);
+    const float bend = wind * (dst.height > cell ? 2.2f : 1.15f) + extra_bend;
     const int rows = int(std::round(dst.height));
     // The tall sheets leave ~20 pixels clear above the tips.
-    const float stem = rows > cell ? 39.f : 26.f;
+    const float stem = rows > cell ? 39.f : std::clamp(rows - 6.f, 1.f, 26.f);
     int start = 0, offset = int(std::round(bend));
     for (int y = 1; y <= rows; ++y) {
         const float h = std::clamp((rows - 5.f - y)/stem, 0.f, 1.f);

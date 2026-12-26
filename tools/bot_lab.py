@@ -15,8 +15,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+EXTRA_TRAITS = dict(arcane=.60, mastery=.65, health=.52, mana=.38, search=.65, contest=.55, channel=.60)
 TRAITS = ("aggression", "objective", "control", "retreat", "prediction",
-          "reserve", "loot", "dodge", "water", "combo")
+          "reserve", "loot", "dodge", "water", "combo", *EXTRA_TRAITS)
 
 
 def roster(value):
@@ -240,7 +241,7 @@ def breed(parents, args, generation):
         child = {}
         forced = rng.choice(TRAITS)
         for key in TRAITS:
-            value = rng.choice((a, b))[key]
+            value = rng.choice((a, b)).get(key, EXTRA_TRAITS.get(key))
             if key == forced or rng.random() < 0.4:
                 value += rng.gauss(0, sigma)
             child[key] = round(max(0.0, min(1.0, value)), 5)
@@ -275,6 +276,8 @@ def evolve(args, profiles, config):
     if args.name in profiles or not re.fullmatch(r"[a-zA-Z0-9_-]{1,18}", args.name):
         raise ValueError("Choose an unused profile name of 1..18 letters, digits, hyphens or underscores")
     base = profiles[args.base]
+    if isinstance(base, dict):
+        base = {**EXTRA_TRAITS, **base}
     if not isinstance(base, dict) or set(base) != set(TRAITS) or any(
             type(value) not in (float, int) or not 0 <= value <= 1 for value in base.values()):
         raise ValueError(f"Invalid traits for {args.base}")

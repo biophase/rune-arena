@@ -106,9 +106,24 @@ bool EquipmentRegistry::LoadFromFile(const std::string& path) {
             profile.active_window_seconds = value.value("active_window_seconds", 0.0f);
             profile.hit_start_seconds = value.value("hit_start_seconds", profile.windup_seconds);
             profile.hit_end_seconds = value.value("hit_end_seconds", profile.active_window_seconds);
+            // Hit times are authored on the unscaled clip. Cooldowns use real gameplay time.
+            profile.playback_speed = std::clamp(value.value("playback_speed", 1.0f), 0.1f, 4.0f);
+            profile.mastery_cooldown_seconds = std::max(0.0f, value.value("mastery_cooldown_seconds", 0.0f));
+            const std::string mastery = value.value("mastery", "");
+            if (mastery == "reel_in") profile.mastery = MasteryAction::ReelIn;
+            else if (mastery == "sword_dash") profile.mastery = MasteryAction::SwordDash;
+            else if (mastery == "heavy_strike") profile.mastery = MasteryAction::HeavyStrike;
+            else if (!mastery.empty()) {
+                last_error_ = "Unknown mastery " + mastery + " on " + profile.id;
+                return false;
+            }
+            profile.windup_seconds /= profile.playback_speed;
+            profile.active_window_seconds /= profile.playback_speed;
+            profile.hit_start_seconds /= profile.playback_speed;
+            profile.hit_end_seconds /= profile.playback_speed;
             profile.range = value.value("range", 0.0f);
             profile.damage = value.value("damage", 0);
-            profile.knockback_pixels = std::clamp(value.value("knockback_pixels", 0.0f), 0.0f, 256.0f);
+            profile.knockback_pixels = std::clamp(value.value("knockback_pixels", 0.0f), -256.0f, 256.0f);
             profile.hit_shape_id = value.value("hit_shape_id", "");
             profile.attack_animation = value.value("attack_animation", "melee_attack");
             profile.action_state = ParsePlayerActionState(value.value("action_state", "idle"));
