@@ -44,7 +44,7 @@ void GameApp::RenderGameMenu() {
     }
 
     const float width = page == Page::Controls ? 752 : 436;
-    const float height = page == Page::Controls ? 456 : (page == Page::Settings ? 364 : 306);
+    const float height = page == Page::Controls ? 456 : (page == Page::Settings || page == Page::Debug ? 364 : 306);
     const float x = std::floor((GetScreenWidth() - width) / 2);
     const float y = std::floor((GetScreenHeight() - height) / 2);
     const float left = x + 24;
@@ -184,7 +184,14 @@ void GameApp::RenderGameMenu() {
             }
             if (check(1, "Show Collision Shapes", settings_.show_collision_shapes)) save = true;
             if (check(2, "Show Trail Geometry", settings_.show_trail_geometry)) save = true;
-            DrawText("Show solid colors instead of flames.", left, y + 208, 20, muted);
+            DrawText("Show solid colors instead of flames.", left, y + 205, 20, muted);
+            if (GameUi::Button({left, y + 239, inner, 38}, GetTime() < report_copied_until_ ?
+                               "Report copied" : "Copy playtest report", false, 20)) {
+                SamplePlaytest(true);
+                SetClipboardText(playtest_log_.Report().c_str());
+                report_copied_until_ = GetTime() + 1.5;
+            }
+            DrawText("Build, FPS and network data only. No chat, names or IPs.", left, y + 285, 10, muted);
             break;
     }
     if (page != Page::Home && !dragging && !capturing &&

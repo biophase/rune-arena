@@ -150,7 +150,8 @@ void DrawRoster(const GameState& state, Rectangle panel, int team, const RosterA
         if (player.team != team) continue;
         const Color color = player.alive ? RAYWHITE : kMuted;
         const char* name = player.name.empty() ? TextFormat("Player %d", player.id) : player.name.c_str();
-        const auto row = friendly ? BuildRosterLoadout(player, *friendly) : RosterLoadout{};
+        if (player.LeftMatch()) name = TextFormat("(left) %s", name);
+        const auto row = friendly && !player.LeftMatch() ? BuildRosterLoadout(player, *friendly) : RosterLoadout{};
         const int available = kills - column / 2 - left - 3;
         const int size = row.count ? std::clamp((available - 32) / row.count - 2, 1, row_height) : 0;
         const int name_width = std::max(1, available - (row.count ? (size + 2) * row.count + 6 : 0));
@@ -861,13 +862,15 @@ void DrawMatchStatistics(const GameState& state, int winning_team) {
 PostMatchLayout GetPostMatchLayout(int width, int height, bool statistics) {
     const int unit = std::clamp(std::min(width / 144, height / 86), 3, 12);
     const int title_y = height / 2 - 3 * unit;
-    const int button_w = std::min((width - 48) / 2, std::clamp(unit * 24, 148, 256));
+    const int button_w = std::min((width - 60) / 3, std::clamp(unit * 24, 148, 256));
     const int button_h = statistics ? 44 : std::clamp(unit * 6, 40, 64);
     const int y = statistics ? height - 90 : title_y + 12 * unit;
     const int gap = std::max(6, unit);
+    const int middle = (width - button_w) / 2;
     return {unit, title_y,
-            {float(width / 2 - gap - button_w), float(y), float(button_w), float(button_h)},
-            {float(width / 2 + gap), float(y), float(button_w), float(button_h)}};
+            {float(middle - gap - button_w), float(y), float(button_w), float(button_h)},
+            {float(middle + gap + button_w), float(y), float(button_w), float(button_h)},
+            {float(middle), float(y), float(button_w), float(button_h)}};
 }
 
 const char* MatchResultTitle(int winning_team, int local_team) {
@@ -892,5 +895,6 @@ void DrawPostMatch(const GameState& state, int winning_team, bool statistics, fl
     }
     const int font = statistics || layout.unit < 10 ? 20 : 30;
     GameUi::DrawButton(layout.toggle_statistics, statistics ? "Back" : "Statistics", true, font);
+    GameUi::DrawButton(layout.lobby, "Lobby", false, font);
     GameUi::DrawButton(layout.main_menu, "Main menu", false, font);
 }

@@ -31,6 +31,11 @@ struct NetTelemetry {
     uint64_t delta_snapshots_received_total = 0;
     uint64_t dropped_delta_missing_base_total = 0;
     uint64_t reconciliation_corrections_total = 0;
+    uint64_t stale_snapshots_total = 0;
+    uint64_t ignored_inputs_total = 0;
+    uint64_t send_failures_total = 0;
+    uint32_t last_snapshot_gap_ms = 0;
+    uint32_t longest_snapshot_gap_ms = 0;
 
     float bytes_per_sec_up = 0.0f;
     float bytes_per_sec_down = 0.0f;
@@ -55,16 +60,30 @@ class NetworkManager {
     explicit NetworkManager(std::unique_ptr<INetworkTransport> transport = nullptr);
     ~NetworkManager();
 
-    bool StartHost(int port);
+    void SetTransport(std::unique_ptr<INetworkTransport> transport);
+    void StartLocal();
+    bool StartHost(const NetworkEndpoint& endpoint);
+    bool StartHost(int port) { return StartHost(NetworkEndpoint::Lan({}, port)); }
     bool StartClient();
-    bool ConnectToHost(const std::string& ip, int port);
+    bool ConnectToHost(const NetworkEndpoint& endpoint);
+    bool ConnectToHost(const std::string& ip, int port) { return ConnectToHost(NetworkEndpoint::Lan(ip, port)); }
+    int BoundPort() const { return transport_->BoundPort(); }
+    int PingMilliseconds() const { return transport_->PingMilliseconds(server_peer_id_); }
+    void SetGuestLimit(int guests);
+    void EnterLobby();
+    void NotifyMapReady();
+    bool AllMapsReady() const;
+    uint32_t SnapshotAgeMs() const;
+    bool AwaitingResults() const;
+    bool HasPendingResult() const { return latest_snapshot_ && latest_snapshot_->match_finished; }
+    bool HasPendingMatch() const { return pending_match_start_.has_value(); }
     void Stop();
 
     void SetLocalPlayerName(const std::string& player_name);
 
     void Poll();
     bool IsHost() const;
-    bool HasPeers() const { return !peers_.empty(); }
+    bool HasPeers() const;
     bool IsConnected() const;
     ClientConnectionState GetClientConnectionState() const;
     bool HasReceivedJoinAck() const;
@@ -78,6 +97,7 @@ class NetworkManager {
 
     void BroadcastSnapshot(const ServerSnapshotMessage& message);
     std::optional<ServerSnapshotMessage> ConsumeLatestSnapshot();
+    int LastAppliedSnapshotId() const { return last_client_applied_snapshot_id_; }
 
     void BroadcastLobbyState(const LobbyStateMessage& message);
     std::optional<LobbyStateMessage> ConsumeLobbyState();
@@ -112,11 +132,28 @@ class NetworkManager {
     struct PeerInfo {
         int player_id = -1;
         std::string name;
+        uint32_t connected_ms = 0;
+        uint32_t last_input_ms = 0;
+        bool joined = false;
+        bool rejected = false;
+        bool map_ready = false;
+        bool result_received = false;
+        int result_retries = 0;
+        uint32_t last_result_ms = 0;
+        std::vector<uint8_t> fast_result;
+        int last_move_seq = -1;
+        int last_action_seq = -1;
         int last_acked_snapshot_id = 0;
         int last_keyframe_snapshot_id_sent = 0;
+        int last_preview_generation = -1;
+        int last_lobby_revision = -1;
     };
 
-    void SendPacketToPeer(NetworkPeerId peer_id, const std::vector<uint8_t>& packet_data,
+    void ResetRound(int match_id);
+    void FailClient(const std::string& message);
+    void AcceptAck(PeerInfo& peer, int snapshot_id);
+    void ReceiveSnapshot(const uint8_t* payload, size_t size);
+    bool SendPacketToPeer(NetworkPeerId peer_id, const std::vector<uint8_t>& packet_data,
                           NetworkPacketReliability reliability, uint8_t channel, bool is_snapshot);
     void BroadcastPacket(const std::vector<uint8_t>& packet_data, NetworkPacketReliability reliability, uint8_t channel,
                          bool is_snapshot);
@@ -127,8 +164,22 @@ class NetworkManager {
     std::unique_ptr<INetworkTransport> transport_;
     bool is_host_ = false;
     bool connected_ = false;
+    bool local_ = false;
+    int guest_limit_ = Constants::kNetworkMaxPlayers - 1;
+    uint32_t connect_started_ms_ = 0;
+    uint32_t last_packet_ms_ = 0;
+    int match_id_ = 0;
+    int held_since_seq_ = -1;
+    uint32_t match_started_ms_ = 0;
+    bool finished_ = false;
+    int final_snapshot_id_ = 0;
+    bool baseline_requested_ = false;
+    uint32_t last_snapshot_ms_ = 0;
+    std::vector<uint8_t> last_lobby_packet_;
+    int lobby_revision_ = 0;
 
     NetworkPeerId server_peer_id_ = 0;
+    uint64_t lobby_id_ = 0;
 
     int next_remote_player_id_ = 1;
     std::string local_player_name_ = "Player";

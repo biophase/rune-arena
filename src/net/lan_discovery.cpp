@@ -26,7 +26,6 @@ using SocketLenType = socklen_t;
 
 namespace {
 
-constexpr const char* kDiscoveryMagic = "RUNE_ARENA";
 constexpr double kHostStaleTimeoutSeconds = 8.0;
 
 void LogSocketError(const char* context) {
@@ -43,7 +42,7 @@ double GetNowSeconds() {
     return std::chrono::duration<double>(now - start).count();
 }
 
-void CloseSocketSafe(int& socket_fd) {
+void CloseSocketSafe(std::intptr_t& socket_fd) {
     if (socket_fd < 0) {
         return;
     }
@@ -55,7 +54,7 @@ void CloseSocketSafe(int& socket_fd) {
     socket_fd = -1;
 }
 
-void SetSocketNonBlocking(int socket_fd) {
+void SetSocketNonBlocking(std::intptr_t socket_fd) {
 #ifdef _WIN32
     u_long mode = 1;
     ioctlsocket(static_cast<SOCKET>(socket_fd), FIONBIO, &mode);
@@ -127,7 +126,7 @@ bool LanDiscovery::EnsureSocketApiInitialized() {
     return true;
 }
 
-bool LanDiscovery::StartHostBroadcaster(const std::string& host_name, int game_port) {
+bool LanDiscovery::StartHostBroadcaster(const DiscoveredHost& host) {
     if (!EnsureSocketApiInitialized()) {
         std::printf("[DISCOVERY] Host broadcaster failed: socket API init failed\n");
         return false;
@@ -135,7 +134,7 @@ bool LanDiscovery::StartHostBroadcaster(const std::string& host_name, int game_p
 
     CloseSocketSafe(broadcaster_socket_);
 
-    broadcaster_socket_ = static_cast<int>(socket(AF_INET, SOCK_DGRAM, 0));
+    broadcaster_socket_ = static_cast<std::intptr_t>(socket(AF_INET, SOCK_DGRAM, 0));
     if (broadcaster_socket_ < 0) {
         LogSocketError("Host broadcaster socket()");
         return false;
@@ -146,13 +145,17 @@ bool LanDiscovery::StartHostBroadcaster(const std::string& host_name, int game_p
                sizeof(broadcast_enabled));
     SetSocketNonBlocking(broadcaster_socket_);
 
-    host_name_ = host_name;
     host_local_ip_ = DetectLocalIpv4Address();
-    host_port_ = game_port;
+    Publish(host);
     next_broadcast_time_seconds_ = 0.0;
-    std::printf("[DISCOVERY] Host broadcaster started as '%s' at %s:%d\n", host_name_.c_str(),
-                host_local_ip_.c_str(), host_port_);
     return true;
+}
+
+void LanDiscovery::Publish(const DiscoveredHost& host) {
+    auto packet = EncodeListing(host);
+    if (packet == advertisement_) return;
+    advertisement_ = std::move(packet);
+    next_broadcast_time_seconds_ = 0.0;
 }
 
 bool LanDiscovery::StartClientListener() {
@@ -163,7 +166,7 @@ bool LanDiscovery::StartClientListener() {
 
     CloseSocketSafe(listener_socket_);
 
-    listener_socket_ = static_cast<int>(socket(AF_INET, SOCK_DGRAM, 0));
+    listener_socket_ = static_cast<std::intptr_t>(socket(AF_INET, SOCK_DGRAM, 0));
     if (listener_socket_ < 0) {
         LogSocketError("Client listener socket()");
         return false;
@@ -213,58 +216,35 @@ void LanDiscovery::Update() {
         target.sin_port = htons(static_cast<uint16_t>(Constants::kDiscoveryPort));
         target.sin_addr.s_addr = INADDR_BROADCAST;
 
-        const std::string payload = std::string(kDiscoveryMagic) + "|" + host_name_ + "|" + std::to_string(host_port_);
-        sendto(broadcaster_socket_, payload.data(), static_cast<int>(payload.size()), 0,
+        sendto(broadcaster_socket_, advertisement_.data(), static_cast<int>(advertisement_.size()), 0,
                reinterpret_cast<sockaddr*>(&target), sizeof(target));
 
         next_broadcast_time_seconds_ = now + 1.0;
     }
 
     if (listener_socket_ >= 0) {
-        char buffer[512];
+        char buffer[1025];
         sockaddr_in source = {};
         SocketLenType source_len = sizeof(source);
 
-        while (true) {
+        for (int count = 0; count < 64; ++count) {
             const int read_bytes = recvfrom(listener_socket_, buffer, sizeof(buffer) - 1, 0,
                                             reinterpret_cast<sockaddr*>(&source), &source_len);
             if (read_bytes <= 0) {
                 break;
             }
 
-            buffer[read_bytes] = '\0';
-            const std::string packet(buffer);
-            const size_t first = packet.find('|');
-            const size_t second = packet.find('|', first == std::string::npos ? first : first + 1);
-            if (first == std::string::npos || second == std::string::npos) {
-                continue;
-            }
-
-            const std::string magic = packet.substr(0, first);
-            if (magic != kDiscoveryMagic) {
-                continue;
-            }
-
-            const std::string name = packet.substr(first + 1, second - first - 1);
-            const std::string port_text = packet.substr(second + 1);
-            const int port = atoi(port_text.c_str());
-
-            DiscoveredHost host;
-            host.name = name;
-            host.ip = EndpointToIpString(source);
-            host.port = port;
-            host.last_seen_seconds = now;
-            const bool was_known = discovered_hosts_.find(host.ip) != discovered_hosts_.end();
-            discovered_hosts_[host.ip] = host;
-            if (!was_known) {
-                std::printf("[DISCOVERY] Found host '%s' at %s:%d\n", host.name.c_str(), host.ip.c_str(), host.port);
-            }
+            auto host = DecodeListing(std::string(buffer, read_bytes), NetworkRoute::Lan);
+            if (!host) continue;
+            host->endpoint.address = EndpointToIpString(source);
+            host->last_seen_seconds = now;
+            const auto key = host->Key();
+            if (discovered_hosts_.size() < 128 || discovered_hosts_.count(key))
+                discovered_hosts_[key] = std::move(*host);
         }
 
         for (auto it = discovered_hosts_.begin(); it != discovered_hosts_.end();) {
             if (now - it->second.last_seen_seconds > kHostStaleTimeoutSeconds) {
-                std::printf("[DISCOVERY] Host timed out '%s' at %s:%d\n", it->second.name.c_str(),
-                            it->second.ip.c_str(), it->second.port);
                 it = discovered_hosts_.erase(it);
             } else {
                 ++it;
@@ -281,7 +261,7 @@ std::vector<DiscoveredHost> LanDiscovery::GetHosts() const {
     }
 
     std::sort(result.begin(), result.end(), [](const DiscoveredHost& a, const DiscoveredHost& b) {
-        return a.last_seen_seconds > b.last_seen_seconds;
+        return a.Key() < b.Key();
     });
     return result;
 }

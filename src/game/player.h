@@ -10,6 +10,16 @@
 #include "game/game_types.h"
 #include "game/status_effect.h"
 
+// Short history for clients that miss the entire active window between two
+// snapshots. It describes presentation only and never creates another hit.
+struct RecentSwing {
+    float start_seconds = -1.f;
+    float aim_x = 0.f;
+    float aim_y = 0.f;
+    MasteryAction mastery = MasteryAction::None;
+    std::string weapon;
+};
+
 struct Player {
     int id = -1;
     std::string name;
@@ -48,6 +58,7 @@ struct Player {
     bool NotVisibleTo(int viewer_team) const { return OpacityTo(viewer_team) == 0; }
 
     bool awaiting_respawn = false;
+    bool LeftMatch() const { return !alive && !awaiting_respawn; }
     float respawn_remaining = 0.0f;
     GridCoord spawn_cell = {0, 0};
     float outside_zone_damage_accumulator = 0.0f;
@@ -97,6 +108,9 @@ struct Player {
     float melee_cooldown_remaining = 0.0f;
     bool weapon_mastery = false;
     float mastery_charge_seconds = 0.0f;
+    int mastery_press_seq = -1; // Host-only, paired with a reliable remote release.
+    RecentSwing last_swing;
+    bool remote_swing_pending = false;
     float mastery_cooldown_remaining = 0.0f;
     float mastery_cooldown_total = 0.0f;
     int last_inventory_sync_seq = 0;

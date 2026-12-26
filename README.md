@@ -1,13 +1,19 @@
-# Rune Arena
+# OGAN (Rune Arena)
+
+**[Steam Playtest and multiplayer setup](STEAM_PLAYTEST.md)** covers what works now,
+local internet-condition testing, packaging and the checklist for Valve approval.
+See [network test results](docs/NETWORK_TESTS.md) for measurements and test commands.
 
 ## Play with bots
 
-Host a lobby, choose **Manage Bots**, and add up to eight bots. Click the personality,
-difficulty or team to cycle it. Auto balances around human players and fixed team
-choices. Pair **vanguard** with **duelist** for a trained Castle Charge team, or
+Choose **Play → Local game**, open **Manage Bots**, and add up to eight bots.
+Click a bot’s personality, difficulty or team to cycle it. Auto balances around
+human players and fixed team choices. Pair **vanguard** with **duelist** for a trained Castle Charge team, or
 try **tactician** with **pyromancer** for more area control and fire spells.
 Return to the lobby and click **Start Match**. A solo host can start with bots.
-Everyone connecting to the host needs the same build (network protocol 20).
+For multiplayer, choose **Room preview** on one computer or **LAN games** on a local
+network. Network lobbies have eight seats including the host. Everyone needs
+the same build ID and network protocol (currently 21).
 
 Every interactive match opens with ten seconds to choose skills at your castle.
 Chat counts down from 10 to 1. Players and bots stay at spawn until the castle
@@ -38,7 +44,8 @@ Chains, Weapon Mastery, Health and Mana upgrades beside each name. Dark wedges s
 
 At the end of a match, **Victory**, **Defeat** or **Draw** appears over the
 arena. Select **Statistics** to see team scores and the match timeline, or
-**Main menu** to leave. **Enter** switches between the card and statistics.
+**Lobby** for a rematch in the same room, or **Main menu** to leave.
+**Enter** switches between the card and statistics.
 **Esc** goes back from statistics and leaves the match from the result card.
 
 **Arcane** unlocks alongside Earth at castle level 2. Both cost 7 mana and have
@@ -235,10 +242,6 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 .\build\Release\rune_arena.exe
 ```
-
-Set to private network on windows 11
-Settings -> Network & Internet -> Wi-Fi -> <current_net> -> Private network
-
 
 Linux / Ubuntu
 ```

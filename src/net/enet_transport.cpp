@@ -6,6 +6,13 @@
 
 namespace {
 
+enet_uint32 PacketFlags(NetworkPacketReliability reliability) {
+    // ENet silently promotes an oversized unflagged datagram to the reliable
+    // queue. Losing one fragment must never stall newer world updates.
+    return reliability == NetworkPacketReliability::Reliable ? ENET_PACKET_FLAG_RELIABLE
+                                                             : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT;
+}
+
 std::string AddressToString(const ENetAddress& address) {
     char ip[64] = {};
     enet_address_get_host_ip(&address, ip, sizeof(ip));
@@ -25,8 +32,12 @@ ENetTransport::ENetTransport() = default;
 
 ENetTransport::~ENetTransport() { Stop(); }
 
-bool ENetTransport::StartHost(int port) {
+bool ENetTransport::StartHost(const NetworkEndpoint& endpoint) {
     Stop();
+    if (endpoint.route == NetworkRoute::Steam || endpoint.port < 0 || endpoint.port > 65535) {
+        last_error_ = "Invalid LAN host endpoint.";
+        return false;
+    }
     if (!EnsureEnetInitialized()) {
         last_error_ = "enet initialization failed";
         return false;
@@ -34,7 +45,8 @@ bool ENetTransport::StartHost(int port) {
 
     ENetAddress address;
     address.host = ENET_HOST_ANY;
-    address.port = static_cast<enet_uint16>(port);
+    if (endpoint.route == NetworkRoute::Loopback) enet_address_set_host_ip(&address, "127.0.0.1");
+    address.port = static_cast<enet_uint16>(endpoint.port);
 
     host_ = enet_host_create(&address, 16, 2, 0, 0);
     if (host_ == nullptr) {
@@ -65,15 +77,20 @@ bool ENetTransport::StartClient() {
     return true;
 }
 
-bool ENetTransport::ConnectToHost(const std::string& ip, int port) {
+bool ENetTransport::ConnectToHost(const NetworkEndpoint& endpoint) {
+    if (endpoint.route == NetworkRoute::Steam || endpoint.port < 1 || endpoint.port > 65535) {
+        last_error_ = "Invalid LAN endpoint.";
+        return false;
+    }
     if (host_ == nullptr || is_host_) {
         last_error_ = "client transport is not running";
         return false;
     }
 
     ENetAddress address;
-    address.port = static_cast<enet_uint16>(port);
-    if (enet_address_set_host(&address, ip.c_str()) != 0) {
+    address.port = static_cast<enet_uint16>(endpoint.port);
+    const char* ip = endpoint.route == NetworkRoute::Loopback ? "127.0.0.1" : endpoint.address.c_str();
+    if (enet_address_set_host_ip(&address, ip) != 0) {
         last_error_ = "failed to resolve host address";
         return false;
     }
@@ -95,7 +112,7 @@ void ENetTransport::Disconnect(NetworkPeerId peer_id) {
         return;
     }
 
-    enet_peer_disconnect(peer, 0);
+    enet_peer_disconnect_later(peer, 0);
     if (host_ != nullptr) {
         enet_host_flush(host_);
     }
@@ -103,6 +120,9 @@ void ENetTransport::Disconnect(NetworkPeerId peer_id) {
 
 void ENetTransport::Stop() {
     if (host_ != nullptr) {
+        for (const auto& entry : peers_by_id_) {
+            if (entry.second->state == ENET_PEER_STATE_CONNECTED) enet_peer_disconnect_now(entry.second, 1);
+        }
         enet_host_destroy(host_);
         host_ = nullptr;
     }
@@ -150,6 +170,7 @@ bool ENetTransport::PollEvent(NetworkEvent* out_event) {
         }
         case ENET_EVENT_TYPE_DISCONNECT: {
             out_event->type = NetworkEventType::Disconnected;
+            out_event->closed_by_peer = event.data == 1;
             out_event->peer_id = RegisterPeer(event.peer);
             out_event->channel = 0;
             out_event->port = event.peer->address.port;
@@ -172,15 +193,26 @@ bool ENetTransport::SendPacket(NetworkPeerId peer_id, const std::vector<uint8_t>
         return false;
     }
 
-    ENetPacket* packet = enet_packet_create(packet_data.data(), packet_data.size(),
-                                            reliability == NetworkPacketReliability::Reliable
-                                                ? ENET_PACKET_FLAG_RELIABLE
-                                                : 0);
+    // ENet counts every map-fragment ACK as an independent RTT sample.
+    // A single busy tick can drop the throttle to zero for seconds, even
+    // on localhost. Preserve a playable input/snapshot cadence within the
+    // negotiated bandwidth limit. Reliable traffic keeps ENet's pacing.
+    if (reliability == NetworkPacketReliability::Unreliable) {
+        const bool fast_link = peer->roundTripTime <= 25 && peer->roundTripTimeVariance <= 10;
+        const auto floor = fast_link ? peer->packetThrottleLimit : peer->packetThrottleLimit / 4;
+        if (peer->packetThrottle < floor) peer->packetThrottle = floor;
+    }
+
+    ENetPacket* packet = enet_packet_create(packet_data.data(), packet_data.size(), PacketFlags(reliability));
     if (packet == nullptr) {
         return false;
     }
 
-    enet_peer_send(peer, channel, packet);
+    if (enet_peer_send(peer, channel, packet) != 0) {
+        enet_packet_destroy(packet);
+        last_error_ = "Could not queue network packet.";
+        return false;
+    }
     if (host_ != nullptr) {
         enet_host_flush(host_);
     }
@@ -193,10 +225,7 @@ bool ENetTransport::BroadcastPacket(const std::vector<uint8_t>& packet_data, Net
         return false;
     }
 
-    ENetPacket* packet = enet_packet_create(packet_data.data(), packet_data.size(),
-                                            reliability == NetworkPacketReliability::Reliable
-                                                ? ENET_PACKET_FLAG_RELIABLE
-                                                : 0);
+    ENetPacket* packet = enet_packet_create(packet_data.data(), packet_data.size(), PacketFlags(reliability));
     if (packet == nullptr) {
         return false;
     }
@@ -204,6 +233,13 @@ bool ENetTransport::BroadcastPacket(const std::vector<uint8_t>& packet_data, Net
     enet_host_broadcast(host_, channel, packet);
     enet_host_flush(host_);
     return true;
+}
+
+int ENetTransport::BoundPort() const { return host_ ? host_->address.port : 0; }
+
+int ENetTransport::PingMilliseconds(NetworkPeerId peer_id) const {
+    auto* peer = FindPeer(peer_id);
+    return peer && peer->lastRoundTripTime ? static_cast<int>(peer->roundTripTime) : -1;
 }
 
 bool ENetTransport::IsHost() const { return is_host_; }
@@ -239,6 +275,7 @@ NetworkPeerId ENetTransport::RegisterPeer(ENetPeer* peer) {
         return existing->second;
     }
 
+    enet_peer_timeout(peer, ENET_PEER_TIMEOUT_LIMIT, 5000, 10000);
     const NetworkPeerId peer_id = next_peer_id_++;
     peer_ids_[peer] = peer_id;
     peers_by_id_[peer_id] = peer;

@@ -1,5 +1,6 @@
 #include "assets/map_loader.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <unordered_set>
 
@@ -16,11 +17,13 @@ size_t PackWarnColor(const Color& pixel) {
     return (static_cast<size_t>(pixel.r) << 16u) | (static_cast<size_t>(pixel.g) << 8u) | static_cast<size_t>(pixel.b);
 }
 
-bool LoadImagePixels(const std::string& image_path, Image* out_image, Color** out_pixels) {
+bool LoadImagePixels(const std::string& image_path, Image* out_image, Color** out_pixels,
+                     const std::vector<uint8_t>* received) {
     if (out_image == nullptr || out_pixels == nullptr) {
         return false;
     }
-    *out_image = LoadImage(image_path.c_str());
+    *out_image = received ? LoadImageFromMemory(".png", received->data(), int(received->size())) :
+                            LoadImage(image_path.c_str());
     if (!out_image->data) {
         TraceLog(LOG_ERROR, "Failed to load map image: %s", image_path.c_str());
         return false;
@@ -48,10 +51,10 @@ void ResetMapData(int width, int height, MapData& out_map) {
 }
 
 bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects_db, MapData& out_map,
-                   std::vector<MapCell>* source) {
+                   std::vector<MapCell>* source, const std::vector<uint8_t>* received = nullptr) {
     Image map_image = {};
     Color* pixels = nullptr;
-    if (!LoadImagePixels(image_path, &map_image, &pixels)) {
+    if (!LoadImagePixels(image_path, &map_image, &pixels, received)) {
         return false;
     }
 
@@ -120,19 +123,20 @@ bool LoadLegacyMap(const std::string& image_path, const ObjectsDatabase* objects
 }
 
 bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, MapData& out_map,
-                   std::vector<MapCell>* source) {
+                    std::vector<MapCell>* source, const std::vector<uint8_t>* terrain = nullptr,
+                    const std::vector<uint8_t>* objects = nullptr) {
     const std::string terrain_path = MapCatalog::Layer(map_dir, "terrain.png").string();
     const std::string objects_path = MapCatalog::Layer(map_dir, "objects.png").string();
 
     Image terrain_image = {};
     Color* terrain_pixels = nullptr;
-    if (!LoadImagePixels(terrain_path, &terrain_image, &terrain_pixels)) {
+    if (!LoadImagePixels(terrain_path, &terrain_image, &terrain_pixels, terrain)) {
         return false;
     }
 
     Image objects_image = {};
     Color* objects_pixels = nullptr;
-    if (!LoadImagePixels(objects_path, &objects_image, &objects_pixels)) {
+    if (!LoadImagePixels(objects_path, &objects_image, &objects_pixels, objects)) {
         UnloadImageColors(terrain_pixels);
         UnloadImage(terrain_image);
         return false;
@@ -239,6 +243,26 @@ bool LoadLayeredMap(const fs::path& map_dir, const ObjectsDatabase* objects_db, 
 }
 
 }  // namespace
+
+bool MapLoader::IsBoundedPng(const std::vector<uint8_t>& bytes) {
+    // Limit dimensions before asking the image decoder to allocate pixel buffers.
+    constexpr uint8_t header[] = {137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+    if (bytes.size() < 33 || bytes.size() > Constants::kMaxMapTransferBytes ||
+        !std::equal(std::begin(header), std::end(header), bytes.begin())) return false;
+    for (int i : {16, 20}) {
+        const uint32_t length = uint32_t(bytes[i]) << 24 | uint32_t(bytes[i + 1]) << 16 |
+                                uint32_t(bytes[i + 2]) << 8 | uint32_t(bytes[i + 3]);
+        if (length == 0 || length > 1024) return false;
+    }
+    return true;
+}
+
+bool MapLoader::LoadReceived(const std::vector<uint8_t>& terrain, const std::vector<uint8_t>* objects,
+                             const ObjectsDatabase* objects_db, MapData& out_map) const {
+    if (!IsBoundedPng(terrain) || (objects && !IsBoundedPng(*objects))) return false;
+    if (objects) return LoadLayeredMap("room", objects_db, out_map, nullptr, &terrain, objects);
+    return LoadLegacyMap("room.png", objects_db, out_map, nullptr, &terrain);
+}
 
 bool MapLoader::Load(const std::string& image_path, const ObjectsDatabase* objects_db, MapData& out_map,
                      std::vector<MapCell>* source) const {

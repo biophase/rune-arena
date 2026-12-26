@@ -50,7 +50,7 @@ inline void DrawButton(Rectangle r, const char* label, bool primary, int font, b
     const bool down = hot && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
     const Color fill = primary ? (hot ? Color{255, 224, 139, 255} : gold) : (hot ? hover : slate);
     const Color border = primary ? Color{255, 236, 166, 255} : (hot ? RAYWHITE : edge);
-    const Color shade = primary ? Color{152, 86, 35, 255} : Color{17, 22, 33, 255};
+    const Color shade = enabled && primary ? Color{152, 86, 35, 255} : Color{17, 22, 33, 255};
     const int x = int(r.x), y = int(r.y), w = int(r.width), h = int(r.height);
     const int border_px = std::max(1, int(2 * scale + .5f));
     const int bevel = scale == 1.f && h < 36 ? 2 : std::max(1, int(4 * scale + .5f));

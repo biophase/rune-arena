@@ -1,0 +1,40 @@
+# Use an SDK supplied by the Steamworks partner. The only copied file is the
+# redistributable for the requested platform. No SDK download or AppID file.
+set(STEAMWORKS_SDK_ROOT "" CACHE PATH "Steamworks SDK directory containing public/ and redistributable_bin/")
+if(OGAN_WITH_GNS)
+    message(FATAL_ERROR "Choose either OGAN_WITH_STEAMWORKS or the standalone OGAN_WITH_GNS test build.")
+endif()
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64|x64)$")
+    message(FATAL_ERROR "The OGAN Steam Playtest configuration supports Linux and Windows x64.")
+endif()
+
+set(steam_public "${STEAMWORKS_SDK_ROOT}/public")
+set(steam_bin "${STEAMWORKS_SDK_ROOT}/redistributable_bin")
+if(NOT EXISTS "${steam_public}/steam/steam_api.h")
+    message(FATAL_ERROR "Point STEAMWORKS_SDK_ROOT at the extracted SDK folder containing public/steam/steam_api.h")
+endif()
+add_library(Steamworks::API SHARED IMPORTED)
+if(WIN32)
+    set(steam_library "${steam_bin}/win64/steam_api64.dll")
+    if(NOT EXISTS "${steam_bin}/win64/steam_api64.lib")
+        message(FATAL_ERROR "The SDK is missing the 64-bit Steamworks import library.")
+    endif()
+    set_target_properties(Steamworks::API PROPERTIES IMPORTED_IMPLIB "${steam_bin}/win64/steam_api64.lib")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(steam_library "${steam_bin}/linux64/libsteam_api.so")
+    set_target_properties(Steamworks::API PROPERTIES IMPORTED_NO_SONAME TRUE)
+    set_target_properties(rune_arena PROPERTIES BUILD_WITH_INSTALL_RPATH YES INSTALL_RPATH "$ORIGIN")
+else()
+    message(FATAL_ERROR "The OGAN Steam Playtest configuration supports Linux and Windows x64.")
+endif()
+if(NOT EXISTS "${steam_library}")
+    message(FATAL_ERROR "The SDK is missing ${steam_library}.")
+endif()
+set_target_properties(Steamworks::API PROPERTIES IMPORTED_LOCATION "${steam_library}"
+                      INTERFACE_INCLUDE_DIRECTORIES "${steam_public}")
+target_link_libraries(rune_arena PRIVATE Steamworks::API)
+target_compile_definitions(rune_arena PRIVATE OGAN_WITH_STEAMWORKS=1)
+add_custom_command(TARGET rune_arena POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Steamworks::API>" "$<TARGET_FILE_DIR:rune_arena>"
+    VERBATIM
+)

@@ -13,6 +13,7 @@
 #include "game/game_types.h"
 #include "game/healing_field.h"
 #include "game/match_state.h"
+#include "game/player.h"
 
 struct ClientInputMessage {
     int player_id = -1;
@@ -27,12 +28,18 @@ struct ClientInputMessage {
     bool grappling_pressed = false;
     int request_rune_type = -1;
     std::string request_item_id;
+    int remote_action_seq = -1; // Derived by the host, never sent as a separate field.
+    int observed_press_seq = -1;
+    int observed_hold_ticks = 0;
+    int ticks_since_move = -1; // Host-side lifetime of the last received movement.
     bool toggle_inventory_mode = false;
     int seq = 0;
     float local_dt = 0.0f;
 };
 
 struct ClientMoveMessage {
+    int match_id = 0;
+    int held_since_seq = -1;
     int player_id = -1;
     int seq = 0;
     int tick = 0;
@@ -44,6 +51,7 @@ struct ClientMoveMessage {
 };
 
 struct ClientActionMessage {
+    int match_id = 0;
     int player_id = -1;
     int seq = 0;
     int last_received_snapshot_id = 0;
@@ -98,6 +106,8 @@ struct ConsoleMessage {
 };
 
 struct PlayerSnapshot {
+    // Internal binary delta flag. Always expanded before gameplay sees the state.
+    bool frame_only = false;
     uint8_t knockback_ticks = 0;
     float knockback_x = 0.0f;
     float knockback_y = 0.0f;
@@ -119,6 +129,7 @@ struct PlayerSnapshot {
     bool alive = true;
     int facing = 0;
     int action_state = 0;
+    RecentSwing last_swing;
     float melee_active_remaining = 0.0f;
     float melee_cooldown_remaining = 0.0f;
     bool weapon_mastery = false;
@@ -396,6 +407,7 @@ struct GrapplingHookSnapshot {
 };
 
 struct ServerSnapshotMessage {
+    int match_id = 0;
     int server_tick = 0;
     int snapshot_id = 0;
     int base_snapshot_id = 0;
@@ -459,6 +471,7 @@ struct LobbyPlayerInfo {
 struct LobbyStateMessage {
     std::vector<LobbyPlayerInfo> players;
     bool host_can_start = false;
+    bool auto_fill = false;
     bool allow_cheats = false;
     int mode_type = 0;
     int round_time_seconds = 0;

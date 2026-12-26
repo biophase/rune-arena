@@ -18,14 +18,15 @@ std::string FormatMmSs(int total_seconds) {
 
 }  // namespace
 
-LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_host, const std::string& host_display_ip,
+LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_host, const std::string& room_label,
                         int mode_type, int round_time_seconds, int best_of_target_kills,
                         bool zone_enabled, bool allow_cheats, float shrink_tiles_per_second, float shrink_start_seconds,
                         float min_arena_radius_tiles,
                         const std::string& mode_name, const std::string& connection_status,
                         const std::string& selected_map_label, const std::string& map_options_text,
                         int selected_map_index, bool map_dropdown_edit_mode, const Texture2D* preview_texture,
-                        bool has_preview_texture, const std::string& preview_status_text) {
+                        bool has_preview_texture, const std::string& preview_status_text,
+                        int local_id, bool show_code, bool code_copied, bool auto_fill) {
     LobbyUiResult result;
     result.selected_map_index = selected_map_index;
     result.map_dropdown_edit_mode = map_dropdown_edit_mode;
@@ -61,8 +62,12 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
 
     GameUi::Panel({float(panel_x), float(panel_y), float(panel_w), float(panel_h)});
     DrawText("Lobby", left, panel_y + 19, 30, RAYWHITE);
-    DrawText(TextFormat("Host: %s", host_display_ip.c_str()), left + 122, panel_y + 27, font, muted);
-    const int status_size = GameUi::FitText(connection_status.c_str(), inner_w - 448);
+    const int info_w = std::min(310, inner_w - (show_code ? 470 : 326));
+    DrawText(room_label.c_str(), left + 122, panel_y + 27, GameUi::FitText(room_label.c_str(), info_w), muted);
+    if (show_code)
+        result.copy_code = GameUi::Button(bounds(left + 130 + info_w, panel_y + 17, 134, 36),
+                                         code_copied ? "Copied" : "Copy code");
+    const int status_size = GameUi::FitText(connection_status.c_str(), inner_w - 132 - info_w - (show_code ? 148 : 0));
     DrawText(connection_status.c_str(), right - MeasureText(connection_status.c_str(), status_size), panel_y + 27, status_size,
              Color{168, 220, 188, 255});
     DrawLine(left, panel_y + 66, right, panel_y + 66, divider);
@@ -141,11 +146,18 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
         DrawRectangle(players_x, y, players_w, 30, GameUi::slate);
         DrawRectangle(players_x, y, 4, 30, players[i].team == Constants::kTeamRed ?
                       Color{255, 120, 120, 255} : Color{120, 170, 255, 255});
-        const int size = GameUi::FitText(players[i].name.c_str(), players_w - 16);
-        DrawText(players[i].name.c_str(), players_x + 10, y + (30 - size) / 2, size, RAYWHITE);
+        const bool self = players[i].player_id == local_id;
+        const auto label = players[i].name + (self ? " (you)" : "");
+        const int size = GameUi::FitText(label.c_str(), players_w - 16);
+        DrawText(label.c_str(), players_x + 10, y + (30 - size) / 2, size, self ? GameUi::gold : RAYWHITE);
     }
     EndScissorMode();
     if (count == 0) DrawText("No players yet", players_x, body_y + 5, 20, muted);
+    if (auto_fill && count < Constants::kNetworkMaxPlayers && count < visible) {
+        const int bots = Constants::kNetworkMaxPlayers - count;
+        const char* text = TextFormat("+ %d bot%s at start", bots, bots == 1 ? "" : "s");
+        DrawText(text, players_x + 10, body_y + count * player_h + 5, GameUi::FitText(text, players_w - 16), muted);
+    }
 
     DrawText("Map", map_x, heading_y, 20, RAYWHITE);
     const int side = std::min(map_w, body_h - 80);
@@ -175,7 +187,7 @@ LobbyUiResult DrawLobby(const std::vector<LobbyPlayerInfo>& players, bool is_hos
     if (lock_actions) GuiLock();
     result.request_leave = GameUi::Button(bounds(left, footer_y + 18, 132, 40), "Leave");
     if (is_host) {
-        result.manage_bots = GameUi::Button(bounds(players_x, footer_y + 18, players_w, 40), "Manage Bots");
+        result.manage_bots = GameUi::Button(bounds(players_x, footer_y + 18, players_w, 40), auto_fill ? "Bots   /   Auto" : "Manage Bots");
         result.request_start_match = GameUi::Button(bounds(map_x, footer_y + 18, map_w, 40), "Start Match", true);
         if (lock_actions) GuiUnlock();
         // Draw the open list over the preview.

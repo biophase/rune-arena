@@ -10,6 +10,8 @@
 
 namespace binary {
 
+inline constexpr uint16_t kProtocolVersion = 21;
+
 enum class PacketType : uint8_t {
     Join = 1,
     JoinAck = 2,
@@ -26,6 +28,7 @@ enum class PacketType : uint8_t {
     FireSpiritLaunch = 13,
     FireWaveStart = 14,
     ArcanePuff = 15,
+    Session = 16,
 };
 
 struct DecodedPacketHeader {
@@ -35,8 +38,26 @@ struct DecodedPacketHeader {
     bool version_ok = false;
 };
 
-std::vector<uint8_t> EncodeJoinPacket(const std::string& name);
-std::optional<std::string> DecodeJoinPayload(const uint8_t* payload, size_t payload_size);
+enum class SessionCode : uint8_t {
+    Incompatible, Full, AlreadyPlaying, InvalidJoin, BaselineReceived, NeedBaseline, ReturnToLobby,
+    MapReady, ResultReceived, ServerClosing
+};
+struct SessionMessage {
+    SessionCode code;
+    int match_id = 0;
+    int snapshot_id = 0;
+};
+
+std::vector<uint8_t> EncodeSessionPacket(SessionMessage message);
+std::optional<SessionMessage> DecodeSessionPayload(const uint8_t* payload, size_t payload_size);
+
+struct JoinRequest {
+    std::string name;
+    std::string build;
+    uint64_t lobby_id = 0;
+};
+std::vector<uint8_t> EncodeJoinPacket(const std::string& name, uint64_t lobby_id = 0);
+std::optional<JoinRequest> DecodeJoinPayload(const uint8_t* payload, size_t payload_size);
 
 std::vector<uint8_t> EncodeJoinAckPacket(int player_id);
 std::optional<int> DecodeJoinAckPayload(const uint8_t* payload, size_t payload_size);

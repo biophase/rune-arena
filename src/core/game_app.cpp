@@ -1304,9 +1304,7 @@ bool ReadFileBytes(const std::string& path, std::vector<uint8_t>* out_bytes) {
     }
     file.seekg(0, std::ios::end);
     const std::streamsize size = file.tellg();
-    if (size < 0) {
-        return false;
-    }
+    if (size < 0 || size > std::streamsize(Constants::kMaxMapTransferBytes)) return false;
     file.seekg(0, std::ios::beg);
     out_bytes->resize(static_cast<size_t>(size));
     if (size == 0) {
@@ -1314,17 +1312,6 @@ bool ReadFileBytes(const std::string& path, std::vector<uint8_t>* out_bytes) {
     }
     file.read(reinterpret_cast<char*>(out_bytes->data()), size);
     return file.good() || file.eof();
-}
-
-bool WriteFileBytes(const std::string& path, const std::vector<uint8_t>& bytes) {
-    std::ofstream file(path, std::ios::binary | std::ios::trunc);
-    if (!file) {
-        return false;
-    }
-    if (!bytes.empty()) {
-        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    }
-    return file.good();
 }
 
 bool IsPngMapFilePath(const std::string& path) {
@@ -1400,7 +1387,7 @@ bool BuildMapTransferPayload(const std::string& source_path, std::string* out_tr
 
     if (IsPngMapFilePath(source_path)) {
         *out_transfer_filename = fs::path(source_path).filename().string();
-        return ReadFileBytes(source_path, out_bytes);
+        return ReadFileBytes(source_path, out_bytes) && MapLoader::IsBoundedPng(*out_bytes);
     }
 
     if (!MapCatalog::IsLayered(source_path)) {
@@ -1411,7 +1398,8 @@ bool BuildMapTransferPayload(const std::string& source_path, std::string* out_tr
     const std::string objects_path = MapCatalog::Layer(source_path, "objects.png").string();
     std::vector<uint8_t> terrain_bytes;
     std::vector<uint8_t> objects_bytes;
-    if (!ReadFileBytes(terrain_path, &terrain_bytes) || !ReadFileBytes(objects_path, &objects_bytes)) {
+    if (!ReadFileBytes(terrain_path, &terrain_bytes) || !ReadFileBytes(objects_path, &objects_bytes) ||
+        !MapLoader::IsBoundedPng(terrain_bytes) || !MapLoader::IsBoundedPng(objects_bytes)) {
         return false;
     }
 
@@ -1423,63 +1411,21 @@ bool BuildMapTransferPayload(const std::string& source_path, std::string* out_tr
     AppendString(out_bytes, map_name);
     AppendBlob(out_bytes, terrain_bytes);
     AppendBlob(out_bytes, objects_bytes);
-    return true;
+    return out_bytes->size() <= Constants::kMaxMapTransferBytes;
 }
 
-bool ReconstructTransferredMap(const std::vector<uint8_t>& bytes, const std::string& transfer_filename, int transfer_id,
-                               std::string* out_resolved_path) {
-    if (out_resolved_path == nullptr) {
-        return false;
-    }
-    namespace fs = std::filesystem;
-    *out_resolved_path = {};
-
-    const bool is_bundle = bytes.size() >= 6 && bytes[0] == 'R' && bytes[1] == 'A' && bytes[2] == 'M' && bytes[3] == 'B';
-    if (!is_bundle) {
-        const fs::path temp_path =
-            fs::temp_directory_path() /
-            TextFormat("rune-arena-map-transfer-%d-%s", transfer_id, transfer_filename.c_str());
-        if (!WriteFileBytes(temp_path.string(), bytes)) {
-            return false;
-        }
-        *out_resolved_path = temp_path.string();
-        return true;
-    }
-
-    size_t offset = 4;
-    if (offset + 2 > bytes.size()) {
-        return false;
-    }
-    const uint8_t version = bytes[offset++];
-    const uint8_t format = bytes[offset++];
-    if (version != 1 || format != 1) {
-        return false;
-    }
-
-    std::string map_name;
-    std::vector<uint8_t> terrain_bytes;
-    std::vector<uint8_t> objects_bytes;
-    if (!ReadString(bytes, &offset, &map_name) || !ReadBlob(bytes, &offset, &terrain_bytes) ||
-        !ReadBlob(bytes, &offset, &objects_bytes) || offset != bytes.size()) {
-        return false;
-    }
-
-    const fs::path map_dir =
-        fs::temp_directory_path() / TextFormat("rune-arena-map-transfer-%d", transfer_id) / map_name;
-    const fs::path exports_dir = map_dir / "exports";
-    std::error_code ec;
-    fs::create_directories(exports_dir, ec);
-    if (ec) {
-        return false;
-    }
-
-    const fs::path terrain_path = exports_dir / (map_name + "-terrain.png");
-    const fs::path objects_path = exports_dir / (map_name + "-objects.png");
-    if (!WriteFileBytes(terrain_path.string(), terrain_bytes) || !WriteFileBytes(objects_path.string(), objects_bytes)) {
-        return false;
-    }
-    *out_resolved_path = map_dir.string();
-    return true;
+bool LoadMapTransfer(const std::vector<uint8_t>& bytes, const MapLoader& loader, const ObjectsDatabase& objects,
+                     MapData& map) {
+    // All paths originate locally. A room never gets to name a file on a guest's computer.
+    if (bytes.size() < 6 || !std::equal(bytes.begin(), bytes.begin() + 4, "RAMB"))
+        return loader.LoadReceived(bytes, nullptr, &objects, map);
+    if (bytes[4] != 1 || bytes[5] != 1) return false;
+    size_t offset = 6;
+    std::string label;
+    std::vector<uint8_t> terrain, decorations;
+    return ReadString(bytes, &offset, &label) && ReadBlob(bytes, &offset, &terrain) &&
+           ReadBlob(bytes, &offset, &decorations) && offset == bytes.size() &&
+           loader.LoadReceived(terrain, &decorations, &objects, map);
 }
 
 bool IsColumnPrototypeId(const std::string& prototype_id) {
@@ -1581,11 +1527,13 @@ void GameApp::InitializeHeadlessAssets() {
 }
 
 bool GameApp::Initialize(const std::string& bot_profiles_path) {
+    playtest_log_.Start(config_manager_.GetConfigPath());
     try {
         bot_profiles_ = ai::LoadProfiles(bot_profiles_path.empty() ?
                                         ResolveRuntimePath("assets/bot_profiles.json") : bot_profiles_path);
     } catch (const std::exception& error) {
         if (!bot_profiles_path.empty()) {
+            playtest_log_.RecordIssue(PlaytestLog::Issue::BotProfiles);
             TraceLog(LOG_WARNING, "Cannot use custom bots: %s", error.what());
             return false;
         }
@@ -1617,9 +1565,18 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     controls_manager_.Save(controls_bindings_);
 
     std::snprintf(player_name_buffer_, sizeof(player_name_buffer_), "%s", settings_.player_name.c_str());
-    std::snprintf(join_ip_buffer_, sizeof(join_ip_buffer_), "%s", "127.0.0.1");
 
-    InitWindow(settings_.window_width, settings_.window_height, "Rune Arena");
+    InitWindow(settings_.window_width, settings_.window_height, "OGAN");
+    if (!IsWindowReady()) {
+        playtest_log_.RecordIssue(PlaytestLog::Issue::Display);
+        TraceLog(LOG_WARNING, "OGAN could not open a window. Check the display and graphics driver.");
+        return false;
+    }
+    Image icon = LoadImage(ResolveRuntimePath("assets/OGAN-Icon.png").c_str());
+    if (IsImageValid(icon)) {
+        SetWindowIcon(icon);
+        UnloadImage(icon);
+    }
     SetExitKey(KEY_NULL);
     SetTargetFPS(settings_.target_fps);
     const bool launch_fullscreen = settings_.fullscreen && !force_windowed_launch_;
@@ -1629,6 +1586,7 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
 
     InitAudioDevice();
     audio_device_ready_ = IsAudioDeviceReady();
+    if (!audio_device_ready_) playtest_log_.RecordIssue(PlaytestLog::Issue::Audio);
 
     GameUi::ApplyTheme();
 
@@ -1652,6 +1610,7 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     composite_effects_loader_.LoadFromFile(resolved_composite_effects_path_);
 
     if (!map_loader_.Load(resolved_map_path_, &objects_database_, state_.map)) {
+        playtest_log_.RecordIssue(PlaytestLog::Issue::Map);
         // Fallback: small grass-only map.
         state_.map.water_floor = {};
         state_.map.tall_grass = {};
@@ -1712,14 +1671,19 @@ bool GameApp::Initialize(const std::string& bot_profiles_path) {
     camera_.zoom = Constants::kCameraZoom;
 
     app_screen_ = AppScreen::MainMenu;
-    if (!discovery_service_->StartClientListener()) {
-        main_menu_status_message_ = TextFormat("Discovery listener failed on UDP %d", Constants::kDiscoveryPort);
-        main_menu_status_is_error_ = true;
-    }
     return true;
 }
 
-void GameApp::Run() {
+void GameApp::SamplePlaytest(bool force) {
+    const int players = app_screen_ == AppScreen::MainMenu ? 0 :
+                        app_screen_ == AppScreen::Lobby ? int(lobby_players_.size()) :
+                        int(std::count_if(state_.players.begin(), state_.players.end(),
+                                          [](const Player& p) { return !p.LeftMatch(); }));
+    playtest_log_.Sample(GetTime(), app_screen_, main_menu_.mode, using_valve_transport_, network_manager_, players,
+                         GetFPS(), force);
+}
+
+void GameApp::Run(void (*pump_platform_callbacks)()) {
     double previous_time = GetTime();
     double accumulator = 0.0;
 
@@ -1740,6 +1704,7 @@ void GameApp::Run() {
             if (IsKeyPressed(KEY_F9)) map_water_.settings.shadowCaustics = !map_water_.settings.shadowCaustics;
         }
 
+        if (pump_platform_callbacks) pump_platform_callbacks();
         network_manager_.Poll();
         discovery_service_->Update();
 
@@ -1750,11 +1715,17 @@ void GameApp::Run() {
 
         // Sample timed spell cues from the same simulation step as their sprites.
         UpdateAudioFrame();
+        SamplePlaytest();
         Render();
     }
 }
 
 void GameApp::CaptureFrameInputEdges() {
+    // raygui owns typed characters in text fields outside a match.
+    if (app_screen_ != AppScreen::InMatch && app_screen_ != AppScreen::PostMatch) {
+        pending_escape_pressed_ = pending_escape_pressed_ || IsKeyPressed(KEY_ESCAPE);
+        return;
+    }
     if (app_screen_ == AppScreen::PostMatch) {
         // A click can fall between fixed updates. Capture it only after the
         // result is on screen so the final attack cannot select a button.
@@ -1887,6 +1858,7 @@ void GameApp::Shutdown() {
         audio_device_ready_ = false;
     }
     CloseWindow();
+    playtest_log_.Finish();
 }
 
 void GameApp::LoadMapGraphics() {
@@ -2718,6 +2690,14 @@ void GameApp::Update(float dt) {
     text_input_this_update_.swap(pending_text_input_);
     pending_text_input_.clear();
     PumpInfluenceFieldBuilds();
+    if (app_screen_ != AppScreen::MainMenu && app_screen_ != AppScreen::PostMatch &&
+        !(app_screen_ == AppScreen::InMatch && network_manager_.HasPendingResult()) &&
+        network_manager_.GetClientConnectionState() == ClientConnectionState::Disconnected) {
+        const auto reason = network_manager_.GetLastDebugMessage();
+        playtest_log_.RecordIssue(PlaytestLog::Issue::ConnectionClosed);
+        ReturnToMainMenu();
+        return MenuError(reason);
+    }
     switch (app_screen_) {
         case AppScreen::MainMenu:
             UpdateMainMenu(dt);
@@ -2836,9 +2816,11 @@ void GameApp::ApplyInfluenceBuildResult(InfluenceBuildResult&& result) {
 }
 
 void GameApp::UpdateMainMenu(float /*dt*/) {
-    if (game_menu_page_ != GameMenuPage::Home && escape_pressed_this_update_) {
-        BackFromGameMenu();
-    }
+    if (!escape_pressed_this_update_) return;
+    if (game_menu_page_ != GameMenuPage::Home) return BackFromGameMenu();
+    MainMenuUiResult action;
+    action.request_back = true;
+    HandleMainMenu(action);
 }
 
 void GameApp::LoadAudioAssets() {
@@ -3940,58 +3922,11 @@ bool GameApp::HasVisibleEmbers() const {
     return false;
 }
 
-void GameApp::UpdateConnecting(float /*dt*/) {
-    if (escape_pressed_this_update_) {
-        ReturnToMainMenu();
-        return;
-    }
-
-    if (network_manager_.IsHost()) {
+void GameApp::UpdateConnecting(float dt) {
+    if (escape_pressed_this_update_) return ReturnToMainMenu();
+    if (network_manager_.GetClientConnectionState() == ClientConnectionState::ReadyInLobby) {
         app_screen_ = AppScreen::Lobby;
-        return;
-    }
-
-    if (const auto lobby_update = network_manager_.ConsumeLobbyState(); lobby_update.has_value()) {
-        lobby_players_ = lobby_update->players;
-        for (const auto& player : lobby_players_) known_player_names_[player.player_id] = player.name;
-        lobby_mode_type_ = static_cast<MatchModeType>(lobby_update->mode_type);
-        lobby_round_time_seconds_ = lobby_update->round_time_seconds;
-        lobby_best_of_target_kills_ = lobby_update->best_of_target_kills;
-        lobby_zone_enabled_ = lobby_update->zone_enabled;
-        lobby_shrink_tiles_per_second_ = lobby_update->shrink_tiles_per_second;
-        lobby_shrink_start_seconds_ = lobby_update->shrink_start_seconds;
-        lobby_min_arena_radius_tiles_ = lobby_update->min_arena_radius_tiles;
-        lobby_selected_map_key_ = lobby_update->selected_map_key;
-        lobby_selected_map_label_ = lobby_update->selected_map_label;
-        if ((lobby_update->preview_generation != applied_lobby_preview_generation_ ||
-             lobby_update->selected_map_key != applied_lobby_preview_map_key_) &&
-            !lobby_update->preview_png_bytes.empty()) {
-            lobby_preview_png_bytes_ = lobby_update->preview_png_bytes;
-            ApplyLobbyPreviewTextureFromPngBytes(lobby_preview_png_bytes_);
-            applied_lobby_preview_generation_ = lobby_update->preview_generation;
-            applied_lobby_preview_map_key_ = lobby_update->selected_map_key;
-            lobby_preview_status_text_.clear();
-        }
-    }
-
-    if (network_manager_.HasReceivedJoinAck() || network_manager_.HasReceivedLobbyState()) {
-        app_screen_ = AppScreen::Lobby;
-        return;
-    }
-
-    const ClientConnectionState state = network_manager_.GetClientConnectionState();
-    const double now = GetTime();
-    if (state == ClientConnectionState::Disconnected && (now - connect_attempt_start_seconds_) > 0.4) {
-        network_manager_.Stop();
-        app_screen_ = AppScreen::MainMenu;
-        return;
-    }
-
-    constexpr double kConnectTimeoutSeconds = 10.0;
-    if ((now - connect_attempt_start_seconds_) > kConnectTimeoutSeconds) {
-        std::printf("[NET] Client connection timed out after %.1fs\n", kConnectTimeoutSeconds);
-        network_manager_.Stop();
-        app_screen_ = AppScreen::MainMenu;
+        UpdateLobby(dt);
     }
 }
 
@@ -4076,7 +4011,7 @@ void GameApp::ClearLobbyMapPreviewTexture() {
 
 void GameApp::ApplyLobbyPreviewTextureFromPngBytes(const std::vector<uint8_t>& png_bytes) {
     ClearLobbyMapPreviewTexture();
-    if (png_bytes.empty()) {
+    if (!MapLoader::IsBoundedPng(png_bytes)) {
         return;
     }
 
@@ -4219,12 +4154,21 @@ bool GameApp::LoadMapOrFallback(const std::string& preferred_map_path) {
     return false;
 }
 
+void GameApp::MapTransferFailed(const char* reason) {
+    playtest_log_.RecordIssue(PlaytestLog::Issue::MapTransfer);
+    ReturnToMainMenu();
+    MenuError(reason);
+}
+
 void GameApp::PumpMapTransferMessages() {
     if (network_manager_.IsHost()) {
         return;
     }
 
     if (const auto begin = network_manager_.ConsumeMapTransferBegin(); begin.has_value()) {
+        if (begin->transfer_id != expected_match_transfer_id_ || begin->map_key != expected_match_map_key_) {
+            return MapTransferFailed("The map does not match the current round.");
+        }
         PendingMapTransfer transfer;
         transfer.transfer_id = begin->transfer_id;
         transfer.map_key = begin->map_key;
@@ -4247,6 +4191,10 @@ void GameApp::PumpMapTransferMessages() {
 
         PendingMapTransfer& transfer = *pending_client_map_transfer_;
         if (!transfer.received_chunks[chunk.chunk_index]) {
+            const size_t offset = size_t(chunk.chunk_index) * Constants::kMapTransferChunkBytes;
+            if (chunk.bytes.size() != std::min(Constants::kMapTransferChunkBytes, transfer.total_bytes - offset)) {
+                return MapTransferFailed("The map transfer is incomplete.");
+            }
             transfer.received_chunks[chunk.chunk_index] = true;
             transfer.received_bytes += chunk.bytes.size();
             transfer.chunks[chunk.chunk_index] = std::move(chunk.bytes);
@@ -4263,6 +4211,10 @@ void GameApp::PumpMapTransferMessages() {
     if (const auto complete = network_manager_.ConsumeMapTransferComplete(); complete.has_value()) {
         if (pending_client_map_transfer_.has_value() &&
             pending_client_map_transfer_->transfer_id == complete->transfer_id) {
+            if (pending_client_map_transfer_->checksum != complete->checksum ||
+                pending_client_map_transfer_->received_bytes != pending_client_map_transfer_->total_bytes) {
+                return MapTransferFailed("The map transfer is incomplete.");
+            }
             pending_client_map_transfer_->complete_received = true;
         }
     }
@@ -4273,6 +4225,7 @@ void GameApp::BeginClientMatchMapLoading(const MatchStartMessage& message) {
     expected_match_map_key_ = message.map_key;
     map_loading_status_text_ = "Waiting for map transfer...";
     app_screen_ = AppScreen::LoadingMatchMap;
+    map_load_started_at_ = GetTime();
 }
 
 bool GameApp::FinalizeClientTransferredMap() {
@@ -4280,7 +4233,7 @@ bool GameApp::FinalizeClientTransferredMap() {
         return false;
     }
 
-    const PendingMapTransfer transfer = *pending_client_map_transfer_;
+    const PendingMapTransfer& transfer = *pending_client_map_transfer_;
     if (transfer.transfer_id != expected_match_transfer_id_ || transfer.map_key != expected_match_map_key_ ||
         !transfer.complete_received || transfer.received_bytes != transfer.total_bytes) {
         return false;
@@ -4296,29 +4249,14 @@ bool GameApp::FinalizeClientTransferredMap() {
         file_bytes.insert(file_bytes.end(), chunk.begin(), chunk.end());
     }
     if (ComputeByteChecksum(file_bytes) != transfer.checksum) {
-        ReturnToMainMenu();
-        main_menu_status_message_ = "Map transfer failed: checksum mismatch";
-        main_menu_status_is_error_ = true;
-        pending_client_map_transfer_.reset();
+        MapTransferFailed("The transferred map failed its checksum. Try joining again.");
         return false;
     }
 
-    if (!ReconstructTransferredMap(file_bytes, transfer.map_filename, transfer.transfer_id, &resolved_client_cached_map_path_)) {
-        ReturnToMainMenu();
-        main_menu_status_message_ = "Map transfer failed: could not reconstruct temp map";
-        main_menu_status_is_error_ = true;
-        pending_client_map_transfer_.reset();
-        return false;
-    }
-
-    resolved_map_path_ = resolved_client_cached_map_path_;
     state_ = GameState{};
     MarkMapObjectRenderCachesDirty();
-    if (!map_loader_.Load(resolved_map_path_, &objects_database_, state_.map)) {
-        ReturnToMainMenu();
-        main_menu_status_message_ = "Map transfer failed: received map could not be loaded";
-        main_menu_status_is_error_ = true;
-        pending_client_map_transfer_.reset();
+    if (!LoadMapTransfer(file_bytes, map_loader_, objects_database_, state_.map)) {
+        MapTransferFailed("The host sent an unreadable map.");
         return false;
     }
 
@@ -4362,6 +4300,7 @@ bool GameApp::FinalizeClientTransferredMap() {
     pending_client_map_transfer_.reset();
     expected_match_transfer_id_ = 0;
     expected_match_map_key_.clear();
+    network_manager_.NotifyMapReady();
     app_screen_ = AppScreen::InMatch;
     return true;
 }
@@ -4401,6 +4340,9 @@ void GameApp::UpdateLoadingMatchMap(float /*dt*/) {
         return;
     }
 
+    if ((GetTime() - map_load_started_at_) * 1000 >= Constants::kNetworkMapTimeoutMs) {
+        return MapTransferFailed("The map transfer timed out. Try joining again.");
+    }
     PumpMapTransferMessages();
     FinalizeClientTransferredMap();
 }
@@ -4414,15 +4356,18 @@ void GameApp::RefreshHostRoster() {
             lobby_players_.push_back({remote.player_id, remote.name, team});
         }
     }
+    if (!headless_) network_manager_.SetGuestLimit(Constants::kNetworkMaxPlayers - 1 - int(bot_slots_.size()));
     ai::AppendBots(lobby_players_, bot_slots_, bot_profiles_);
     for (const auto& player : lobby_players_) known_player_names_[player.player_id] = player.name;
 }
 
 void GameApp::PublishLobby() {
     lobby_broadcast_accumulator_ = 0.0;
+    if (main_menu_.mode != PlayMode::Local) discovery_service_->Publish(RoomListing());
     if (!network_manager_.HasPeers()) return;
     LobbyStateMessage lobby;
     lobby.host_can_start = true;
+    lobby.auto_fill = fill_empty_seats_;
     lobby.allow_cheats = lobby_allow_cheats_;
     lobby.shrink_tiles_per_second = lobby_shrink_tiles_per_second_;
     lobby.min_arena_radius_tiles = lobby_min_arena_radius_tiles_;
@@ -4449,8 +4394,6 @@ void GameApp::UpdateLobby(float dt) {
         return;
     }
 
-    PumpMapTransferMessages();
-
     if (network_manager_.IsHost()) {
         RefreshHostRoster();
         lobby_broadcast_accumulator_ += dt;
@@ -4465,6 +4408,7 @@ void GameApp::UpdateLobby(float dt) {
             lobby_best_of_target_kills_ = lobby_update->best_of_target_kills;
             lobby_zone_enabled_ = lobby_update->zone_enabled;
             lobby_allow_cheats_ = lobby_update->allow_cheats;
+            guest_auto_fill_ = lobby_update->auto_fill;
             lobby_shrink_tiles_per_second_ = lobby_update->shrink_tiles_per_second;
             lobby_shrink_start_seconds_ = lobby_update->shrink_start_seconds;
             lobby_min_arena_radius_tiles_ = lobby_update->min_arena_radius_tiles;
@@ -4488,6 +4432,12 @@ void GameApp::UpdateLobby(float dt) {
 }
 
 void GameApp::UpdateMatch(float dt) {
+    if (!network_manager_.IsHost() && network_manager_.HasPendingMatch()) {
+        // A suspended client may receive the end of one round and the next
+        // map together, after the bounded result-delivery window has elapsed.
+        ReturnToLobby();
+        return;
+    }
     influence_zone_transition_elapsed_seconds_ =
         std::min(Constants::kInfluenceZoneTransitionSeconds, influence_zone_transition_elapsed_seconds_ + dt);
     DrainIncomingConsoleMessages();
@@ -4676,11 +4626,17 @@ void GameApp::BeginPostMatch() {
     winning_team_ = CurrentMode().GetWinningTeam(state_);
     showing_match_statistics_ = false;
     post_match_seconds_ = 0.f;
+    pending_result_exit_.reset();
     pending_post_match_click_.reset();
     app_screen_ = AppScreen::PostMatch;
 }
 
 void GameApp::UpdatePostMatch(float dt) {
+    if (!network_manager_.IsHost() && network_manager_.HasPendingMatch()) {
+        // A guest may still be reading the results when the host starts a rematch.
+        ReturnToLobby();
+        return;
+    }
     post_match_seconds_ += dt;
     DrainIncomingConsoleMessages();
     UpdateConsoleMessages(dt);
@@ -4695,9 +4651,15 @@ void GameApp::UpdatePostMatch(float dt) {
     pending_post_match_click_.reset();
     const auto clicked = [&](Rectangle button) { return click && CheckCollisionPointRec(*click, button); };
     if ((escape_pressed_this_update_ && !showing_match_statistics_) || clicked(layout.main_menu)) {
-        ReturnToMainMenu();
+        pending_result_exit_ = AppScreen::MainMenu;
+    } else if (clicked(layout.lobby)) {
+        pending_result_exit_ = AppScreen::Lobby;
     } else if (escape_pressed_this_update_ || enter_pressed_this_update_ || clicked(layout.toggle_statistics)) {
         showing_match_statistics_ = !showing_match_statistics_;
+    }
+    if (pending_result_exit_ && (!network_manager_.AwaitingResults() || post_match_seconds_ >= 2.5f)) {
+        if (*pending_result_exit_ == AppScreen::Lobby) ReturnToLobby();
+        else ReturnToMainMenu();
     }
 }
 
@@ -5072,46 +5034,19 @@ void GameApp::Render() {
                 RenderGameMenu();
                 break;
             }
-            const MainMenuUiResult ui_result =
-                DrawMainMenu(menu_logo_, player_name_buffer_, sizeof(player_name_buffer_), join_ip_buffer_,
-                             sizeof(join_ip_buffer_), discovery_service_->GetHosts(), main_menu_status_message_,
-                             main_menu_status_is_error_);
-            if (ui_result.request_settings) {
-                menu_logo_.Restart();
-                rebinding_action_ = -1;
-                dragging_volume_ = -1;
-                game_menu_page_ = GameMenuPage::Settings;
-            }
-            if (ui_result.request_host) {
-                StartAsHost();
-            }
-            if (ui_result.request_exit_app) {
-                request_app_exit_ = true;
-            }
-            if (ui_result.request_join) {
-                const int join_port =
-                    ui_result.selected_host_port > 0 ? ui_result.selected_host_port : Constants::kDefaultPort;
-                StartAsClient(ui_result.selected_host_ip, join_port);
-            }
+            const auto previous = main_menu_.page;
+            const auto action = DrawMainMenu(menu_logo_, main_menu_, player_name_buffer_, sizeof(player_name_buffer_),
+                                             discovery_service_->GetHosts(), main_menu_status_message_,
+                                             main_menu_status_is_error_);
+            if (previous != main_menu_.page) main_menu_status_message_.clear();
+            HandleMainMenu(action);
             break;
         }
 
-        case AppScreen::Connecting: {
-            const std::string lobby_mode_name =
-                lobby_mode_type_ == MatchModeType::CastleCharge ? castle_charge_mode_.GetUiName() :
-                lobby_mode_type_ == MatchModeType::BestOfKills ? "Best Of" : most_kills_mode_.GetUiName();
-            const LobbyUiResult lobby_ui =
-                DrawLobby(lobby_players_, false, host_display_ip_, static_cast<int>(lobby_mode_type_),
-                          lobby_round_time_seconds_, lobby_best_of_target_kills_, lobby_zone_enabled_, lobby_allow_cheats_,
-                          lobby_shrink_tiles_per_second_, lobby_shrink_start_seconds_, lobby_min_arena_radius_tiles_,
-                          lobby_mode_name, GetClientLobbyStatusText(), GetSelectedLobbyMapLabel(), BuildLobbyMapOptionsText(),
-                          lobby_selected_map_index_, lobby_map_dropdown_edit_mode_, &lobby_map_preview_texture_,
-                          has_lobby_map_preview_texture_, lobby_preview_status_text_);
-            if (lobby_ui.request_leave) {
-                ReturnToMainMenu();
-            }
+        case AppScreen::Connecting:
+            menu_background_.Draw(GetTime());
+            if (DrawConnecting(GetClientLobbyStatusText(), GetTime() - connect_attempt_start_seconds_)) ReturnToMainMenu();
             break;
-        }
 
         case AppScreen::Lobby: {
             if (bot_setup_open_ && network_manager_.IsHost()) {
@@ -5121,20 +5056,30 @@ void GameApp::Render() {
             const std::string lobby_mode_name =
                 lobby_mode_type_ == MatchModeType::CastleCharge ? castle_charge_mode_.GetUiName() :
                 lobby_mode_type_ == MatchModeType::BestOfKills ? "Best Of" : most_kills_mode_.GetUiName();
-            const LobbyUiResult lobby_ui = DrawLobby(lobby_players_, network_manager_.IsHost(), host_display_ip_,
+            const bool preview = main_menu_.mode == PlayMode::Preview;
+            const char* host_status = main_menu_.mode == PlayMode::Local ? "Offline" :
+                                      preview ? "Local preview" : "Hosting on LAN";
+            const LobbyUiResult lobby_ui = DrawLobby(lobby_players_, network_manager_.IsHost(), room_label_,
                                                      static_cast<int>(lobby_mode_type_), lobby_round_time_seconds_,
                                                      lobby_best_of_target_kills_, lobby_zone_enabled_, lobby_allow_cheats_,
                                                      lobby_shrink_tiles_per_second_, lobby_shrink_start_seconds_,
                                                      lobby_min_arena_radius_tiles_,
                                                      lobby_mode_name,
-                                                     network_manager_.IsHost() ? "hosting/listening"
+                                                     network_manager_.IsHost() ? host_status
                                                                               : GetClientLobbyStatusText(),
                                                      GetSelectedLobbyMapLabel(), BuildLobbyMapOptionsText(),
                                                      lobby_selected_map_index_, lobby_map_dropdown_edit_mode_,
                                                      &lobby_map_preview_texture_, has_lobby_map_preview_texture_,
-                                                     lobby_preview_status_text_);
+                                                     lobby_preview_status_text_, network_manager_.GetAssignedLocalPlayerId(),
+                                                     preview, GetTime() < code_copied_until_,
+                                                     network_manager_.IsHost() ? fill_empty_seats_ : guest_auto_fill_);
             if (lobby_ui.request_leave) {
                 ReturnToMainMenu();
+                break;
+            }
+            if (lobby_ui.copy_code) {
+                SetClipboardText(std::to_string(room_endpoint_.lobby_id).c_str());
+                code_copied_until_ = GetTime() + 1.5;
             }
             if (lobby_ui.manage_bots && network_manager_.IsHost()) bot_setup_open_ = true;
             lobby_map_dropdown_edit_mode_ = lobby_ui.map_dropdown_edit_mode;
@@ -5247,6 +5192,13 @@ void GameApp::Render() {
             RenderChatInput();
             RenderFpsCounter();
             RenderNetworkDebugPanel();
+            if (network_manager_.SnapshotAgeMs() >= 1000) {
+                const char* text = "Connection interrupted. Waiting for host...";
+                const int width = MeasureText(text, 20);
+                const int x = (GetScreenWidth() - width) / 2;
+                GameUi::Panel({float(x - 15), 84.f, float(width + 30), 44.f}, 2);
+                DrawText(text, x, 96, 20, GameUi::gold);
+            }
             RenderGameMenu();
             break;
 
@@ -5257,6 +5209,10 @@ void GameApp::Render() {
                 RenderConsoleLog();
             }
             DrawPostMatch(state_, winning_team_, showing_match_statistics_, post_match_seconds_);
+            if (pending_result_exit_) {
+                const char* text = "Sending results...";
+                DrawText(text, (GetScreenWidth() - MeasureText(text, 20)) / 2, GetScreenHeight() - 34, 20, GameUi::gold);
+            }
             break;
     }
 
@@ -5297,120 +5253,18 @@ void GameApp::RenderMapLoadingScreen() const {
              Color{195, 200, 214, 255});
 }
 
-void GameApp::StartAsHost() {
-    std::printf("[UI] Host Game pressed\n");
-
-    std::string saved_name(player_name_buffer_);
-    if (!saved_name.empty()) {
-        settings_.player_name = saved_name;
-        config_manager_.Save(settings_);
-    }
-
-    network_manager_.SetLocalPlayerName(settings_.player_name);
-    if (!network_manager_.StartHost(Constants::kDefaultPort)) {
-        main_menu_status_message_ = "Host start failed: " + network_manager_.GetLastDebugMessage();
-        main_menu_status_is_error_ = true;
-        std::printf("[UI] %s\n", main_menu_status_message_.c_str());
-        return;
-    }
-
-    main_menu_status_message_ = TextFormat("Host started on UDP %d", Constants::kDefaultPort);
-    main_menu_status_is_error_ = false;
-
-    discovery_service_->Stop();
-    if (!discovery_service_->StartHostBroadcaster(settings_.player_name, Constants::kDefaultPort)) {
-        std::printf("[UI] Warning: LAN discovery broadcaster failed to start\n");
-    }
-
-    host_display_ip_ = TextFormat("%s:%d", discovery_service_->GetHostLocalIp().c_str(), Constants::kDefaultPort);
-    render_player_positions_.clear();
-    remote_position_samples_.clear();
-    pending_local_prediction_inputs_.clear();
-    local_knockback_render_offset_ = {};
-    player_attached_animations_.clear();
-    storm_arc_visuals_.clear();
-    fire_storm_cast_impact_played_.clear();
-    fire_storm_cast_arcs_spawned_.clear();
-    fire_storm_cast_conversion_sfx_triggered_.clear();
-    known_player_names_.clear();
-    RefreshHostRoster();
-    lobby_allow_cheats_ = false;
-    lobby_broadcast_accumulator_ = 0.0;
-    snapshot_accumulator_ = 0.0;
-    connect_attempt_start_seconds_ = 0.0;
-    player_attached_animations_.clear();
-    pending_local_inventory_sync_.reset();
-    pending_local_inventory_sync_dirty_ = false;
-    pending_client_map_transfer_.reset();
-    expected_match_transfer_id_ = 0;
-    expected_match_map_key_.clear();
-    resolved_client_cached_map_path_.clear();
-    RefreshLobbyMapCatalog();
-    SetSelectedLobbyMapIndex(lobby_selected_map_index_);
-
-    app_screen_ = AppScreen::Lobby;
-}
-
-void GameApp::StartAsClient(const std::string& ip, int port) {
-    std::string saved_name(player_name_buffer_);
-    if (!saved_name.empty()) {
-        settings_.player_name = saved_name;
-        config_manager_.Save(settings_);
-    }
-
-    network_manager_.SetLocalPlayerName(settings_.player_name);
-    if (!network_manager_.StartClient()) {
-        main_menu_status_message_ = "Client start failed: " + network_manager_.GetLastDebugMessage();
-        main_menu_status_is_error_ = true;
-        return;
-    }
-
-    if (!network_manager_.ConnectToHost(ip, port)) {
-        main_menu_status_message_ = "Connect failed: " + network_manager_.GetLastDebugMessage();
-        main_menu_status_is_error_ = true;
-        network_manager_.Stop();
-        return;
-    }
-
-    main_menu_status_message_.clear();
-    main_menu_status_is_error_ = false;
-
-    host_display_ip_ = TextFormat("%s:%d", ip.c_str(), port);
-    lobby_players_.clear();
-    render_player_positions_.clear();
-    remote_position_samples_.clear();
-    pending_local_prediction_inputs_.clear();
-    local_knockback_render_offset_ = {};
-    lobby_broadcast_accumulator_ = 0.0;
-    snapshot_accumulator_ = 0.0;
-    connect_attempt_start_seconds_ = GetTime();
-    player_attached_animations_.clear();
-    console_entries_.clear();
-    chat_input_active_ = false;
-    chat_input_buffer_.clear();
-    pending_local_inventory_sync_.reset();
-    pending_local_inventory_sync_dirty_ = false;
-    pending_client_map_transfer_.reset();
-    expected_match_transfer_id_ = 0;
-    expected_match_map_key_.clear();
-    app_screen_ = AppScreen::Connecting;
-}
-
-void GameApp::ReturnToMainMenu() {
+void GameApp::ClearRoundState() {
     bot_setup_open_ = false;
-    network_manager_.Stop();
-    discovery_service_->Stop();
-    if (!discovery_service_->StartClientListener()) {
-        main_menu_status_message_ = TextFormat("Discovery listener failed on UDP %d", Constants::kDiscoveryPort);
-        main_menu_status_is_error_ = true;
-    }
-
+    lobby_map_dropdown_edit_mode_ = false;
+    code_copied_until_ = 0;
+    local_inventory_ui_mode_ = InventoryUiMode::Closed;
+    pending_open_initial_loadout_ui_ = false;
+    pending_post_match_click_.reset();
+    pending_result_exit_.reset();
+    pending_grappling_pressed_ = false;
+    grappling_preview_armed_ = false;
     state_ = GameState{};
     ClearInfluenceZoneVisuals();
-    resolved_map_path_ = resolved_default_map_path_;
-    resolved_client_cached_map_path_.clear();
-    LoadMapOrFallback(resolved_map_path_);
-
     event_queue_.Clear();
     latest_remote_inputs_.clear();
     render_player_positions_.clear();
@@ -5440,10 +5294,21 @@ void GameApp::ReturnToMainMenu() {
     expected_match_transfer_id_ = 0;
     expected_match_map_key_.clear();
     winning_team_ = -1;
-    lobby_allow_cheats_ = false;
     last_match_countdown_announcement_seconds_ = 11;
     host_server_tick_ = 0;
     local_input_seq_ = 0;
+    in_game_menu_open_ = false;
+    game_menu_page_ = GameMenuPage::Home;
+}
+
+void GameApp::ReturnToMainMenu() {
+    SamplePlaytest(true);
+    network_manager_.Stop();
+    discovery_service_->Stop();
+    ClearRoundState();
+    resolved_map_path_ = resolved_default_map_path_;
+    LoadMapOrFallback(resolved_map_path_);
+    lobby_allow_cheats_ = false;
     main_menu_status_message_.clear();
     main_menu_status_is_error_ = false;
     lobby_shrink_tiles_per_second_ = settings_.lobby_shrink_tiles_per_second;
@@ -5460,6 +5325,7 @@ void GameApp::ReturnToMainMenu() {
     RefreshLobbyMapCatalog();
     SetSelectedLobbyMapIndex(lobby_selected_map_index_);
     app_screen_ = AppScreen::MainMenu;
+    if (main_menu_.mode != PlayMode::Local) BrowseRooms();
 }
 
 void GameApp::StartMatchAsHost() {
@@ -5473,20 +5339,34 @@ void GameApp::StartMatchAsHost() {
     const int transfer_id = next_map_transfer_id_++;
     std::vector<uint8_t> map_transfer_precheck;
     std::string transfer_filename;
-    if (!BuildMapTransferPayload(resolved_host_selected_map_path_, &transfer_filename, &map_transfer_precheck)) {
+    if (network_manager_.HasPeers() &&
+        !BuildMapTransferPayload(resolved_host_selected_map_path_, &transfer_filename, &map_transfer_precheck)) {
         lobby_preview_status_text_ = "Selected map failed to transfer";
         return;
     }
 
+    // Fill only at launch, leaving seats available for guests until then.
+    const size_t manual_bots = bot_slots_.size();
+    if (fill_empty_seats_ && !bot_profiles_.empty()) {
+        const int seats = std::min(MaxLobbyBots(), Constants::kNetworkMaxPlayers - 1);
+        while (int(bot_slots_.size()) < seats) {
+            ai::BotSlot slot;
+            slot.profile = int(bot_slots_.size() % bot_profiles_.size());
+            bot_slots_.push_back(slot);
+        }
+    }
     if (!BeginHostSimulation(rng_())) {
+        bot_slots_.resize(manual_bots);
         lobby_preview_status_text_ = "Map has no altar";
         return;
     }
     // Send the final names, teams and mode on the ordered channel even if the host
     // starts immediately after changing bot settings.
+    app_screen_ = AppScreen::InMatch;
     PublishLobby();
+    bot_slots_.resize(manual_bots);
     network_manager_.BroadcastMatchStart(MatchStartMessage{true, transfer_id, lobby_selected_map_key_});
-    if (!SendSelectedMapToClients(transfer_id, map_transfer_precheck)) {
+    if (network_manager_.HasPeers() && !SendSelectedMapToClients(transfer_id, map_transfer_precheck)) {
         lobby_preview_status_text_ = "Selected map failed to transfer";
         return;
     }
@@ -5852,10 +5732,33 @@ void GameApp::HandleHostChatSubmit(const ChatSubmitMessage& message) {
 }
 
 void GameApp::HandleDisconnectedRemotePlayers() {
-    for (const auto& remote : network_manager_.ConsumeDisconnectedRemotePlayers()) {
+    const auto departed = network_manager_.ConsumeDisconnectedRemotePlayers();
+    if (departed.empty()) return;
+    if (main_menu_.mode != PlayMode::Local) discovery_service_->Publish(RoomListing());
+    for (const auto& remote : departed) {
         int team = Constants::kTeamBlue;
-        if (const Player* player = FindPlayerById(remote.player_id); player != nullptr) {
+        if (Player* player = FindPlayerById(remote.player_id)) {
             team = player->team;
+            if (!state_.match.match_finished) {
+                // Keep the seat and its stats stable. The normal death path
+                // would award a kill, drop equipment and schedule a respawn.
+                latest_remote_inputs_.erase(player->id);
+                player->alive = player->awaiting_respawn = false;
+                player->hp = 0;
+                player->respawn_remaining = player->melee_active_remaining = player->mastery_charge_seconds = 0.f;
+                player->rune_placing_mode = player->inventory_mode = player->riding_band = false;
+                player->last_swing = {};
+                player->mastery_strike = MasteryAction::None;
+                player->action_state = PlayerActionState::Idle;
+                player->vel = player->knockback_remaining = {};
+                player->knockback_ticks = 0;
+                player->status_effects.clear();
+                for (auto& hook : state_.grappling_hooks) {
+                    if (hook.owner_player_id == player->id ||
+                        (hook.latch_target_type == GrapplingHookLatchTargetType::Player &&
+                         hook.latch_target_id == player->id)) hook.alive = false;
+                }
+            }
         }
         ConsoleMessage console;
         console.lifetime_seconds = kConsoleLifetimeSeconds;
@@ -5991,6 +5894,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         bool was_dashing = false;
         int breach_damage = 0;
         bool hidden = false;
+        float swing_start = -1.f;
     };
     altars_.clear();
 
@@ -6006,7 +5910,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     for (const auto& player : state_.players) {
         previous_player_state[player.id] = {player.hp, player.alive, player.action_state, player.knockback_ticks > 0,
                                             player.mastery_strike == MasteryAction::SwordDash, 0,
-                                            player.NotVisibleTo(viewer_team)};
+                                            player.NotVisibleTo(viewer_team), player.last_swing.start_seconds};
         previous_player_frozen_remaining[player.id] = 0.0f;
         for (const auto& status : player.status_effects) {
             if (status.type == StatusEffectType::Frozen && status.remaining_seconds > 0.0f) {
@@ -6152,6 +6056,11 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
         const std::string resolved_name =
             known_name_it != known_player_names_.end() ? known_name_it->second : TextFormat("Player%d", player_snapshot.id);
         SnapshotTranslation::ApplyPlayerSnapshot(&player, player_snapshot, resolved_name);
+        const auto old = previous_player_state.find(player.id);
+        const float age = snapshot.simulation_time_seconds - player.last_swing.start_seconds;
+        player.remote_swing_pending = player.alive && !player.NotVisibleTo(viewer_team) &&
+            player.last_swing.start_seconds >= 0.f && age >= 0.f && age <= .6f &&
+            (old == previous_player_state.end() || player.last_swing.start_seconds > old->second.swing_start);
         if (has_previous_local_ui_state && player.id == state_.local_player_id) {
             player.inventory_mode = previous_local_ui_state.inventory_mode;
             // Stop predicting the layout even if the castle rejected the edit.
@@ -7001,7 +6910,7 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
     if (!network_manager_.IsHost()) {
         for (const auto& player : state_.players) {
             const auto previous_state_it = previous_player_state.find(player.id);
-            if (previous_state_it == previous_player_state.end()) continue;
+            if (previous_state_it == previous_player_state.end() || player.LeftMatch()) continue;
             const auto& previous = previous_state_it->second;
             const int damage = previous.hp - player.hp - previous.breach_damage;
             if (damage > 0) {
@@ -7031,9 +6940,10 @@ void GameApp::ApplySnapshotToClientState(const ServerSnapshotMessage& snapshot) 
             if (previous.alive && !player.alive) {
                 PlaySfxIfVisible(sfx_player_death_.sound, sfx_player_death_.loaded, player.pos);
             }
-            if (previous.action_state != PlayerActionState::Slashing &&
-                player.action_state == PlayerActionState::Slashing) {
-                PlayMeleeSwingSfx(GetPrimaryAttack(player), player.pos);
+            if (player.remote_swing_pending) {
+                Player attacker = player;
+                attacker.weapon_slots[0] = player.last_swing.weapon;
+                PlayMeleeSwingSfx(GetPrimaryAttack(attacker), player.pos);
             }
 
             const auto previous_slots_it = previous_player_item_slots.find(player.id);
@@ -7334,10 +7244,17 @@ void GameApp::ReadHumanInputs() {
     latest_remote_inputs_[0] = host_input;
 
     for (const auto& move : network_manager_.ConsumeHostMoveInputs()) {
+        const Player* player = FindPlayerById(move.player_id);
+        if (!player || player->LeftMatch()) continue;
         ClientInputMessage& input = latest_remote_inputs_[move.player_id];
+        input.ticks_since_move = 0;
         input.player_id = move.player_id;
-        input.seq = move.seq;
+        input.seq = std::max(input.seq, move.seq);
         input.tick = move.tick;
+        if (input.observed_press_seq != move.held_since_seq) {
+            input.observed_press_seq = move.held_since_seq;
+            input.observed_hold_ticks = 0;
+        }
         input.move_x = move.move_x;
         input.move_y = move.move_y;
         input.aim_x = move.aim_x;
@@ -7345,9 +7262,13 @@ void GameApp::ReadHumanInputs() {
     }
 
     for (const auto& action : network_manager_.ConsumeHostActionInputs()) {
+        Player* player = FindPlayerById(action.player_id);
+        if (!player || player->LeftMatch()) continue;
         ClientInputMessage& input = latest_remote_inputs_[action.player_id];
         input.player_id = action.player_id;
-        input.seq = std::max(input.seq, action.seq);
+        // An action can overtake its corresponding movement datagram.
+        // Only movement advances the movement reconciliation watermark.
+        input.remote_action_seq = action.seq;
         input.primary_pressed = input.primary_pressed || action.primary_pressed;
         input.primary_held = action.primary_held;
         input.cancel_primary = input.cancel_primary || action.cancel_primary;
@@ -7357,20 +7278,14 @@ void GameApp::ReadHumanInputs() {
         if (action.request_rune_type != static_cast<int>(RuneType::None)) input.request_rune_type = action.request_rune_type;
         if (!action.request_item_id.empty()) input.request_item_id = action.request_item_id;
         // Several reliable actions can arrive in one tick. The last state wins.
-        if (Player* player = FindPlayerById(action.player_id); player && player->id != state_.local_player_id) {
+        if (player->id != state_.local_player_id) {
             player->inventory_mode = action.inventory_open;
             if (player->inventory_mode) player->rune_placing_mode = false;
         }
-        if (action.has_inventory_layout_sync) {
-            if (Player* player = FindPlayerById(action.player_id); player != nullptr) {
-                ApplyInventoryLayoutSync(*player, action);
-            }
-        }
+        if (action.has_inventory_layout_sync) ApplyInventoryLayoutSync(*player, action);
         if (action.request_world_drop) {
-            if (Player* player = FindPlayerById(action.player_id); player != nullptr) {
-                TryDropSlotToWorld(*player, static_cast<SlotFamily>(action.world_drop_slot_family),
-                                   action.world_drop_slot_index, action.world_drop_single_instance);
-            }
+            TryDropSlotToWorld(*player, static_cast<SlotFamily>(action.world_drop_slot_family),
+                               action.world_drop_slot_index, action.world_drop_single_instance);
         }
     }
 
@@ -7382,7 +7297,7 @@ void GameApp::SimulateHostGameplay(float dt) {
         // Layout edits have been applied. Discard movement and button presses,
         // including remote input on the last tick, before releasing the players.
         latest_remote_inputs_.clear();
-        state_.match.TickStartCountdown();
+        if (headless_ || network_manager_.AllMapsReady()) state_.match.TickStartCountdown();
         return;
     }
     bot_director_.Tick(*this, dt);
@@ -7390,12 +7305,31 @@ void GameApp::SimulateHostGameplay(float dt) {
         player.grass_reveal_remaining = TickCombatTimer(player.grass_reveal_remaining, dt);
         auto input_it = latest_remote_inputs_.find(player.id);
         if (input_it != latest_remote_inputs_.end()) {
-            SimulatePlayerFromInput(player, input_it->second, dt);
+            auto& input = input_it->second;
+            // Each guest sends a fresh move every tick. A silent link should
+            // not keep walking a wizard in its last direction until timeout.
+            if (input.ticks_since_move >= 0) {
+                if (input.ticks_since_move < Constants::kTicksPerSecond / 4) ++input.ticks_since_move;
+                else {
+                    input.move_x = input.move_y = 0.f;
+                    input.observed_press_seq = -1;
+                }
+            }
+            SimulatePlayerFromInput(player, input, dt);
+            // Count legal waiting time locally. The repeated marker on movement
+            // packets can corroborate a delayed press but cannot trigger one.
+            if (input.observed_press_seq >= 0 && !input.cancel_primary &&
+                ReadyWeaponMastery(player, equipment_registry_, state_) != MasteryAction::None) {
+                input.observed_hold_ticks = std::min(input.observed_hold_ticks + 1, Constants::kTicksPerSecond * 3 / 4);
+            } else {
+                input.observed_hold_ticks = 0;
+            }
         }
         AdvanceKnockback(player);
     }
 
     for (auto& [_, input] : latest_remote_inputs_) {
+        input.remote_action_seq = -1;
         input.primary_pressed = false;
         input.cancel_primary = false;
         input.grappling_pressed = false;
@@ -13576,7 +13510,7 @@ void GameApp::UpdateObjectShadowLayer() {
         if (player_shadow_texture != nullptr) {
             const int viewer_team = state_.LocalTeam();
             for (const auto& player : state_.players) {
-                if ((!player.alive && !player.awaiting_respawn) || player.NotVisibleTo(viewer_team)) {
+                if (player.LeftMatch() || player.NotVisibleTo(viewer_team)) {
                     continue;
                 }
                 const std::string tag = ResolvePlayerModularTag(player);
@@ -16976,7 +16910,9 @@ void GameApp::RenderNetworkDebugPanel() {
     }
 
     const char* role = network_manager_.IsHost() ? "Host" : "Client";
-    const std::string status_text = network_manager_.IsHost() ? "authoritative" : GetClientLobbyStatusText();
+    const std::string status_text = network_manager_.IsHost() ? "authoritative" :
+                                    network_manager_.SnapshotAgeMs() >= 1000 ? "waiting for host" :
+                                    GetClientLobbyStatusText();
 
     int text_y = static_cast<int>(y + 34.0f);
     const int line_h = 16;
@@ -17000,7 +16936,7 @@ void GameApp::RenderNetworkDebugPanel() {
                         static_cast<unsigned long long>(t.delta_snapshots_received_total)),
              static_cast<int>(x + 10.0f), text_y, 10, Color{190, 226, 180, 255});
     text_y += line_h;
-    DrawText(TextFormat("Dropped snapshots: %llu  Missing-base deltas: %llu",
+    DrawText(TextFormat("Skipped updates: %llu  Missing-base deltas: %llu",
                         static_cast<unsigned long long>(t.dropped_snapshots_total),
                         static_cast<unsigned long long>(t.dropped_delta_missing_base_total)),
              static_cast<int>(x + 10.0f), text_y, 10,
@@ -17012,16 +16948,10 @@ void GameApp::RenderNetworkDebugPanel() {
              static_cast<int>(x + 10.0f), text_y, 10, Color{235, 220, 185, 255});
     text_y += line_h;
 
-    const char* hint_1 = "Try 75 ms or 50 ms interpolation delay on LAN.";
-    const char* hint_2 = "If missing-base deltas rise, shorten keyframe interval.";
-    if (t.reconciliation_corrections_per_sec > 8.0f) {
-        hint_2 = "Raise the snap threshold or lower reconciliation gain.";
-    } else if (t.dropped_delta_missing_base_total == 0 && t.dropped_snapshots_total == 0) {
-        hint_2 = "If still stuttery, raise snapshot rate or reduce render load.";
-    }
-    DrawText(hint_1, static_cast<int>(x + 10.0f), text_y, 10, Color{210, 214, 220, 255});
-    text_y += 14;
-    DrawText(hint_2, static_cast<int>(x + 10.0f), text_y, 10, Color{210, 214, 220, 255});
+    DrawText(TextFormat("Snapshot gap: %u ms   Longest: %u ms   Stale: %llu", t.last_snapshot_gap_ms,
+                        t.longest_snapshot_gap_ms, static_cast<unsigned long long>(t.stale_snapshots_total)),
+             int(x + 10), text_y, 10, GameUi::trim);
+    DrawText("Settings > Debug > Copy playtest report", int(x + 10), text_y + 14, 10, GameUi::trim);
 }
 
 void GameApp::UpdateCameraTarget() {
@@ -17064,13 +16994,13 @@ Vector2 GameApp::GetRenderPlayerPosition(int player_id) const {
 std::string GameApp::GetClientLobbyStatusText() const {
     switch (network_manager_.GetClientConnectionState()) {
         case ClientConnectionState::ConnectingTransport:
-            return "connecting transport...";
+            return "Connecting to the host...";
         case ClientConnectionState::WaitingJoinAck:
-            return "connected; waiting join_ack...";
+            return "Checking room and game version...";
         case ClientConnectionState::WaitingLobbyState:
-            return "join_ack received; waiting lobby_state...";
+            return "Loading the lobby...";
         case ClientConnectionState::ReadyInLobby:
-            return "connected";
+            return TextFormat("Connected   /   %d ms", network_manager_.PingMilliseconds());
         case ClientConnectionState::Disconnected:
             return "disconnected";
         case ClientConnectionState::Idle:
@@ -17195,7 +17125,7 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
     std::unordered_map<int, PlayerActionState> updated_action_states;
     updated_action_states.reserve(state_.players.size());
 
-    for (const auto& player : state_.players) {
+    for (auto& player : state_.players) {
         updated_action_states[player.id] = player.action_state;
 
         if (!player.alive) {
@@ -17228,28 +17158,38 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
         const bool slash_started = player.action_state == PlayerActionState::Slashing &&
             (timer_restarted || previous_state != PlayerActionState::Slashing ||
              (previous && previous->mastery != player.mastery_strike));
-        if (!slash_started) {
+        // Keep a short visual record in snapshots so a packet gap can skip
+        // the active hitbox without losing the entire swing on screen.
+        const bool received = player.remote_swing_pending;
+        player.remote_swing_pending = false;
+        if (!slash_started && !received) continue;
+        if (received && (HasStatusEffect(player, StatusEffectType::Stunned) || IsPlayerBeingPulled(player.id)))
             continue;
+        Player pose = player;
+        if (received) {
+            pose.aim_dir = {player.last_swing.aim_x, player.last_swing.aim_y};
+            pose.facing = AimToFacing(pose.aim_dir);
+            pose.mastery_strike = player.last_swing.mastery;
+            pose.weapon_slots[0] = player.last_swing.weapon;
         }
-
-        const AttackProfile* attack_profile = GetPrimaryAttack(player);
+        const AttackProfile* attack_profile = GetPrimaryAttack(pose);
         if (attack_profile == nullptr || attack_profile->kind != EquipmentActionKind::Melee) {
             continue;
         }
         const EquipmentItemDefinition* item =
-            equipment_registry_.ResolveEquippedItem(player, EquipmentSlot::PrimaryWeapon);
+            equipment_registry_.ResolveEquippedItem(pose, EquipmentSlot::PrimaryWeapon);
         const bool uses_wave_fx = attack_profile->family_type == "magic_wave";
         const bool use_continuous_orientation =
             uses_wave_fx || attack_profile->family_type == "sword" || attack_profile->family_type == "tide_hook" ||
             attack_profile->family_type == "hammer";
-        const std::string attack_tag = ResolvePrimaryWeaponAttackModularTag(player);
+        const std::string attack_tag = ResolvePrimaryWeaponAttackModularTag(pose);
         if (attack_tag.empty() && !use_continuous_orientation) {
             continue;
         }
 
         // Keep the initiating weapon visible through the follow-through, even
         // if a pickup or drop changes the next attack during this swing.
-        auto equipped_layers = GetEquippedModularLayers(player);
+        auto equipped_layers = GetEquippedModularLayers(pose);
         float duration_seconds = 0.0f;
         if (!attack_tag.empty()) {
             duration_seconds = modular_player_asset_.GetTagDurationSeconds("main", attack_tag);
@@ -17271,7 +17211,7 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
 
         ActiveModularAttackVisual visual;
         visual.tag = attack_tag;
-        visual.mastery = player.mastery_strike;
+        visual.mastery = pose.mastery_strike;
         visual.active_window_seconds = attack_profile->active_window_seconds;
         visual.last_active_remaining = player.melee_active_remaining;
         visual.hit_shape_id = attack_profile->hit_shape_id;
@@ -17284,14 +17224,14 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
         visual.uses_continuous_orientation = use_continuous_orientation;
         if (use_continuous_orientation) {
             constexpr float kDiag = 0.70710678f;
-            Vector2 locked_aim_dir = player.aim_dir;
+            Vector2 locked_aim_dir = pose.aim_dir;
             if (Vector2LengthSqr(locked_aim_dir) <= 0.0001f) {
                 locked_aim_dir = {1.0f, 0.0f};
             } else {
                 locked_aim_dir = Vector2Normalize(locked_aim_dir);
             }
-            Vector2 snapped_dir = player.aim_dir;
-            switch (player.facing) {
+            Vector2 snapped_dir = pose.aim_dir;
+            switch (pose.facing) {
                 case FacingDirection::Top:
                     snapped_dir = {0.0f, -1.0f};
                     break;
@@ -17333,6 +17273,11 @@ void GameApp::UpdateActiveModularAttackVisuals(float dt) {
             visual.recovery_start_time_seconds =
                 std::clamp(std::max(visual.impact_time_seconds, visual.recovery_start_time_seconds), 0.0f,
                            visual.attack_end_time_seconds);
+        }
+        if (received) {
+            // Leave a readable follow-through, even on a very late sample.
+            const float age = std::max(0.f, GetVisualSimulationTimeSeconds() - player.last_swing.start_seconds);
+            visual.elapsed_seconds = std::min(age, std::max(0.f, duration_seconds - .10f));
         }
         advance(visual, player, 0.f);
         active_modular_attack_visuals_[player.id] = std::move(visual);

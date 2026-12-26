@@ -1,4 +1,10 @@
+/docs/
 /build/
 /tools/__pycache__/
 /.rune_arena_config/
+steam_appid.txt
+/steamworks_sdk*/
+/external/steamworks*/
+/sdk/redistributable_bin/
+/sdk/public/steam/
 .DS_Store

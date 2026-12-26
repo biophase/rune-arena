@@ -4,26 +4,16 @@
 #include <fstream>
 
 #include <nlohmann/json.hpp>
-#include <platform_folders.h>
+#include "config/user_files.h"
 
 #include "core/constants.h"
 
-ControlsManager::ControlsManager(bool use_files) {
-    if (!use_files) return;
-    try {
-        const std::filesystem::path config_dir =
-            std::filesystem::path(sago::getConfigHome()) / Constants::kConfigFolderName;
-        std::filesystem::create_directories(config_dir);
-        controls_path_ = (config_dir / Constants::kControlsFileName).string();
-    } catch (const std::filesystem::filesystem_error&) {
-        const std::filesystem::path fallback_dir = std::filesystem::path(".rune_arena_config");
-        std::filesystem::create_directories(fallback_dir);
-        controls_path_ = (fallback_dir / Constants::kControlsFileName).string();
-    }
-}
+ControlsManager::ControlsManager(bool use_files)
+    : controls_path_(use_files ? UserFiles::Path(Constants::kControlsFileName) : "") {}
 
-bool ControlsManager::Load(ControlsBindings& bindings) const {
-    std::ifstream input(controls_path_);
+bool ControlsManager::Load(ControlsBindings& current) const try {
+    auto bindings = current;
+    std::ifstream input(std::filesystem::u8path(controls_path_));
     if (!input.is_open()) {
         return false;
     }
@@ -47,7 +37,14 @@ bool ControlsManager::Load(ControlsBindings& bindings) const {
     bindings.activate_item_slot_4 = json.value("activate_item_slot_4", bindings.activate_item_slot_4);
     bindings.drop_main_weapon = json.value("drop_main_weapon", bindings.drop_main_weapon);
     bindings.toggle_inventory_mode = json.value("toggle_inventory_mode", bindings.toggle_inventory_mode);
+    for (const auto& action : kActionRows) {
+        const int binding = bindings.*(action.member);
+        if ((binding < 0 && (binding < EncodeMouseBinding(MOUSE_BUTTON_BACK) || !IsMouseBinding(binding))) || binding >= 512) return false;
+    }
+    current = bindings;
     return true;
+} catch (const nlohmann::json::exception&) {
+    return false;
 }
 
 bool ControlsManager::Save(const ControlsBindings& bindings) const {
@@ -69,13 +66,7 @@ bool ControlsManager::Save(const ControlsBindings& bindings) const {
     json["drop_main_weapon"] = bindings.drop_main_weapon;
     json["toggle_inventory_mode"] = bindings.toggle_inventory_mode;
 
-    std::ofstream output(controls_path_);
-    if (!output.is_open()) {
-        return false;
-    }
-
-    output << json.dump(2);
-    return true;
+    return UserFiles::Save(controls_path_, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace));
 }
 
 const std::string& ControlsManager::GetControlsPath() const { return controls_path_; }

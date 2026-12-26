@@ -5,27 +5,16 @@
 #include <fstream>
 
 #include <nlohmann/json.hpp>
-#include <platform_folders.h>
+#include "config/user_files.h"
 
 #include "core/constants.h"
 
-ConfigManager::ConfigManager(bool use_files) {
-    if (!use_files) return;
-    try {
-        const std::filesystem::path config_dir =
-            std::filesystem::path(sago::getConfigHome()) / Constants::kConfigFolderName;
-        std::filesystem::create_directories(config_dir);
-        config_path_ = (config_dir / Constants::kConfigFileName).string();
-    } catch (const std::filesystem::filesystem_error&) {
-        // Workspace fallback for sandboxed environments where user config dirs are blocked.
-        const std::filesystem::path fallback_dir = std::filesystem::path(".rune_arena_config");
-        std::filesystem::create_directories(fallback_dir);
-        config_path_ = (fallback_dir / Constants::kConfigFileName).string();
-    }
-}
+ConfigManager::ConfigManager(bool use_files)
+    : config_path_(use_files ? UserFiles::Path(Constants::kConfigFileName) : "") {}
 
-bool ConfigManager::Load(UserSettings& settings) const {
-    std::ifstream input(config_path_);
+bool ConfigManager::Load(UserSettings& current) const try {
+    auto settings = current;
+    std::ifstream input(std::filesystem::u8path(config_path_));
     if (!input.is_open()) {
         return false;
     }
@@ -42,7 +31,7 @@ bool ConfigManager::Load(UserSettings& settings) const {
     settings.music_volume = std::clamp(json.value("music_volume", settings.music_volume), 0.0f, 1.0f);
     settings.sfx_volume = std::clamp(json.value("sfx_volume", settings.sfx_volume), 0.0f, 1.0f);
     settings.target_fps = std::clamp(json.value("target_fps", settings.target_fps), 30, 240);
-    settings.show_fps = json.value("show_fps", settings.show_network_debug_panel);
+    settings.show_fps = json.value("show_fps", settings.show_fps);
     settings.show_collision_shapes = json.value("show_collision_shapes", settings.show_collision_shapes);
     settings.show_trail_geometry = json.value("show_trail_geometry", settings.show_trail_geometry);
     settings.hide_own_influence_zones = json.value("hide_own_influence_zones", settings.hide_own_influence_zones);
@@ -60,7 +49,15 @@ bool ConfigManager::Load(UserSettings& settings) const {
         json.value("lobby_best_of_target_kills", settings.lobby_best_of_target_kills);
     settings.lobby_shrink_start_seconds =
         json.value("lobby_shrink_start_seconds", settings.lobby_shrink_start_seconds);
+    if (settings.player_name.empty() || settings.player_name.size() > 63 ||
+        std::any_of(settings.player_name.begin(), settings.player_name.end(),
+                    [](unsigned char ch) { return ch < 32; })) settings.player_name = "Player";
+    settings.window_width = std::clamp(settings.window_width, 800, 8192);
+    settings.window_height = std::clamp(settings.window_height, 540, 8192);
+    current = settings;
     return true;
+} catch (const nlohmann::json::exception&) {
+    return false;
 }
 
 bool ConfigManager::Save(const UserSettings& settings) const {
@@ -87,13 +84,7 @@ bool ConfigManager::Save(const UserSettings& settings) const {
     json["lobby_best_of_target_kills"] = settings.lobby_best_of_target_kills;
     json["lobby_shrink_start_seconds"] = settings.lobby_shrink_start_seconds;
 
-    std::ofstream output(config_path_);
-    if (!output.is_open()) {
-        return false;
-    }
-
-    output << json.dump(2);
-    return true;
+    return UserFiles::Save(config_path_, json.dump(2, ' ', false, nlohmann::json::error_handler_t::replace));
 }
 
 const std::string& ConfigManager::GetConfigPath() const { return config_path_; }

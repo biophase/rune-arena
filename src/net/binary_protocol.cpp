@@ -1,4 +1,7 @@
 #include "net/binary_protocol.h"
+#include "net/snapshot_codec.h"
+#include "net/build_id.h"
+#include "core/constants.h"
 
 #include "game/map_object.h"
 #include "game/terrain.h"
@@ -11,7 +14,6 @@ namespace binary {
 namespace {
 
 constexpr uint32_t kMagic = 0x524E4152;  // RNAR
-constexpr uint16_t kVersion = 20;
 constexpr size_t kHeaderSize = 12;
 
 class BufferWriter {
@@ -98,7 +100,7 @@ class BufferReader {
         uint32_t bits = 0;
         if (!ReadU32(bits)) return false;
         std::memcpy(&out, &bits, sizeof(float));
-        return true;
+        return std::isfinite(out);
     }
     bool ReadString(std::string& out) {
         uint16_t size = 0;
@@ -128,7 +130,7 @@ class BufferReader {
 std::vector<uint8_t> MakePacket(PacketType type, const std::vector<uint8_t>& payload) {
     BufferWriter writer;
     writer.WriteU32(kMagic);
-    writer.WriteU16(kVersion);
+    writer.WriteU16(kProtocolVersion);
     writer.WriteU8(static_cast<uint8_t>(type));
     writer.WriteU8(0);  // flags
     writer.WriteU32(static_cast<uint32_t>(payload.size()));
@@ -139,16 +141,41 @@ std::vector<uint8_t> MakePacket(PacketType type, const std::vector<uint8_t>& pay
 
 }  // namespace
 
-std::vector<uint8_t> EncodeJoinPacket(const std::string& name) {
+std::vector<uint8_t> EncodeSessionPacket(SessionMessage message) {
+    BufferWriter payload;
+    payload.WriteU8(static_cast<uint8_t>(message.code));
+    payload.WriteI32(message.match_id);
+    payload.WriteI32(message.snapshot_id);
+    return MakePacket(PacketType::Session, payload.Bytes());
+}
+
+std::optional<SessionMessage> DecodeSessionPayload(const uint8_t* payload, size_t payload_size) {
+    BufferReader reader(payload, payload_size);
+    SessionMessage message{};
+    uint8_t code;
+    if (!reader.ReadU8(code) || code > static_cast<uint8_t>(SessionCode::ServerClosing) ||
+        !reader.ReadI32(message.match_id) || !reader.ReadI32(message.snapshot_id) || !reader.End())
+        return std::nullopt;
+    message.code = static_cast<SessionCode>(code);
+    return message;
+}
+
+std::vector<uint8_t> EncodeJoinPacket(const std::string& name, uint64_t lobby_id) {
     BufferWriter payload;
     payload.WriteString(name);
+    payload.WriteString(OganBuildId());
+    payload.WriteU32(static_cast<uint32_t>(lobby_id));
+    payload.WriteU32(static_cast<uint32_t>(lobby_id >> 32));
     return MakePacket(PacketType::Join, payload.Bytes());
 }
 
-std::optional<std::string> DecodeJoinPayload(const uint8_t* payload, size_t payload_size) {
+std::optional<JoinRequest> DecodeJoinPayload(const uint8_t* payload, size_t payload_size) {
     BufferReader reader(payload, payload_size);
-    std::string out;
-    if (!reader.ReadString(out) || !reader.End()) return std::nullopt;
+    JoinRequest out;
+    uint32_t low, high;
+    if (!reader.ReadString(out.name) || !reader.ReadString(out.build) ||
+        !reader.ReadU32(low) || !reader.ReadU32(high) || !reader.End()) return std::nullopt;
+    out.lobby_id = (uint64_t(high) << 32) | low;
     return out;
 }
 
@@ -167,9 +194,11 @@ std::optional<int> DecodeJoinAckPayload(const uint8_t* payload, size_t payload_s
 
 std::vector<uint8_t> EncodeClientMovePacket(const ClientMoveMessage& message) {
     BufferWriter payload;
+    payload.WriteI32(message.match_id);
     payload.WriteI32(message.player_id);
     payload.WriteI32(message.seq);
     payload.WriteI32(message.tick);
+    payload.WriteI32(message.held_since_seq);
     payload.WriteI32(message.last_received_snapshot_id);
     payload.WriteF32(message.move_x);
     payload.WriteF32(message.move_y);
@@ -181,7 +210,8 @@ std::vector<uint8_t> EncodeClientMovePacket(const ClientMoveMessage& message) {
 std::optional<ClientMoveMessage> DecodeClientMovePayload(const uint8_t* payload, size_t payload_size) {
     BufferReader reader(payload, payload_size);
     ClientMoveMessage out;
-    if (!reader.ReadI32(out.player_id) || !reader.ReadI32(out.seq) || !reader.ReadI32(out.tick) ||
+    if (!reader.ReadI32(out.match_id) || !reader.ReadI32(out.player_id) || !reader.ReadI32(out.seq) || !reader.ReadI32(out.tick) ||
+        !reader.ReadI32(out.held_since_seq) ||
         !reader.ReadI32(out.last_received_snapshot_id) || !reader.ReadF32(out.move_x) ||
         !reader.ReadF32(out.move_y) || !reader.ReadF32(out.aim_x) || !reader.ReadF32(out.aim_y) || !reader.End()) {
         return std::nullopt;
@@ -191,6 +221,7 @@ std::optional<ClientMoveMessage> DecodeClientMovePayload(const uint8_t* payload,
 
 std::vector<uint8_t> EncodeClientActionPacket(const ClientActionMessage& message) {
     BufferWriter payload;
+    payload.WriteI32(message.match_id);
     payload.WriteI32(message.player_id);
     payload.WriteI32(message.seq);
     payload.WriteI32(message.last_received_snapshot_id);
@@ -236,7 +267,7 @@ std::vector<uint8_t> EncodeClientActionPacket(const ClientActionMessage& message
 std::optional<ClientActionMessage> DecodeClientActionPayload(const uint8_t* payload, size_t payload_size) {
     BufferReader reader(payload, payload_size);
     ClientActionMessage out;
-    if (!reader.ReadI32(out.player_id) || !reader.ReadI32(out.seq) || !reader.ReadI32(out.last_received_snapshot_id) ||
+    if (!reader.ReadI32(out.match_id) || !reader.ReadI32(out.player_id) || !reader.ReadI32(out.seq) || !reader.ReadI32(out.last_received_snapshot_id) ||
         !reader.ReadBool(out.primary_pressed) ||
         !reader.ReadBool(out.primary_held) ||
         !reader.ReadBool(out.cancel_primary) ||
@@ -250,35 +281,35 @@ std::optional<ClientActionMessage> DecodeClientActionPayload(const uint8_t* payl
     }
 
     uint16_t count = 0;
-    if (!reader.ReadU16(count)) return std::nullopt;
+    if (!reader.ReadU16(count) || count > 256) return std::nullopt;
     out.rune_slots.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
         int32_t value = 0;
         if (!reader.ReadI32(value)) return std::nullopt;
         out.rune_slots.push_back(value);
     }
-    if (!reader.ReadU16(count)) return std::nullopt;
+    if (!reader.ReadU16(count) || count > 256) return std::nullopt;
     out.item_slots.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
         std::string value;
         if (!reader.ReadString(value)) return std::nullopt;
         out.item_slots.push_back(value);
     }
-    if (!reader.ReadU16(count)) return std::nullopt;
+    if (!reader.ReadU16(count) || count > 256) return std::nullopt;
     out.item_slot_counts.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
         int32_t value = 0;
         if (!reader.ReadI32(value)) return std::nullopt;
         out.item_slot_counts.push_back(value);
     }
-    if (!reader.ReadU16(count)) return std::nullopt;
+    if (!reader.ReadU16(count) || count > 256) return std::nullopt;
     out.item_slot_cooldown_remaining.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
         float value = 0.0f;
         if (!reader.ReadF32(value)) return std::nullopt;
         out.item_slot_cooldown_remaining.push_back(value);
     }
-    if (!reader.ReadU16(count)) return std::nullopt;
+    if (!reader.ReadU16(count) || count > 256) return std::nullopt;
     out.item_slot_cooldown_total.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
         float value = 0.0f;
@@ -444,6 +475,7 @@ std::optional<ArcanePuffMessage> DecodeArcanePuffPayload(const uint8_t* payload,
 
 std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message, int viewer_team) {
     BufferWriter payload;
+    payload.WriteI32(message.match_id);
     payload.WriteI32(message.server_tick);
     payload.WriteI32(message.snapshot_id);
     payload.WriteI32(message.base_snapshot_id);
@@ -554,6 +586,19 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message, 
         }
         payload.WriteF32(player.aim_dir_x);
         payload.WriteF32(player.aim_dir_y);
+        if (message.is_delta) payload.WriteBool(player.frame_only);
+        if (message.is_delta && player.frame_only) {
+            payload.WriteI32(player.facing);
+            payload.WriteI32(player.action_state);
+            payload.WriteF32(player.mana);
+            payload.WriteF32(player.melee_active_remaining);
+            payload.WriteF32(player.melee_cooldown_remaining);
+            payload.WriteF32(player.mastery_charge_seconds);
+            payload.WriteF32(player.mastery_cooldown_remaining);
+            payload.WriteF32(player.grappling_cooldown_remaining);
+            payload.WriteI32(player.last_processed_move_seq);
+            continue;
+        }
         payload.WriteI32(player.hp);
         payload.WriteI32(player.kills);
         payload.WriteI32(player.deaths);
@@ -564,6 +609,17 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message, 
         payload.WriteU8(player.opponent_opacity);
         payload.WriteI32(player.facing);
         payload.WriteI32(player.action_state);
+        const auto& swing = player.last_swing;
+        const bool recent = !hidden && swing.start_seconds >= 0.f &&
+                            message.simulation_time_seconds - swing.start_seconds <= .6f;
+        payload.WriteBool(recent);
+        if (recent) {
+            payload.WriteF32(swing.start_seconds);
+            payload.WriteF32(swing.aim_x);
+            payload.WriteF32(swing.aim_y);
+            payload.WriteU8(static_cast<uint8_t>(swing.mastery));
+            payload.WriteString(swing.weapon);
+        }
         payload.WriteF32(player.melee_active_remaining);
         payload.WriteF32(player.melee_cooldown_remaining);
         payload.WriteCastleSkills(player.weapon_mastery, player.stat_upgrades);
@@ -942,13 +998,33 @@ std::vector<uint8_t> EncodeSnapshotPacket(const ServerSnapshotMessage& message, 
     payload.WriteU16(removed_orbs);
     for (size_t i = 0; i < removed_orbs; ++i) payload.WriteI32(message.removed_staff_orb_ids[i]);
 
-    return MakePacket(PacketType::Snapshot, payload.Bytes());
+    const auto& raw = payload.Bytes();
+    if (raw.size() > snapshot_codec::kMaxBytes) return {};
+    const auto compressed = snapshot_codec::Compress(raw);
+    BufferWriter envelope;
+    envelope.WriteU32(static_cast<uint32_t>(raw.size()));
+    const auto& bytes = compressed.empty() ? raw : compressed;
+    std::vector<uint8_t> body = envelope.Bytes();
+    body.insert(body.end(), bytes.begin(), bytes.end());
+    return MakePacket(PacketType::Snapshot, body);
 }
 
 std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payload_data, size_t payload_size) {
-    BufferReader reader(payload_data, payload_size);
+    BufferReader envelope(payload_data, payload_size);
+    uint32_t size;
+    if (!envelope.ReadU32(size) || size == 0 || size > snapshot_codec::kMaxBytes) return std::nullopt;
+    payload_data += sizeof(uint32_t);
+    payload_size -= sizeof(uint32_t);
+    if (payload_size > size) return std::nullopt;
+    std::vector<uint8_t> expanded;
+    if (payload_size < size) {
+        expanded.resize(size);
+        if (!snapshot_codec::Expand(payload_data, payload_size, expanded)) return std::nullopt;
+        payload_data = expanded.data();
+    }
+    BufferReader reader(payload_data, size);
     ServerSnapshotMessage out;
-    if (!reader.ReadI32(out.server_tick) || !reader.ReadI32(out.snapshot_id) ||
+    if (!reader.ReadI32(out.match_id) || !reader.ReadI32(out.server_tick) || !reader.ReadI32(out.snapshot_id) ||
         !reader.ReadI32(out.base_snapshot_id) || !reader.ReadBool(out.is_delta) ||
         !reader.ReadF32(out.simulation_time_seconds) ||
         !reader.ReadF32(out.time_remaining) || !reader.ReadBool(out.zone_enabled) ||
@@ -1036,7 +1112,7 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
     }
 
     uint16_t player_count = 0;
-    if (!reader.ReadU16(player_count)) return std::nullopt;
+    if (!reader.ReadU16(player_count) || player_count > 32) return std::nullopt;
     out.players.reserve(player_count);
     for (uint16_t i = 0; i < player_count; ++i) {
         PlayerSnapshot player;
@@ -1044,12 +1120,35 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             !reader.ReadF32(player.pos_y) || !reader.ReadF32(player.vel_x) || !reader.ReadF32(player.vel_y) ||
             !reader.ReadU8(player.knockback_ticks) ||
             (player.knockback_ticks && (!reader.ReadF32(player.knockback_x) || !reader.ReadF32(player.knockback_y))) ||
-            !reader.ReadF32(player.aim_dir_x) || !reader.ReadF32(player.aim_dir_y) || !reader.ReadI32(player.hp) ||
+            !reader.ReadF32(player.aim_dir_x) || !reader.ReadF32(player.aim_dir_y) ||
+            (out.is_delta && !reader.ReadBool(player.frame_only))) return std::nullopt;
+        if (player.frame_only) {
+            if (!reader.ReadI32(player.facing) || !reader.ReadI32(player.action_state) ||
+                !reader.ReadF32(player.mana) || !reader.ReadF32(player.melee_active_remaining) ||
+                !reader.ReadF32(player.melee_cooldown_remaining) || !reader.ReadF32(player.mastery_charge_seconds) ||
+                !reader.ReadF32(player.mastery_cooldown_remaining) || !reader.ReadF32(player.grappling_cooldown_remaining) ||
+                !reader.ReadI32(player.last_processed_move_seq)) return std::nullopt;
+            out.players.push_back(std::move(player));
+            continue;
+        }
+        if (!reader.ReadI32(player.hp) ||
             !reader.ReadI32(player.kills) || !reader.ReadI32(player.deaths) ||
             !reader.ReadI32(player.assists) || !reader.ReadF32(player.castle_energy) ||
             !reader.ReadBool(player.alive) || !reader.ReadBool(player.riding_band) ||
             !reader.ReadU8(player.opponent_opacity) || !reader.ReadI32(player.facing) ||
-            !reader.ReadI32(player.action_state) || !reader.ReadF32(player.melee_active_remaining) ||
+            !reader.ReadI32(player.action_state)) return std::nullopt;
+        bool recent;
+        if (!reader.ReadBool(recent)) return std::nullopt;
+        if (recent) {
+            auto& swing = player.last_swing;
+            uint8_t mastery;
+            if (!reader.ReadF32(swing.start_seconds) || !reader.ReadF32(swing.aim_x) ||
+                !reader.ReadF32(swing.aim_y) || !reader.ReadU8(mastery) ||
+                mastery > static_cast<uint8_t>(MasteryAction::WideSwing) || !reader.ReadString(swing.weapon))
+                return std::nullopt;
+            swing.mastery = static_cast<MasteryAction>(mastery);
+        }
+        if (!reader.ReadF32(player.melee_active_remaining) ||
             !reader.ReadF32(player.melee_cooldown_remaining) ||
             !reader.ReadCastleSkills(player.weapon_mastery, player.stat_upgrades) ||
             !reader.ReadF32(player.mastery_charge_seconds) ||
@@ -1067,7 +1166,7 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
         }
 
         uint16_t count = 0;
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.rune_slots.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             int32_t value = 0;
@@ -1079,28 +1178,28 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             !reader.ReadF32(player.grappling_cooldown_remaining) || !reader.ReadF32(player.grappling_cooldown_total)) {
             return std::nullopt;
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.rune_cooldown_remaining.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             float value = 0.0f;
             if (!reader.ReadF32(value)) return std::nullopt;
             player.rune_cooldown_remaining.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.rune_cooldown_total.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             float value = 0.0f;
             if (!reader.ReadF32(value)) return std::nullopt;
             player.rune_cooldown_total.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.rune_charge_counts.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             int32_t value = 0;
             if (!reader.ReadI32(value)) return std::nullopt;
             player.rune_charge_counts.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.status_effects.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             PlayerSnapshot::StatusEffectSnapshot status;
@@ -1116,35 +1215,35 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
             }
             player.status_effects.push_back(status);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.item_slots.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             std::string value;
             if (!reader.ReadString(value)) return std::nullopt;
             player.item_slots.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.item_slot_counts.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             int32_t value = 0;
             if (!reader.ReadI32(value)) return std::nullopt;
             player.item_slot_counts.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.item_slot_cooldown_remaining.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             float value = 0.0f;
             if (!reader.ReadF32(value)) return std::nullopt;
             player.item_slot_cooldown_remaining.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.item_slot_cooldown_total.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             float value = 0.0f;
             if (!reader.ReadF32(value)) return std::nullopt;
             player.item_slot_cooldown_total.push_back(value);
         }
-        if (!reader.ReadU16(count)) return std::nullopt;
+        if (!reader.ReadU16(count) || count > 256) return std::nullopt;
         player.weapon_slots.reserve(count);
         for (uint16_t j = 0; j < count; ++j) {
             std::string value;
@@ -1525,6 +1624,7 @@ std::optional<ServerSnapshotMessage> DecodeSnapshotPayload(const uint8_t* payloa
 std::vector<uint8_t> EncodeLobbyStatePacket(const LobbyStateMessage& message) {
     BufferWriter payload;
     payload.WriteBool(message.host_can_start);
+    payload.WriteBool(message.auto_fill);
     payload.WriteBool(message.allow_cheats);
     payload.WriteI32(message.mode_type);
     payload.WriteI32(message.round_time_seconds);
@@ -1549,7 +1649,8 @@ std::vector<uint8_t> EncodeLobbyStatePacket(const LobbyStateMessage& message) {
 std::optional<LobbyStateMessage> DecodeLobbyStatePayload(const uint8_t* payload_data, size_t payload_size) {
     BufferReader reader(payload_data, payload_size);
     LobbyStateMessage out;
-    if (!reader.ReadBool(out.host_can_start) || !reader.ReadBool(out.allow_cheats) || !reader.ReadI32(out.mode_type) ||
+    if (!reader.ReadBool(out.host_can_start) || !reader.ReadBool(out.auto_fill) ||
+        !reader.ReadBool(out.allow_cheats) || !reader.ReadI32(out.mode_type) ||
         !reader.ReadI32(out.round_time_seconds) || !reader.ReadI32(out.best_of_target_kills) ||
         !reader.ReadBool(out.zone_enabled) || !reader.ReadF32(out.shrink_tiles_per_second) ||
         !reader.ReadF32(out.shrink_start_seconds) ||
@@ -1559,7 +1660,7 @@ std::optional<LobbyStateMessage> DecodeLobbyStatePayload(const uint8_t* payload_
         return std::nullopt;
     }
     uint16_t player_count = 0;
-    if (!reader.ReadU16(player_count)) return std::nullopt;
+    if (!reader.ReadU16(player_count) || player_count > 32) return std::nullopt;
     out.players.reserve(player_count);
     for (uint16_t i = 0; i < player_count; ++i) {
         LobbyPlayerInfo info;
@@ -1606,7 +1707,9 @@ std::optional<MapTransferBeginMessage> DecodeMapTransferBeginPayload(const uint8
     MapTransferBeginMessage out;
     if (!reader.ReadI32(out.transfer_id) || !reader.ReadString(out.map_key) || !reader.ReadString(out.map_filename) ||
         !reader.ReadU32(out.total_bytes) || !reader.ReadU32(out.chunk_count) || !reader.ReadU32(out.checksum) ||
-        !reader.End()) {
+        !reader.End() || out.transfer_id <= 0 || out.total_bytes == 0 || out.total_bytes > Constants::kMaxMapTransferBytes ||
+        out.map_filename.size() > 256 || out.map_key.size() > 256 ||
+        out.chunk_count != 1 + (out.total_bytes - 1) / Constants::kMapTransferChunkBytes) {
         return std::nullopt;
     }
     return out;
@@ -1623,8 +1726,9 @@ std::vector<uint8_t> EncodeMapTransferChunkPacket(const MapTransferChunkMessage&
 std::optional<MapTransferChunkMessage> DecodeMapTransferChunkPayload(const uint8_t* payload_data, size_t payload_size) {
     BufferReader reader(payload_data, payload_size);
     MapTransferChunkMessage out;
-    if (!reader.ReadI32(out.transfer_id) || !reader.ReadU32(out.chunk_index) || !reader.ReadBytes(out.bytes) ||
-        !reader.End()) {
+    if (!reader.ReadI32(out.transfer_id) || !reader.ReadU32(out.chunk_index) ||
+        payload_size > Constants::kMapTransferChunkBytes + 12 || !reader.ReadBytes(out.bytes) || out.bytes.empty() ||
+        out.bytes.size() > Constants::kMapTransferChunkBytes || !reader.End()) {
         return std::nullopt;
     }
     return out;
@@ -1667,14 +1771,14 @@ bool DecodePacketHeader(const uint8_t* data, size_t data_size, DecodedPacketHead
     if (magic != kMagic) {
         return false;
     }
-    if (kHeaderSize + payload_size > data_size) {
+    if (kHeaderSize + payload_size != data_size) {
         return false;
     }
 
     out_header.type = static_cast<PacketType>(type);
     out_header.payload = data + kHeaderSize;
     out_header.payload_size = payload_size;
-    out_header.version_ok = (version == kVersion);
+    out_header.version_ok = (version == kProtocolVersion);
     return true;
 }
 

@@ -14,10 +14,10 @@ struct UserSettings {
     float music_volume = 1.0f;
     float sfx_volume = 1.0f;
     int target_fps = 144;
-    bool show_fps = true;
+    bool show_fps = false;
     bool show_collision_shapes = false;
     bool show_trail_geometry = false;
-    bool show_network_debug_panel = true;
+    bool show_network_debug_panel = false;
     bool hide_own_influence_zones = false;
     bool enable_influence_zone_system = true;
     bool lobby_zone_enabled = true;

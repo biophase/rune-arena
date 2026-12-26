@@ -562,9 +562,9 @@ struct Transport final : INetworkTransport {
     NetworkPacketReliability reliability = NetworkPacketReliability::Unreliable;
     std::string error;
     bool host = false;
-    bool StartHost(int) override { host = true; return true; }
+    bool StartHost(const NetworkEndpoint&) override { host = true; return true; }
     bool StartClient() override { host = false; return true; }
-    bool ConnectToHost(const std::string&, int) override { return false; }
+    bool ConnectToHost(const NetworkEndpoint&) override { return false; }
     void Disconnect(NetworkPeerId) override {}
     void Stop() override {}
     bool PollEvent(NetworkEvent* event) override {
@@ -671,6 +671,9 @@ void TestHostControl() {
     NetworkEvent event;
     event.type = NetworkEventType::Connected;
     event.peer_id = 17;
+    loop->events.push_back(event);
+    event.type = NetworkEventType::Received;
+    event.payload = binary::EncodeJoinPacket("Guest");
     loop->events.push_back(event);
     manager.Poll();
     const int human = manager.GetRemotePlayers().at(0).player_id;

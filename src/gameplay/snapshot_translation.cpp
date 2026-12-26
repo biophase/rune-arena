@@ -28,6 +28,7 @@ PlayerSnapshot BuildPlayerSnapshot(const Player& player) {
     snapshot.facing = static_cast<int>(player.facing);
     snapshot.action_state = static_cast<int>(player.action_state);
     snapshot.melee_active_remaining = player.melee_active_remaining;
+    snapshot.last_swing = player.last_swing;
     snapshot.melee_cooldown_remaining = player.melee_cooldown_remaining;
     snapshot.weapon_mastery = player.weapon_mastery;
     snapshot.stat_upgrades = player.stat_upgrades;
@@ -110,6 +111,7 @@ void ApplyPlayerSnapshot(Player* player, const PlayerSnapshot& snapshot, const s
     player->facing = static_cast<FacingDirection>(snapshot.facing);
     player->action_state = static_cast<PlayerActionState>(snapshot.action_state);
     player->melee_active_remaining = snapshot.melee_active_remaining;
+    player->last_swing = snapshot.last_swing;
     player->melee_cooldown_remaining = snapshot.melee_cooldown_remaining;
     player->weapon_mastery = snapshot.weapon_mastery;
     player->stat_upgrades = snapshot.stat_upgrades;

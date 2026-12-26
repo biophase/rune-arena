@@ -49,7 +49,7 @@ std::optional<ClientInputMessage> ClientInputFromJson(const nlohmann::json& json
 nlohmann::json ToJson(const ClientMoveMessage& message) {
     return {
         {"player_id", message.player_id}, {"seq", message.seq}, {"tick", message.tick},
-        {"last_received_snapshot_id", message.last_received_snapshot_id},
+        {"held_since_seq", message.held_since_seq}, {"match_id", message.match_id}, {"last_received_snapshot_id", message.last_received_snapshot_id},
         {"move_x", Quantize2(message.move_x)}, {"move_y", Quantize2(message.move_y)},
         {"aim_x", Quantize2(message.aim_x)},   {"aim_y", Quantize2(message.aim_y)},
     };
@@ -60,6 +60,8 @@ std::optional<ClientMoveMessage> ClientMoveFromJson(const nlohmann::json& json) 
     out.player_id = json.value("player_id", -1);
     out.seq = json.value("seq", 0);
     out.tick = json.value("tick", 0);
+    out.held_since_seq = json.value("held_since_seq", -1);
+    out.match_id = json.value("match_id", 0);
     out.last_received_snapshot_id = json.value("last_received_snapshot_id", 0);
     out.move_x = json.value("move_x", 0.0f);
     out.move_y = json.value("move_y", 0.0f);
@@ -72,7 +74,7 @@ nlohmann::json ToJson(const ClientActionMessage& message) {
     return {
         {"player_id", message.player_id},
         {"seq", message.seq},
-        {"last_received_snapshot_id", message.last_received_snapshot_id},
+        {"match_id", message.match_id}, {"last_received_snapshot_id", message.last_received_snapshot_id},
         {"primary_pressed", message.primary_pressed},
         {"primary_held", message.primary_held},
         {"cancel_primary", message.cancel_primary},
@@ -103,6 +105,7 @@ std::optional<ClientActionMessage> ClientActionFromJson(const nlohmann::json& js
     ClientActionMessage out;
     out.player_id = json.value("player_id", -1);
     out.seq = json.value("seq", 0);
+    out.match_id = json.value("match_id", 0);
     out.last_received_snapshot_id = json.value("last_received_snapshot_id", 0);
     out.primary_pressed = json.value("primary_pressed", false);
     out.primary_held = json.value("primary_held", false);
@@ -277,6 +280,7 @@ std::optional<FireWaveStartMessage> FireWaveStartFromJson(const nlohmann::json& 
 
 nlohmann::json ToJson(const ServerSnapshotMessage& message) {
     nlohmann::json out;
+    out["match_id"] = message.match_id;
     out["server_tick"] = message.server_tick;
     out["snapshot_id"] = message.snapshot_id;
     out["base_snapshot_id"] = message.base_snapshot_id;
@@ -338,6 +342,7 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
         out["players"].push_back({
             {"id", player.id},
             {"team", player.team},
+            {"frame_only", message.is_delta && player.frame_only},
             {"pos_x", Quantize2(player.pos_x)},
             {"pos_y", Quantize2(player.pos_y)},
             {"vel_x", Quantize2(player.vel_x)},
@@ -357,6 +362,11 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
             {"opponent_opacity", player.opponent_opacity},
             {"facing", player.facing},
             {"action_state", player.action_state},
+            {"swing_start", player.last_swing.start_seconds},
+            {"swing_aim_x", player.last_swing.aim_x},
+            {"swing_aim_y", player.last_swing.aim_y},
+            {"swing_mastery", static_cast<int>(player.last_swing.mastery)},
+            {"swing_weapon", player.last_swing.weapon},
             {"melee_active_remaining", player.melee_active_remaining},
             {"melee_cooldown_remaining", player.melee_cooldown_remaining},
             {"weapon_mastery", player.weapon_mastery},
@@ -679,6 +689,7 @@ nlohmann::json ToJson(const ServerSnapshotMessage& message) {
 
 std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json& json) {
     ServerSnapshotMessage out;
+    out.match_id = json.value("match_id", 0);
     out.server_tick = json.value("server_tick", 0);
     out.snapshot_id = json.value("snapshot_id", 0);
     out.base_snapshot_id = json.value("base_snapshot_id", 0);
@@ -756,6 +767,7 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             PlayerSnapshot player;
             player.id = item.value("id", -1);
             player.team = item.value("team", 0);
+            player.frame_only = out.is_delta && item.value("frame_only", false);
             player.pos_x = item.value("pos_x", 0.0f);
             player.pos_y = item.value("pos_y", 0.0f);
             player.vel_x = item.value("vel_x", 0.0f);
@@ -775,6 +787,9 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
             player.opponent_opacity = item.value("opponent_opacity", uint8_t{255});
             player.facing = item.value("facing", 0);
             player.action_state = item.value("action_state", 0);
+            player.last_swing = {item.value("swing_start", -1.f), item.value("swing_aim_x", 0.f),
+                                 item.value("swing_aim_y", 0.f), static_cast<MasteryAction>(item.value("swing_mastery", 0)),
+                                 item.value("swing_weapon", std::string{})};
             player.melee_active_remaining = item.value("melee_active_remaining", 0.0f);
             player.melee_cooldown_remaining = item.value("melee_cooldown_remaining", 0.0f);
             player.weapon_mastery = item.value("weapon_mastery", false);
@@ -1177,6 +1192,7 @@ std::optional<ServerSnapshotMessage> ServerSnapshotFromJson(const nlohmann::json
 nlohmann::json ToJson(const LobbyStateMessage& message) {
     nlohmann::json out;
     out["host_can_start"] = message.host_can_start;
+    out["auto_fill"] = message.auto_fill;
     out["allow_cheats"] = message.allow_cheats;
     out["mode_type"] = message.mode_type;
     out["round_time_seconds"] = message.round_time_seconds;
@@ -1202,6 +1218,7 @@ nlohmann::json ToJson(const LobbyStateMessage& message) {
 std::optional<LobbyStateMessage> LobbyStateFromJson(const nlohmann::json& json) {
     LobbyStateMessage out;
     out.host_can_start = json.value("host_can_start", false);
+    out.auto_fill = json.value("auto_fill", false);
     out.allow_cheats = json.value("allow_cheats", false);
     out.mode_type = json.value("mode_type", 0);
     out.round_time_seconds = json.value("round_time_seconds", 0);

@@ -10,6 +10,8 @@ struct ActionIntent {
     int actor_id = -1;
     int tick = 0;
     int seq = 0;
+    int remote_action_seq = -1;
+    int observed_hold_ticks = 0;
     Vector2 move = {0.0f, 0.0f};
     Vector2 aim_world = {0.0f, 0.0f};
     bool primary_pressed = false;
@@ -27,6 +29,9 @@ inline ActionIntent BuildActionIntent(const ClientInputMessage& input) {
     intent.actor_id = input.player_id;
     intent.tick = input.tick;
     intent.seq = input.seq;
+    intent.remote_action_seq = input.remote_action_seq;
+    if (input.remote_action_seq >= 0 && input.observed_press_seq == input.remote_action_seq)
+        intent.observed_hold_ticks = input.observed_hold_ticks;
     intent.move = {input.move_x, input.move_y};
     intent.aim_world = {input.aim_x, input.aim_y};
     intent.primary_pressed = input.primary_pressed;

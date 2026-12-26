@@ -5,10 +5,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <memory>
+#include <map>
+#include <tuple>
 #include <unordered_map>
 
 #include "core/constants.h"
 #include "net/binary_protocol.h"
+#include "net/build_id.h"
 #include "net/enet_transport.h"
 
 namespace {
@@ -24,27 +27,32 @@ void NetLog(const char* fmt, ...) {
     va_end(args);
 }
 
-bool AreEqual(const PlayerSnapshot& a, const PlayerSnapshot& b) {
-    return a.id == b.id && a.team == b.team && a.pos_x == b.pos_x && a.pos_y == b.pos_y && a.vel_x == b.vel_x &&
+// Fields that change even during an otherwise uneventful walk. Use the
+// same list for comparison and reconstruction so a skipped update is safe.
+template <class PlayerState>
+auto FrameFields(PlayerState& p) {
+    return std::tie(p.pos_x, p.pos_y, p.vel_x, p.vel_y, p.knockback_ticks, p.knockback_x, p.knockback_y,
+                    p.aim_dir_x, p.aim_dir_y, p.facing, p.action_state, p.mana, p.melee_active_remaining,
+                    p.melee_cooldown_remaining, p.mastery_charge_seconds, p.mastery_cooldown_remaining,
+                    p.grappling_cooldown_remaining, p.last_processed_move_seq);
+}
+
+bool SamePlayerDetails(const PlayerSnapshot& a, const PlayerSnapshot& b) {
+    return a.id == b.id && a.team == b.team && a.hp == b.hp &&
            a.riding_band == b.riding_band && a.opponent_opacity == b.opponent_opacity &&
-           a.knockback_ticks == b.knockback_ticks && a.knockback_x == b.knockback_x && a.knockback_y == b.knockback_y &&
-           a.vel_y == b.vel_y && a.aim_dir_x == b.aim_dir_x && a.aim_dir_y == b.aim_dir_y && a.hp == b.hp &&
            a.kills == b.kills && a.deaths == b.deaths && a.assists == b.assists &&
            a.castle_energy == b.castle_energy && a.alive == b.alive &&
-           a.facing == b.facing && a.action_state == b.action_state &&
-           a.melee_active_remaining == b.melee_active_remaining && a.mastery_strike == b.mastery_strike &&
+           a.last_swing.start_seconds == b.last_swing.start_seconds &&
+           a.mastery_strike == b.mastery_strike &&
            a.dash_start_x == b.dash_start_x && a.dash_start_y == b.dash_start_y &&
            a.dash_end_x == b.dash_end_x && a.dash_end_y == b.dash_end_y &&
            a.weapon_mastery == b.weapon_mastery && a.stat_upgrades == b.stat_upgrades &&
-           a.mastery_charge_seconds == b.mastery_charge_seconds &&
-           a.mastery_cooldown_remaining == b.mastery_cooldown_remaining &&
            a.mastery_cooldown_total == b.mastery_cooldown_total && a.last_inventory_sync_seq == b.last_inventory_sync_seq &&
-           a.melee_cooldown_remaining == b.melee_cooldown_remaining && a.rune_placing_mode == b.rune_placing_mode &&
+           a.rune_placing_mode == b.rune_placing_mode &&
            a.selected_rune_slot == b.selected_rune_slot &&
            a.selected_rune_type == b.selected_rune_type &&
            a.rune_slots == b.rune_slots &&
-           a.mana == b.mana && a.max_mana == b.max_mana &&
-           a.grappling_cooldown_remaining == b.grappling_cooldown_remaining &&
+           a.max_mana == b.max_mana &&
            a.grappling_cooldown_total == b.grappling_cooldown_total &&
            a.rune_cooldown_remaining == b.rune_cooldown_remaining &&
            a.rune_cooldown_total == b.rune_cooldown_total &&
@@ -54,8 +62,7 @@ bool AreEqual(const PlayerSnapshot& a, const PlayerSnapshot& b) {
            a.item_slot_cooldown_remaining == b.item_slot_cooldown_remaining &&
            a.item_slot_cooldown_total == b.item_slot_cooldown_total &&
            a.weapon_slots == b.weapon_slots &&
-           a.awaiting_respawn == b.awaiting_respawn && a.respawn_remaining == b.respawn_remaining &&
-           a.last_processed_move_seq == b.last_processed_move_seq;
+           a.awaiting_respawn == b.awaiting_respawn && a.respawn_remaining == b.respawn_remaining;
 }
 
 bool AreEqual(const GrapplingHookSnapshot& a, const GrapplingHookSnapshot& b) {
@@ -108,6 +115,24 @@ bool AreEqual(const CastleSnapshot& a, const CastleSnapshot& b) {
            a.energy_needed_for_next_level == b.energy_needed_for_next_level &&
            a.charge_port_offset_x == b.charge_port_offset_x &&
            a.charge_port_offset_y == b.charge_port_offset_y;
+}
+
+// The host and receiver start at the same acknowledged checkpoint. Advance
+// only positional data, using the same fixed steps as UpdateProjectiles.
+// Any divergence, including drag, upgrades, pauses and hits, is sent verbatim.
+int FlightTicks(const ServerSnapshotMessage& base, const ServerSnapshotMessage& current) {
+    const float elapsed = current.simulation_time_seconds - base.simulation_time_seconds;
+    if (!(elapsed > 0.f && elapsed <= 4.f)) return 0;
+    return int(std::round(elapsed * Constants::kTicksPerSecond));
+}
+
+void AdvanceFlight(ProjectileSnapshot& shot, int ticks) {
+    const float dx = shot.vel_x * float(Constants::kFixedDt);
+    const float dy = shot.vel_y * float(Constants::kFixedDt);
+    for (int i = 0; i < ticks; ++i) {
+        shot.pos_x += dx;
+        shot.pos_y += dy;
+    }
 }
 
 bool AreEqual(const ProjectileSnapshot& a, const ProjectileSnapshot& b) {
@@ -225,6 +250,9 @@ ServerSnapshotMessage BuildDeltaSnapshot(const ServerSnapshotMessage& base, cons
     delta.is_delta = true;
     delta.base_snapshot_id = base.snapshot_id;
 
+    // The scoreboard only appends points within a round. A repeated history
+    // would otherwise consume more bandwidth with each kill for every guest.
+    if (current.kill_timeline.size() == base.kill_timeline.size()) delta.kill_timeline.clear();
     delta.players.clear();
     delta.removed_player_ids.clear();
     delta.runes.clear();
@@ -290,8 +318,11 @@ ServerSnapshotMessage BuildDeltaSnapshot(const ServerSnapshotMessage& base, cons
     const auto current_players = BuildIdMap(current.players);
     for (const auto& player : current.players) {
         auto it = base_players.find(player.id);
-        if (it == base_players.end() || !AreEqual(player, *it->second)) {
+        if (it == base_players.end() || !SamePlayerDetails(player, *it->second)) {
             delta.players.push_back(player);
+        } else if (FrameFields(player) != FrameFields(*it->second)) {
+            delta.players.push_back(player);
+            delta.players.back().frame_only = true;
         }
     }
     for (const auto& player : base.players) {
@@ -316,11 +347,15 @@ ServerSnapshotMessage BuildDeltaSnapshot(const ServerSnapshotMessage& base, cons
 
     const auto base_projectiles = BuildIdMap(base.projectiles);
     const auto current_projectiles = BuildIdMap(current.projectiles);
+    const int flight_ticks = FlightTicks(base, current);
     for (const auto& projectile : current.projectiles) {
-        auto it = base_projectiles.find(projectile.id);
-        if (it == base_projectiles.end() || !AreEqual(projectile, *it->second)) {
-            delta.projectiles.push_back(projectile);
+        const auto it = base_projectiles.find(projectile.id);
+        if (it != base_projectiles.end()) {
+            auto expected = *it->second;
+            AdvanceFlight(expected, flight_ticks);
+            if (AreEqual(projectile, expected)) continue;
         }
+        delta.projectiles.push_back(projectile);
     }
     for (const auto& projectile : base.projectiles) {
         if (current_projectiles.find(projectile.id) == current_projectiles.end()) {
@@ -504,10 +539,18 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     out.match_finished = delta.match_finished;
     out.red_team_kills = delta.red_team_kills;
     out.blue_team_kills = delta.blue_team_kills;
+    if (!delta.kill_timeline.empty()) out.kill_timeline = delta.kill_timeline;
 
     RemoveByIds(out.players, delta.removed_player_ids);
     for (const auto& player : delta.players) {
-        UpsertById(out.players, player);
+        if (player.frame_only) {
+            auto it = std::find_if(out.players.begin(), out.players.end(),
+                                   [&](const PlayerSnapshot& p) { return p.id == player.id; });
+            if (it == out.players.end() || it->team != player.team) return std::nullopt;
+            FrameFields(*it) = FrameFields(player);
+        } else {
+            UpsertById(out.players, player);
+        }
     }
 
     RemoveByIds(out.runes, delta.removed_rune_ids);
@@ -516,6 +559,8 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     }
 
     RemoveByIds(out.projectiles, delta.removed_projectile_ids);
+    const int flight_ticks = FlightTicks(base, delta);
+    for (auto& projectile : out.projectiles) AdvanceFlight(projectile, flight_ticks);
     for (const auto& projectile : delta.projectiles) {
         UpsertById(out.projectiles, projectile);
     }
@@ -582,6 +627,13 @@ std::optional<ServerSnapshotMessage> ApplyDeltaSnapshot(const ServerSnapshotMess
     return out;
 }
 
+int ViewerTeam(const ServerSnapshotMessage& state, int player_id) {
+    for (const auto& player : state.players) {
+        if (player.id == player_id) return player.team;
+    }
+    return -1;
+}
+
 void TrimSnapshotHistory(std::unordered_map<int, ServerSnapshotMessage>& history, int newest_snapshot_id) {
     const int min_snapshot_id = newest_snapshot_id - Constants::kNetworkSnapshotHistorySize;
     for (auto it = history.begin(); it != history.end();) {
@@ -600,9 +652,21 @@ NetworkManager::NetworkManager(std::unique_ptr<INetworkTransport> transport)
 
 NetworkManager::~NetworkManager() { Stop(); }
 
-bool NetworkManager::StartHost(int port) {
+void NetworkManager::SetTransport(std::unique_ptr<INetworkTransport> transport) {
     Stop();
-    if (!transport_->StartHost(port)) {
+    transport_ = transport ? std::move(transport) : std::make_unique<ENetTransport>();
+}
+
+void NetworkManager::StartLocal() {
+    Stop();
+    is_host_ = connected_ = local_ = true;
+    assigned_local_player_id_ = 0;
+    last_debug_message_ = "local game";
+}
+
+bool NetworkManager::StartHost(const NetworkEndpoint& endpoint) {
+    Stop();
+    if (!transport_->StartHost(endpoint)) {
         last_debug_message_ = transport_->GetLastError();
         NetLog("[NET] Host start failed: %s", last_debug_message_.c_str());
         return false;
@@ -612,8 +676,9 @@ bool NetworkManager::StartHost(int port) {
     connected_ = true;
     assigned_local_player_id_ = 0;
     client_connection_state_ = ClientConnectionState::Idle;
+    lobby_id_ = endpoint.lobby_id;
     last_debug_message_ = "host listening";
-    NetLog("[NET] Host started on UDP port %d", port);
+    NetLog("[NET] Host ready");
     return true;
 }
 
@@ -632,7 +697,7 @@ bool NetworkManager::StartClient() {
     return true;
 }
 
-bool NetworkManager::ConnectToHost(const std::string& ip, int port) {
+bool NetworkManager::ConnectToHost(const NetworkEndpoint& endpoint) {
     if (transport_ == nullptr || !transport_->IsRunning() || is_host_) {
         return false;
     }
@@ -651,11 +716,9 @@ bool NetworkManager::ConnectToHost(const std::string& ip, int port) {
     last_debug_message_ = "connecting transport";
     server_peer_id_ = 0;
 
-    // Future SteamTransport should plug in here without changing session/gameplay code.
-    if (transport_->ConnectToHost(ip, port)) {
-        NetLog("[NET] Client connecting to %s:%d", ip.c_str(), port);
-    } else {
-        NetLog("[NET] Client failed to start connect to %s:%d", ip.c_str(), port);
+    lobby_id_ = endpoint.lobby_id;
+    connect_started_ms_ = last_packet_ms_ = transport_->GetTimeMilliseconds();
+    if (!transport_->ConnectToHost(endpoint)) {
         client_connection_state_ = ClientConnectionState::Disconnected;
         last_debug_message_ = transport_->GetLastError();
     }
@@ -669,23 +732,14 @@ void NetworkManager::Stop() {
 
     server_peer_id_ = 0;
     peers_.clear();
-    host_snapshot_history_.clear();
-    client_snapshot_history_.clear();
-    last_client_applied_snapshot_id_ = 0;
-    pending_host_moves_.clear();
-    pending_host_actions_.clear();
-    pending_host_chat_submits_.clear();
-    latest_snapshot_.reset();
+    lobby_id_ = 0;
+    guest_limit_ = Constants::kNetworkMaxPlayers - 1;
+    ResetRound(0);
+    local_ = false;
+    last_lobby_packet_.clear();
+    lobby_revision_ = 0;
     latest_lobby_state_.reset();
     pending_match_start_.reset();
-    pending_console_messages_.clear();
-    pending_fire_spirit_launches_.clear();
-    pending_fire_wave_starts_.clear();
-    pending_arcane_puffs_.clear();
-    disconnected_remote_players_.clear();
-    latest_map_transfer_begin_.reset();
-    pending_map_transfer_chunks_.clear();
-    latest_map_transfer_complete_.reset();
     client_received_lobby_state_ = false;
 
     is_host_ = false;
@@ -704,7 +758,155 @@ void NetworkManager::Stop() {
     telemetry_ = NetTelemetry{};
 }
 
+void NetworkManager::ResetRound(int match_id) {
+    match_id_ = match_id;
+    held_since_seq_ = -1;
+    match_started_ms_ = transport_->GetTimeMilliseconds();
+    finished_ = baseline_requested_ = false;
+    final_snapshot_id_ = 0;
+    last_received_snapshot_tick_ = -1;
+    last_snapshot_ms_ = 0;
+    host_snapshot_history_.clear();
+    client_snapshot_history_.clear();
+    last_client_applied_snapshot_id_ = 0;
+    disconnected_remote_players_.clear();
+    pending_host_moves_.clear();
+    pending_host_actions_.clear();
+    pending_host_chat_submits_.clear();
+    latest_snapshot_.reset();
+    pending_console_messages_.clear();
+    pending_fire_spirit_launches_.clear();
+    pending_fire_wave_starts_.clear();
+    pending_arcane_puffs_.clear();
+    latest_map_transfer_begin_.reset();
+    pending_map_transfer_chunks_.clear();
+    latest_map_transfer_complete_.reset();
+    for (auto& [_, peer] : peers_) {
+        peer.map_ready = peer.result_received = false;
+        peer.result_retries = 0;
+        peer.fast_result.clear();
+        peer.last_move_seq = peer.last_action_seq = -1;
+        peer.last_acked_snapshot_id = peer.last_keyframe_snapshot_id_sent = 0;
+        peer.last_lobby_revision = -1;
+    }
+}
+
+void NetworkManager::EnterLobby() {
+    if (!is_host_) return;
+    if (match_id_ != 0) {
+        BroadcastPacket(binary::EncodeSessionPacket({binary::SessionCode::ReturnToLobby, match_id_}),
+                        NetworkPacketReliability::Reliable, kChannelReliable, false);
+    }
+    ResetRound(0);
+}
+
+void NetworkManager::NotifyMapReady() {
+    if (is_host_ || !connected_) return;
+    SendPacketToPeer(server_peer_id_, binary::EncodeSessionPacket({binary::SessionCode::MapReady, match_id_}),
+                     NetworkPacketReliability::Reliable, kChannelReliable, false);
+}
+
+bool NetworkManager::AllMapsReady() const {
+    return std::all_of(peers_.begin(), peers_.end(), [](const auto& pair) {
+        return !pair.second.joined || pair.second.map_ready;
+    });
+}
+
+uint32_t NetworkManager::SnapshotAgeMs() const {
+    if (!last_client_applied_snapshot_id_ || finished_ || !connected_) return 0;
+    return transport_->GetTimeMilliseconds() - last_snapshot_ms_;
+}
+
+bool NetworkManager::AwaitingResults() const {
+    return is_host_ && finished_ && std::any_of(peers_.begin(), peers_.end(), [](const auto& pair) {
+        return pair.second.joined && !pair.second.result_received;
+    });
+}
+
+void NetworkManager::SetGuestLimit(int guests) {
+    guest_limit_ = std::clamp(guests, 0, Constants::kNetworkMaxPlayers - 1);
+}
+
+bool NetworkManager::HasPeers() const {
+    return std::any_of(peers_.begin(), peers_.end(), [](const auto& pair) { return pair.second.joined; });
+}
+
+void NetworkManager::FailClient(const std::string& message) {
+    connected_ = false;
+    server_peer_id_ = 0;
+    client_connection_state_ = ClientConnectionState::Disconnected;
+    last_debug_message_ = message;
+    transport_->Stop();
+}
+
+void NetworkManager::AcceptAck(PeerInfo& peer, int snapshot_id) {
+    // Never use a future ID as a delta base. A very late reliable baseline ACK
+    // can arrive after it has left the history, in which case we refresh it.
+    if (snapshot_id > peer.last_acked_snapshot_id &&
+        (host_snapshot_history_.count(snapshot_id) || snapshot_id == peer.last_keyframe_snapshot_id_sent))
+        peer.last_acked_snapshot_id = snapshot_id;
+}
+
 void NetworkManager::SetLocalPlayerName(const std::string& player_name) { local_player_name_ = player_name; }
+
+void NetworkManager::ReceiveSnapshot(const uint8_t* payload, size_t size) {
+    auto snapshot = binary::DecodeSnapshotPayload(payload, size);
+    if (!snapshot) {
+        ++telemetry_.dropped_snapshots_total;
+        last_debug_message_ = "Invalid world update.";
+        return;
+    }
+    if (finished_ || snapshot->match_id != match_id_ || snapshot->snapshot_id <= last_client_applied_snapshot_id_ ||
+        snapshot->server_tick < last_received_snapshot_tick_) {
+        ++telemetry_.stale_snapshots_total;
+        return;
+    }
+
+    if (snapshot->is_delta) {
+        ++telemetry_.delta_snapshots_received_total;
+        const auto base = client_snapshot_history_.find(snapshot->base_snapshot_id);
+        if (base == client_snapshot_history_.end()) {
+            ++telemetry_.dropped_delta_missing_base_total;
+            if (!baseline_requested_ && server_peer_id_) {
+                baseline_requested_ = SendPacketToPeer(server_peer_id_, binary::EncodeSessionPacket(
+                    {binary::SessionCode::NeedBaseline, match_id_, last_client_applied_snapshot_id_}),
+                    NetworkPacketReliability::Reliable, kChannelReliable, false);
+            }
+            return;
+        }
+        snapshot = ApplyDeltaSnapshot(base->second, *snapshot);
+        if (!snapshot) return;
+    } else {
+        ++telemetry_.keyframe_snapshots_received_total;
+        baseline_requested_ = false;
+        if (server_peer_id_ && !snapshot->match_finished) {
+            SendPacketToPeer(server_peer_id_, binary::EncodeSessionPacket(
+                {binary::SessionCode::BaselineReceived, match_id_, snapshot->snapshot_id}),
+                NetworkPacketReliability::Reliable, kChannelReliable, false);
+        }
+    }
+
+    const uint32_t now = transport_->GetTimeMilliseconds();
+    const int id = snapshot->snapshot_id;
+    if (last_client_applied_snapshot_id_) {
+        telemetry_.last_snapshot_gap_ms = now - last_snapshot_ms_;
+        telemetry_.longest_snapshot_gap_ms = std::max(telemetry_.longest_snapshot_gap_ms,
+                                                       telemetry_.last_snapshot_gap_ms);
+        telemetry_.dropped_snapshots_total += id - last_client_applied_snapshot_id_ - 1;
+    }
+    last_snapshot_ms_ = now;
+    last_received_snapshot_tick_ = snapshot->server_tick;
+    last_client_applied_snapshot_id_ = id;
+    finished_ = snapshot->match_finished;
+    if (finished_ && server_peer_id_) {
+        SendPacketToPeer(server_peer_id_, binary::EncodeSessionPacket(
+            {binary::SessionCode::ResultReceived, match_id_, id}), NetworkPacketReliability::Reliable,
+            kChannelReliable, false);
+    }
+    client_snapshot_history_[id] = *snapshot;
+    TrimSnapshotHistory(client_snapshot_history_, id);
+    latest_snapshot_ = std::move(snapshot);
+}
 
 void NetworkManager::Poll() {
     if (transport_ == nullptr || !transport_->IsRunning()) {
@@ -716,20 +918,15 @@ void NetworkManager::Poll() {
         switch (event.type) {
             case NetworkEventType::Connected: {
                 if (is_host_) {
-                    PeerInfo info;
-                    info.player_id = next_remote_player_id_++;
-                    info.name = "Player" + std::to_string(info.player_id);
-                    peers_[event.peer_id] = info;
-                    NetLog("[NET] Host transport connect from %s:%u -> assigned temp id=%d", event.address.c_str(),
-                           event.port, info.player_id);
+                    peers_[event.peer_id].connected_ms = transport_->GetTimeMilliseconds();
                 } else {
                     server_peer_id_ = event.peer_id;
                     connected_ = true;
                     client_connection_state_ = ClientConnectionState::WaitingJoinAck;
                     last_debug_message_ = "transport connected, waiting join_ack";
-                    SendPacketToPeer(server_peer_id_, binary::EncodeJoinPacket(local_player_name_),
+                    SendPacketToPeer(server_peer_id_, binary::EncodeJoinPacket(local_player_name_, lobby_id_),
                                      NetworkPacketReliability::Reliable, kChannelReliable, false);
-                    NetLog("[NET] Client transport connected, sent join name='%s'", local_player_name_.c_str());
+                    NetLog("[NET] Waiting for lobby admission");
                 }
                 break;
             }
@@ -739,62 +936,146 @@ void NetworkManager::Poll() {
                     NetLog("[NET] Dropped malformed packet (%zu bytes)", event.payload.size());
                     break;
                 }
+                if (is_host_ && (!peers_.count(event.peer_id) || peers_.at(event.peer_id).rejected)) break;
+                using Code = binary::SessionCode;
+                const auto reject = [&](Code code) {
+                    SendPacketToPeer(event.peer_id, binary::EncodeSessionPacket({code}),
+                                     NetworkPacketReliability::Reliable, kChannelReliable, false);
+                    // Allow time for the reason to arrive before closing. Some
+                    // transports deliver the close callback before queued data.
+                    auto& peer = peers_.at(event.peer_id);
+                    peer.rejected = true;
+                    peer.connected_ms = transport_->GetTimeMilliseconds();
+                };
                 if (!header.version_ok) {
-                    last_debug_message_ = "protocol version mismatch";
-                    NetLog("[NET] Dropped packet with protocol version mismatch");
+                    if (is_host_) {
+                        if (!peers_.at(event.peer_id).joined) reject(Code::Incompatible);
+                    } else FailClient("Incompatible game versions. Update both games.");
                     break;
                 }
 
                 if (is_host_) {
+                    auto it = peers_.find(event.peer_id);
+                    if (it == peers_.end() || event.payload.size() > 8192) break;
+                    PeerInfo& peer = it->second;
+                    if (!peer.joined && header.type != binary::PacketType::Join) break;
                     switch (header.type) {
                         case binary::PacketType::Join: {
-                            const auto name = binary::DecodeJoinPayload(header.payload, header.payload_size);
-                            const auto it = peers_.find(event.peer_id);
-                            if (name.has_value() && it != peers_.end()) {
-                                it->second.name = *name;
-                                SendPacketToPeer(event.peer_id, binary::EncodeJoinAckPacket(it->second.player_id),
+                            if (peer.joined) break;
+                            const auto request = binary::DecodeJoinPayload(header.payload, header.payload_size);
+                            if (!request || request->lobby_id != lobby_id_ || request->name.empty() ||
+                                request->name.size() > 64 || std::any_of(request->name.begin(), request->name.end(),
+                                                                         [](unsigned char c) { return c < 32; })) {
+                                reject(Code::InvalidJoin);
+                            } else if (request->build != OganBuildId()) {
+                                reject(Code::Incompatible);
+                            } else if (match_id_ != 0) {
+                                reject(Code::AlreadyPlaying);
+                            } else if (static_cast<int>(GetRemotePlayers().size()) >= guest_limit_) {
+                                reject(Code::Full);
+                            } else {
+                                peer.name = request->name;
+                                peer.player_id = next_remote_player_id_++;
+                                peer.joined = true;
+                                SendPacketToPeer(event.peer_id, binary::EncodeJoinAckPacket(peer.player_id),
                                                  NetworkPacketReliability::Reliable, kChannelReliable, false);
-                                NetLog("[NET] Host received join from '%s' (%s), sent join_ack player_id=%d",
-                                       it->second.name.c_str(), event.address.c_str(), it->second.player_id);
+                                NetLog("[NET] Guest admitted, seat %d", peer.player_id);
+                            }
+                            break;
+                        }
+                        case binary::PacketType::Session: {
+                            const auto signal = binary::DecodeSessionPayload(header.payload, header.payload_size);
+                            if (!signal || signal->match_id != match_id_) break;
+                            if (signal->code == Code::BaselineReceived &&
+                                signal->snapshot_id == peer.last_keyframe_snapshot_id_sent) {
+                                AcceptAck(peer, signal->snapshot_id);
+                            } else if (signal->code == Code::NeedBaseline && finished_) {
+                                // No further regular updates follow a result. Recover a
+                                // missing base once, using this peer's visibility mask.
+                                if (!peer.result_received && peer.last_keyframe_snapshot_id_sent != final_snapshot_id_) {
+                                    const auto& final = host_snapshot_history_.at(final_snapshot_id_);
+                                    const auto packet = binary::EncodeSnapshotPacket(final, ViewerTeam(final, peer.player_id));
+                                    if (SendPacketToPeer(event.peer_id, packet, NetworkPacketReliability::Reliable,
+                                                         kChannelReliable, true)) {
+                                        ++telemetry_.keyframe_snapshots_sent_total;
+                                        peer.last_keyframe_snapshot_id_sent = final_snapshot_id_;
+                                        peer.fast_result.clear();
+                                    }
+                                }
+                            } else if (signal->code == Code::NeedBaseline &&
+                                       signal->snapshot_id >= peer.last_keyframe_snapshot_id_sent &&
+                                       host_snapshot_history_.count(signal->snapshot_id)) {
+                                peer.last_keyframe_snapshot_id_sent = peer.last_acked_snapshot_id = 0;
+                            } else if (signal->code == Code::MapReady) {
+                                peer.map_ready = true;
+                                peer.last_input_ms = transport_->GetTimeMilliseconds();
+                            } else if (signal->code == Code::ResultReceived && finished_ &&
+                                       signal->snapshot_id == final_snapshot_id_) {
+                                peer.result_received = true;
+                                peer.fast_result.clear();
                             }
                             break;
                         }
                         case binary::PacketType::ClientMove: {
                             auto move = binary::DecodeClientMovePayload(header.payload, header.payload_size);
-                            if (move.has_value()) {
-                                auto it = peers_.find(event.peer_id);
-                                if (it != peers_.end() && it->second.player_id == move->player_id) {
-                                    it->second.last_acked_snapshot_id =
-                                        std::max(it->second.last_acked_snapshot_id, move->last_received_snapshot_id);
-                                    pending_host_moves_.push_back(*move);
-                                }
+                            if (!move || finished_ || move->match_id != match_id_ || move->player_id != peer.player_id ||
+                                move->seq <= peer.last_move_seq || move->held_since_seq > move->seq ||
+                                std::abs(move->move_x) > 1.01f ||
+                                std::abs(move->move_y) > 1.01f || std::abs(move->aim_x) > 1e6f ||
+                                std::abs(move->aim_y) > 1e6f) {
+                                ++telemetry_.ignored_inputs_total;
+                                break;
                             }
+                            AcceptAck(peer, move->last_received_snapshot_id);
+                            peer.last_input_ms = transport_->GetTimeMilliseconds();
+                            peer.last_move_seq = move->seq;
+                            pending_host_moves_.push_back(*move);
                             break;
                         }
                         case binary::PacketType::ClientAction: {
                             auto action = binary::DecodeClientActionPayload(header.payload, header.payload_size);
-                            if (action.has_value()) {
-                                auto it = peers_.find(event.peer_id);
-                                if (it != peers_.end() && it->second.player_id == action->player_id) {
-                                    it->second.last_acked_snapshot_id =
-                                        std::max(it->second.last_acked_snapshot_id, action->last_received_snapshot_id);
-                                    pending_host_actions_.push_back(*action);
-                                }
+                            if (!action || finished_ || action->match_id != match_id_ ||
+                                action->player_id != peer.player_id || action->seq <= peer.last_action_seq ||
+                                std::abs(action->aim_x) > 1e6f || std::abs(action->aim_y) > 1e6f) {
+                                ++telemetry_.ignored_inputs_total;
+                                break;
                             }
+                            AcceptAck(peer, action->last_received_snapshot_id);
+                            peer.last_action_seq = action->seq;
+                            pending_host_actions_.push_back(std::move(*action));
                             break;
                         }
                         case binary::PacketType::ChatSubmit: {
                             auto message = binary::DecodeChatSubmitPayload(header.payload, header.payload_size);
-                            if (message.has_value()) {
+                            if (message && message->text.size() <= 512) {
+                                message->sender_player_id = peer.player_id;
                                 pending_host_chat_submits_.push_back(std::move(*message));
                             }
                             break;
                         }
-                        default:
-                            break;
+                        default: break;
                     }
                 } else {
+                    if (event.peer_id != server_peer_id_) break;
+                    last_packet_ms_ = transport_->GetTimeMilliseconds();
                     switch (header.type) {
+                        case binary::PacketType::Session: {
+                            const auto signal = binary::DecodeSessionPayload(header.payload, header.payload_size);
+                            if (!signal) break;
+                            switch (signal->code) {
+                                case Code::Incompatible: FailClient("Incompatible game versions. Update both games."); break;
+                                case Code::Full: FailClient("This lobby is full."); break;
+                                case Code::AlreadyPlaying: FailClient("This match has already started."); break;
+                                case Code::InvalidJoin: FailClient("Check your player name and try again."); break;
+                                case Code::ServerClosing: FailClient("The host closed the room."); break;
+                                case Code::ReturnToLobby:
+                                    // Keep the result available until the guest closes the statistics.
+                                    if (signal->match_id == match_id_) finished_ = true;
+                                    break;
+                                default: break;
+                            }
+                            break;
+                        }
                         case binary::PacketType::JoinAck: {
                             const auto player_id = binary::DecodeJoinAckPayload(header.payload, header.payload_size);
                             if (!player_id.has_value()) {
@@ -810,53 +1091,18 @@ void NetworkManager::Poll() {
                             break;
                         }
                         case binary::PacketType::Snapshot: {
-                            auto received_snapshot = binary::DecodeSnapshotPayload(header.payload, header.payload_size);
-                            if (!received_snapshot.has_value()) {
-                                last_debug_message_ = "snapshot decode failed";
-                                NetLog("[NET] Client failed to decode snapshot payload (%zu bytes)",
-                                       header.payload_size);
-                                break;
-                            }
-                            if (received_snapshot->is_delta) {
-                                telemetry_.delta_snapshots_received_total += 1;
-                            } else {
-                                telemetry_.keyframe_snapshots_received_total += 1;
-                            }
-
-                            std::optional<ServerSnapshotMessage> applied_snapshot;
-                            if (received_snapshot->is_delta) {
-                                auto base_it = client_snapshot_history_.find(received_snapshot->base_snapshot_id);
-                                if (base_it != client_snapshot_history_.end()) {
-                                    applied_snapshot = ApplyDeltaSnapshot(base_it->second, *received_snapshot);
-                                } else {
-                                    telemetry_.dropped_snapshots_total += 1;
-                                    telemetry_.dropped_delta_missing_base_total += 1;
-                                    last_debug_message_ = "dropped delta: missing base snapshot";
-                                }
-                            } else {
-                                applied_snapshot = *received_snapshot;
-                            }
-
-                            if (applied_snapshot.has_value()) {
-                                latest_snapshot_ = *applied_snapshot;
-                                last_client_applied_snapshot_id_ = latest_snapshot_->snapshot_id;
-                                client_snapshot_history_[latest_snapshot_->snapshot_id] = *latest_snapshot_;
-                                TrimSnapshotHistory(client_snapshot_history_, latest_snapshot_->snapshot_id);
-
-                                const int tick = latest_snapshot_->server_tick;
-                                if (last_received_snapshot_tick_ >= 0 && tick > last_received_snapshot_tick_ + 1) {
-                                    telemetry_.dropped_snapshots_total +=
-                                        static_cast<uint64_t>(tick - (last_received_snapshot_tick_ + 1));
-                                }
-                                if (tick > last_received_snapshot_tick_) {
-                                    last_received_snapshot_tick_ = tick;
-                                }
-                            }
+                            ReceiveSnapshot(header.payload, header.payload_size);
                             break;
                         }
                         case binary::PacketType::LobbyState: {
-                            latest_lobby_state_ = binary::DecodeLobbyStatePayload(header.payload, header.payload_size);
-                            client_received_lobby_state_ = latest_lobby_state_.has_value();
+                            auto lobby = binary::DecodeLobbyStatePayload(header.payload, header.payload_size);
+                            if (!lobby) break;
+                            if (latest_lobby_state_ && lobby->preview_png_bytes.empty() &&
+                                latest_lobby_state_->preview_generation == lobby->preview_generation &&
+                                latest_lobby_state_->selected_map_key == lobby->selected_map_key)
+                                lobby->preview_png_bytes = std::move(latest_lobby_state_->preview_png_bytes);
+                            latest_lobby_state_ = std::move(lobby);
+                            client_received_lobby_state_ = true;
                             if (assigned_local_player_id_ >= 0) {
                                 client_connection_state_ = ClientConnectionState::ReadyInLobby;
                                 last_debug_message_ = "lobby_state received";
@@ -873,7 +1119,8 @@ void NetworkManager::Poll() {
                         case binary::PacketType::MatchStart: {
                             const auto match_start =
                                 binary::DecodeMatchStartPayload(header.payload, header.payload_size);
-                            if (match_start.has_value() && match_start->start) {
+                            if (match_start && match_start->start && match_start->transfer_id > match_id_) {
+                                ResetRound(match_start->transfer_id);
                                 pending_match_start_ = *match_start;
                                 NetLog("[NET] Client received match_start");
                             }
@@ -933,22 +1180,57 @@ void NetworkManager::Poll() {
             }
             case NetworkEventType::Disconnected: {
                 if (is_host_) {
-                    NetLog("[NET] Host disconnect from %s:%u", event.address.c_str(), event.port);
+                    NetLog("[NET] Guest disconnected");
                     const auto it = peers_.find(event.peer_id);
                     if (it != peers_.end()) {
-                        disconnected_remote_players_.push_back({it->second.player_id, it->second.name});
+                        if (it->second.joined)
+                            disconnected_remote_players_.push_back({it->second.player_id, it->second.name});
                         peers_.erase(it);
                     }
                 } else {
-                    connected_ = false;
-                    server_peer_id_ = 0;
-                    client_connection_state_ = ClientConnectionState::Disconnected;
-                    last_debug_message_ = "disconnected";
-                    NetLog("[NET] Client disconnected from host");
+                    FailClient(event.closed_by_peer ? "The host closed the room." : "Lost connection to the host.");
                 }
                 break;
             }
         }
+    }
+    const uint32_t now = transport_->GetTimeMilliseconds();
+    if (is_host_) {
+        for (auto it = peers_.begin(); it != peers_.end();) {
+            auto& peer = it->second;
+            // A short duplicate on the realtime channel can beat a reliable
+            // retransmission or older queued events. Stop as soon as acknowledged.
+            if (finished_ && !peer.fast_result.empty() && peer.result_retries < 2 &&
+                now - peer.last_result_ms >= 50u * (peer.result_retries + 1)) {
+                if (SendPacketToPeer(it->first, peer.fast_result, NetworkPacketReliability::Unreliable,
+                                     kChannelRealtime, true)) ++telemetry_.delta_snapshots_sent_total;
+                peer.last_result_ms = now;
+                ++peer.result_retries;
+            }
+            const bool join_timeout = !peer.joined && now - peer.connected_ms >=
+                                      (peer.rejected ? 1500u : Constants::kNetworkJoinTimeoutMs);
+            const bool map_timeout = peer.joined && match_id_ && !peer.map_ready &&
+                                     now - match_started_ms_ >= Constants::kNetworkMapTimeoutMs;
+            // During play even an idle client sends a move every tick. ENet's
+            // exponential retry timer alone can miss the intended deadline.
+            const bool silent = peer.map_ready && match_id_ && !finished_ &&
+                                now - peer.last_input_ms >= Constants::kNetworkSilenceTimeoutMs;
+            if (join_timeout || map_timeout || silent) {
+                if (peer.joined) disconnected_remote_players_.push_back({peer.player_id, peer.name});
+                transport_->Disconnect(it->first);
+                it = peers_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    } else if (client_connection_state_ != ClientConnectionState::Disconnected &&
+               client_connection_state_ != ClientConnectionState::ReadyInLobby &&
+               now - connect_started_ms_ >= Constants::kNetworkJoinTimeoutMs) {
+        FailClient("Could not join in time. Refresh the list and try again.");
+    } else if (connected_ && match_id_ && !finished_ &&
+               (SnapshotAgeMs() >= Constants::kNetworkSilenceTimeoutMs ||
+                now - last_packet_ms_ >= Constants::kNetworkMapTimeoutMs)) {
+        FailClient("The host stopped sending match data.");
     }
     UpdateRateTelemetry();
 }
@@ -957,7 +1239,7 @@ bool NetworkManager::IsHost() const { return is_host_; }
 
 bool NetworkManager::IsConnected() const {
     if (is_host_) {
-        return transport_ != nullptr && transport_->IsRunning();
+        return local_ || (transport_ != nullptr && transport_->IsRunning());
     }
     return connected_;
 }
@@ -975,6 +1257,8 @@ void NetworkManager::SendClientMove(const ClientMoveMessage& message) {
         return;
     }
     ClientMoveMessage outbound = message;
+    outbound.held_since_seq = held_since_seq_;
+    outbound.match_id = match_id_;
     outbound.last_received_snapshot_id = last_client_applied_snapshot_id_;
     SendPacketToPeer(server_peer_id_, binary::EncodeClientMovePacket(outbound), NetworkPacketReliability::Unreliable,
                      kChannelRealtime, false);
@@ -984,7 +1268,10 @@ void NetworkManager::SendClientAction(const ClientActionMessage& message) {
     if (is_host_ || server_peer_id_ == 0) {
         return;
     }
+    if (!message.primary_held || message.cancel_primary) held_since_seq_ = -1;
+    else if (message.primary_pressed) held_since_seq_ = message.seq;
     ClientActionMessage outbound = message;
+    outbound.match_id = match_id_;
     outbound.last_received_snapshot_id = last_client_applied_snapshot_id_;
     SendPacketToPeer(server_peer_id_, binary::EncodeClientActionPacket(outbound), NetworkPacketReliability::Reliable,
                      kChannelReliable, false);
@@ -1003,11 +1290,10 @@ std::vector<ClientActionMessage> NetworkManager::ConsumeHostActionInputs() {
 }
 
 void NetworkManager::BroadcastSnapshot(const ServerSnapshotMessage& message) {
-    if (!is_host_) {
-        return;
-    }
+    if (!is_host_ || finished_ || !HasPeers()) return;
 
     ServerSnapshotMessage full = message;
+    full.match_id = match_id_;
     if (full.snapshot_id <= 0) {
         full.snapshot_id = full.server_tick;
     }
@@ -1025,51 +1311,50 @@ void NetworkManager::BroadcastSnapshot(const ServerSnapshotMessage& message) {
     host_snapshot_history_[full.snapshot_id] = full;
     TrimSnapshotHistory(host_snapshot_history_, full.snapshot_id);
 
-    // Keep one authoritative delta history. Mask coordinates at the wire
-    // boundary on both packet types, sharing encoded keyframes by team.
+    // Group guests by acknowledged baseline and visibility. With a clean
+    // connection all seven guests can usually share one encoded delta.
     const bool has_hidden = std::any_of(full.players.begin(), full.players.end(),
                                         [](const auto& p) { return p.opponent_opacity == 0; });
-    std::unordered_map<int, std::vector<uint8_t>> packets;
-
-    for (auto& [peer, peer_info] : peers_) {
-        int viewer_team = -1;
-        if (has_hidden) {
-            const auto viewer = std::find_if(full.players.begin(), full.players.end(),
-                                              [&](const auto& p) { return p.id == peer_info.player_id; });
-            if (viewer != full.players.end()) viewer_team = viewer->team;
+    std::map<std::pair<int, int>, std::vector<uint8_t>> packets;
+    for (auto& [peer_id, peer] : peers_) {
+        if (!peer.joined) continue;
+        const int team = has_hidden ? ViewerTeam(full, peer.player_id) : -1;
+        const auto base = host_snapshot_history_.find(peer.last_acked_snapshot_id);
+        const bool need_baseline = !peer.last_keyframe_snapshot_id_sent || base == host_snapshot_history_.end() ||
+                                   base->first >= full.snapshot_id;
+        // The initial checkpoint travels reliably behind the map. Do not send
+        // another copy every tick while the first one is still in flight.
+        if (!full.match_finished && peer.last_keyframe_snapshot_id_sent > peer.last_acked_snapshot_id) continue;
+        auto& packet = packets[{need_baseline ? 0 : base->first, team}];
+        if (packet.empty()) {
+            packet = need_baseline ? binary::EncodeSnapshotPacket(full, team)
+                                   : binary::EncodeSnapshotPacket(BuildDeltaSnapshot(base->second, full), team);
         }
-        auto& full_packet = packets[viewer_team];
-        if (full_packet.empty()) full_packet = binary::EncodeSnapshotPacket(full, viewer_team);
-        // The host stops sending snapshots after the result. Losing this packet would
-        // otherwise strand clients in the match, with no later keyframe to recover.
-        const bool force_keyframe = full.match_finished || (peer_info.last_keyframe_snapshot_id_sent <= 0) ||
-                                    ((full.snapshot_id - peer_info.last_keyframe_snapshot_id_sent) >=
-                                     Constants::kNetworkSnapshotKeyframeIntervalTicks);
-        bool sent = false;
-        if (!force_keyframe && peer_info.last_acked_snapshot_id > 0) {
-            auto base_it = host_snapshot_history_.find(peer_info.last_acked_snapshot_id);
-            if (base_it != host_snapshot_history_.end() && base_it->first < full.snapshot_id) {
-                ServerSnapshotMessage delta = BuildDeltaSnapshot(base_it->second, full);
-                const std::vector<uint8_t> delta_packet = binary::EncodeSnapshotPacket(delta, viewer_team);
-                if (delta_packet.size() < full_packet.size()) {
-                    SendPacketToPeer(peer, delta_packet, NetworkPacketReliability::Unreliable, kChannelRealtime, true);
-                    telemetry_.delta_snapshots_sent_total += 1;
-                    sent = true;
-                }
+        if (need_baseline) {
+            if (SendPacketToPeer(peer_id, packet, NetworkPacketReliability::Reliable, kChannelReliable, true)) {
+                ++telemetry_.keyframe_snapshots_sent_total;
+                peer.last_keyframe_snapshot_id_sent = full.snapshot_id;
+            }
+        } else {
+            // The final update is reliable, but an acknowledged base also works
+            // here. Seven simultaneous full states could overflow a home uplink.
+            const auto reliability = full.match_finished ? NetworkPacketReliability::Reliable
+                                                         : NetworkPacketReliability::Unreliable;
+            const auto channel = full.match_finished ? kChannelReliable : kChannelRealtime;
+            if (SendPacketToPeer(peer_id, packet, reliability, channel, true))
+                ++telemetry_.delta_snapshots_sent_total;
+            if (full.match_finished && packet.size() <= 3 * 1200) {
+                peer.fast_result = packet;
+                peer.last_result_ms = transport_->GetTimeMilliseconds();
             }
         }
-        if (!sent) {
-            const auto reliability = full.match_finished ? NetworkPacketReliability::Reliable :
-                                                           NetworkPacketReliability::Unreliable;
-            SendPacketToPeer(peer, full_packet, reliability, kChannelRealtime, true);
-            telemetry_.keyframe_snapshots_sent_total += 1;
-            peer_info.last_keyframe_snapshot_id_sent = full.snapshot_id;
-        }
     }
+    if (full.match_finished) final_snapshot_id_ = full.snapshot_id;
+    finished_ = full.match_finished;
 }
 
 std::optional<ServerSnapshotMessage> NetworkManager::ConsumeLatestSnapshot() {
-    auto out = latest_snapshot_;
+    auto out = std::move(latest_snapshot_);
     latest_snapshot_.reset();
     return out;
 }
@@ -1078,12 +1363,30 @@ void NetworkManager::BroadcastLobbyState(const LobbyStateMessage& message) {
     if (!is_host_) {
         return;
     }
-    BroadcastPacket(binary::EncodeLobbyStatePacket(message), NetworkPacketReliability::Reliable, kChannelReliable,
-                    false);
+    LobbyStateMessage summary = message;
+    summary.preview_png_bytes.clear();
+    auto compact = binary::EncodeLobbyStatePacket(summary);
+    if (compact != last_lobby_packet_) {
+        last_lobby_packet_ = std::move(compact);
+        ++lobby_revision_;
+    }
+    std::vector<uint8_t> with_preview;
+    for (auto& [id, peer] : peers_) {
+        if (!peer.joined) continue;
+        const bool send_preview = peer.last_preview_generation != message.preview_generation &&
+                                  !message.preview_png_bytes.empty();
+        if (!send_preview && peer.last_lobby_revision == lobby_revision_) continue;
+        if (send_preview && with_preview.empty()) with_preview = binary::EncodeLobbyStatePacket(message);
+        if (SendPacketToPeer(id, send_preview ? with_preview : last_lobby_packet_,
+                             NetworkPacketReliability::Reliable, kChannelReliable, false)) {
+            if (send_preview) peer.last_preview_generation = message.preview_generation;
+            peer.last_lobby_revision = lobby_revision_;
+        }
+    }
 }
 
 std::optional<LobbyStateMessage> NetworkManager::ConsumeLobbyState() {
-    auto out = latest_lobby_state_;
+    auto out = std::move(latest_lobby_state_);
     latest_lobby_state_.reset();
     return out;
 }
@@ -1092,6 +1395,7 @@ void NetworkManager::BroadcastMatchStart(const MatchStartMessage& message) {
     if (!is_host_) {
         return;
     }
+    ResetRound(message.transfer_id);
     BroadcastPacket(binary::EncodeMatchStartPacket(message), NetworkPacketReliability::Reliable, kChannelReliable,
                     false);
 }
@@ -1229,7 +1533,7 @@ int NetworkManager::GetAssignedLocalPlayerId() const { return assigned_local_pla
 std::vector<RemotePlayerInfo> NetworkManager::GetRemotePlayers() const {
     std::vector<RemotePlayerInfo> result;
     for (const auto& [_, peer] : peers_) {
-        result.push_back({peer.player_id, peer.name});
+        if (peer.joined) result.push_back({peer.player_id, peer.name});
     }
     std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.player_id < b.player_id; });
     return result;
@@ -1248,25 +1552,21 @@ void NetworkManager::AddReconciliationCorrection() {
     rate_window_reconciliation_corrections_ += 1;
 }
 
-void NetworkManager::SendPacketToPeer(NetworkPeerId peer_id, const std::vector<uint8_t>& packet_data,
+bool NetworkManager::SendPacketToPeer(NetworkPeerId peer_id, const std::vector<uint8_t>& packet_data,
                                       NetworkPacketReliability reliability, uint8_t channel, bool is_snapshot) {
-    if (peer_id == 0 || transport_ == nullptr) {
-        return;
+    if (!peer_id || packet_data.empty() || !transport_->SendPacket(peer_id, packet_data, reliability, channel)) {
+        telemetry_.send_failures_total++;
+        return false;
     }
-
-    if (transport_->SendPacket(peer_id, packet_data, reliability, channel)) {
-        RegisterOutgoingPacket(packet_data.size(), is_snapshot);
-    }
+    RegisterOutgoingPacket(packet_data.size(), is_snapshot);
+    return true;
 }
 
 void NetworkManager::BroadcastPacket(const std::vector<uint8_t>& packet_data, NetworkPacketReliability reliability,
                                      uint8_t channel, bool is_snapshot) {
-    if (transport_ == nullptr) {
-        return;
-    }
-
-    if (transport_->BroadcastPacket(packet_data, reliability, channel)) {
-        RegisterOutgoingPacket(packet_data.size(), is_snapshot);
+    // Pending or rejected connections must never receive match data.
+    for (const auto& [id, peer] : peers_) {
+        if (peer.joined) SendPacketToPeer(id, packet_data, reliability, channel, is_snapshot);
     }
 }
 

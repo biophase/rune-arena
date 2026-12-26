@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <string_view>
 
 namespace Constants {
@@ -28,7 +29,11 @@ constexpr float kGrassFadeSeconds = 0.25f;
 constexpr double kFixedDt = 1.0 / kTicksPerSecond;
 constexpr int kMatchStartCountdownSeconds = 10;
 constexpr float kNetworkSnapshotIntervalSeconds = 1.0f / 40.0f;
-constexpr int kNetworkSnapshotKeyframeIntervalTicks = 18;
+constexpr int kNetworkMaxPlayers = 8;
+constexpr uint32_t kNetworkJoinTimeoutMs = 10000;
+constexpr uint32_t kNetworkMapTimeoutMs = 30000;
+constexpr uint32_t kNetworkSilenceTimeoutMs = 10000;
+constexpr size_t kMaxMapTransferBytes = 8 * 1024 * 1024;
 constexpr int kNetworkSnapshotHistorySize = 128;
 constexpr float kCameraZoom = 2.f;
 constexpr float kClientVisualSmoothing = 16.0f;
@@ -375,7 +380,7 @@ constexpr int kTeamCount = 2;
 
 constexpr std::array<std::string_view, 1> kPlaceableTiles = {"tile_grass"};
 
-constexpr const char* kDefaultMapPath = "assets/maps/default.png";
+constexpr const char* kDefaultMapPath = "assets/maps/twinlane";
 constexpr const char* kSpriteMetadataPath = "assets/sprite_sheet.json";
 constexpr const char* kSpriteMetadataTallPath = "assets/sprite_sheet_32x64.json";
 constexpr const char* kSpriteMetadata96x96Path = "assets/sprite_sheet_96x96.json";

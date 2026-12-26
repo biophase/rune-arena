@@ -15,9 +15,9 @@ class ENetTransport : public INetworkTransport {
     ENetTransport();
     ~ENetTransport() override;
 
-    bool StartHost(int port) override;
+    bool StartHost(const NetworkEndpoint& endpoint) override;
     bool StartClient() override;
-    bool ConnectToHost(const std::string& ip, int port) override;
+    bool ConnectToHost(const NetworkEndpoint& endpoint) override;
     void Disconnect(NetworkPeerId peer_id) override;
     void Stop() override;
 
@@ -27,6 +27,8 @@ class ENetTransport : public INetworkTransport {
     bool BroadcastPacket(const std::vector<uint8_t>& packet_data, NetworkPacketReliability reliability,
                          uint8_t channel) override;
 
+    int BoundPort() const override;
+    int PingMilliseconds(NetworkPeerId peer_id) const override;
     bool IsHost() const override;
     bool IsRunning() const override;
     uint32_t GetTimeMilliseconds() const override;

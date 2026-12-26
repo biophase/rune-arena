@@ -41,9 +41,21 @@ target_link_libraries(rune_map PUBLIC raylib)
 
 file(GLOB_RECURSE RUNE_ARENA_SOURCES RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS src/*.cpp)
 list(REMOVE_ITEM RUNE_ARENA_SOURCES src/main.cpp ${MAP_SOURCES})
+include(cmake/BuildId.cmake)
 add_library(rune_arena_core STATIC ${RUNE_ARENA_SOURCES})
 target_include_directories(rune_arena_core PUBLIC external/enet/include)
 target_link_libraries(rune_arena_core PUBLIC rune_map enet platform_folders)
+
+option(OGAN_WITH_GNS "Enable Valve's standalone GameNetworkingSockets for local preview tests" OFF)
+if(OGAN_WITH_GNS)
+    find_package(GameNetworkingSockets CONFIG REQUIRED)
+    target_compile_definitions(rune_arena_core PRIVATE OGAN_WITH_GNS=1)
+    if(TARGET GameNetworkingSockets::shared)
+        target_link_libraries(rune_arena_core PRIVATE GameNetworkingSockets::shared)
+    else()
+        target_link_libraries(rune_arena_core PRIVATE GameNetworkingSockets::static)
+    endif()
+endif()
 
 if(WIN32)
     target_link_libraries(rune_arena_core PUBLIC ws2_32)
@@ -52,6 +64,34 @@ endif()
 
 add_executable(rune_arena src/main.cpp)
 target_link_libraries(rune_arena PRIVATE rune_arena_core)
+option(OGAN_WITH_STEAMWORKS "Build against a local Steamworks partner SDK" OFF)
+if(OGAN_WITH_STEAMWORKS)
+    include(cmake/Steamworks.cmake)
+endif()
+if(WIN32)
+    enable_language(RC)
+    target_sources(rune_arena PRIVATE cmake/ogan.rc)
+    set_property(SOURCE cmake/ogan.rc APPEND PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ogan.ico")
+    target_include_directories(rune_arena PRIVATE cmake)
+    # Steam launches directly into the game window. CLI output can still be redirected.
+    set_target_properties(rune_arena PROPERTIES WIN32_EXECUTABLE ON)
+    if(MSVC)
+        target_link_options(rune_arena PRIVATE /ENTRY:mainCRTStartup)
+    endif()
+endif()
+if(MINGW)
+    # A clean Windows machine has no MinGW runtimes installed.
+    target_link_options(rune_arena PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+add_custom_command(TARGET rune_arena POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_BINARY_DIR}/ogan-build.txt"
+            "$<TARGET_FILE_DIR:rune_arena>/ogan-linked.txt"
+    VERBATIM
+)
+
+add_executable(playtest_art EXCLUDE_FROM_ALL tools/playtest_art.cpp src/ui/menu_logo.cpp)
+target_include_directories(playtest_art PRIVATE src)
+target_link_libraries(playtest_art PRIVATE raylib)
 
 add_library(editor_model STATIC editor/document.cpp editor/map_save.cpp)
 target_include_directories(editor_model PUBLIC editor)
@@ -84,6 +124,32 @@ if(BUILD_TESTING)
     target_link_libraries(editor_tests PRIVATE editor_model)
     add_test(NAME map_editor COMMAND editor_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME map_staging COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage_editor_maps.cmake")
+
+    add_executable(playtest_tests tests/playtest_tests.cpp)
+    target_link_libraries(playtest_tests PRIVATE rune_arena_core)
+    add_test(NAME playtest_files COMMAND playtest_tests)
+    find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME playtest_packaging COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_packaging.py")
+        add_test(NAME playtest_pair COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_pair_test.py")
+    endif()
+
+    add_executable(network_tests tests/network_tests.cpp)
+    target_link_libraries(network_tests PRIVATE rune_arena_core)
+    add_test(NAME network_sessions COMMAND network_tests)
+    if(OGAN_WITH_GNS)
+        add_test(NAME network_valve COMMAND network_tests --valve)
+    endif()
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Developer tool. Uses the real loopback transport with an isolated window
+        # and a reproducible time source. No network changes or privileges needed.
+        add_executable(network_lab EXCLUDE_FROM_ALL tests/network_lab.cpp)
+        target_link_libraries(network_lab PRIVATE rune_arena_core)
+        foreach(symbol enet_time_get GetTime GetMousePosition IsWindowFocused IsKeyDown IsMouseButtonDown)
+            target_link_options(network_lab PRIVATE "-Wl,--wrap=${symbol}")
+        endforeach()
+    endif()
 
     add_executable(bot_tests tests/bot_tests.cpp)
     target_link_libraries(bot_tests PRIVATE rune_arena_core)

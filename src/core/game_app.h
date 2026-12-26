@@ -21,6 +21,8 @@
 #include "ui/health_damage_bar.h"
 #include "ui/menu_background.h"
 #include "ui/menu_logo.h"
+#include "ui/ui_main_menu.h"
+#include "core/playtest_log.h"
 #include "ai/bot_director.h"
 #include "assets/map_loader.h"
 #include "assets/composite_effects_loader.h"
@@ -81,7 +83,7 @@ class GameApp {
     explicit GameApp(bool force_windowed_launch = false, bool headless = false);
 
     bool Initialize(const std::string& bot_profiles_path = {});
-    void Run();
+    void Run(void (*pump_platform_callbacks)() = nullptr);
     void Shutdown();
 
   private:
@@ -96,6 +98,7 @@ class GameApp {
     friend struct StaffWaveTests;
     friend struct CastleSkillTests;
     friend struct TallGrassTests;
+    friend struct NetworkLab;
     bool headless_ = false;
     bool IsSimulationHost() const { return headless_ || network_manager_.IsHost(); }
     void InitializeHeadlessAssets();
@@ -106,6 +109,9 @@ class GameApp {
     void RenderBotSetup();
     std::vector<ai::Profile> bot_profiles_;
     std::vector<ai::BotSlot> bot_slots_;
+    bool fill_empty_seats_ = false;
+    bool guest_auto_fill_ = false;
+    int MaxLobbyBots() const;
     ai::BotDirector bot_director_;
     bool bot_setup_open_ = false;
 
@@ -129,7 +135,13 @@ class GameApp {
     void ApplyInfluenceBuildResult(InfluenceBuildResult&& result);
 
     void StartAsHost();
-    void StartAsClient(const std::string& ip, int port);
+    void StartAsClient(const DiscoveredHost& host);
+    void BrowseRooms();
+    void HandleMainMenu(const MainMenuUiResult& action);
+    void MenuError(std::string message);
+    DiscoveredHost RoomListing() const;
+    void ReturnToLobby();
+    void ClearRoundState();
     void ReturnToMainMenu();
     void RefreshLobbyMapCatalog();
     void SetSelectedLobbyMapIndex(int index);
@@ -138,6 +150,7 @@ class GameApp {
     bool RebuildLobbyMapPreview();
     void ClearLobbyMapPreviewTexture();
     void ApplyLobbyPreviewTextureFromPngBytes(const std::vector<uint8_t>& png_bytes);
+    void MapTransferFailed(const char* reason);
     void PumpMapTransferMessages();
     void BeginClientMatchMapLoading(const MatchStartMessage& message);
     bool FinalizeClientTransferredMap();
@@ -585,6 +598,10 @@ class GameApp {
     void RebuildStaticRenderCaches();
 
     ConfigManager config_manager_;
+    PlaytestLog playtest_log_;
+    double report_copied_until_ = 0.0;
+    bool using_valve_transport_ = false;
+    void SamplePlaytest(bool force = false);
     ControlsManager controls_manager_;
     ControlsBindings controls_bindings_;
     UserSettings settings_;
@@ -775,13 +792,17 @@ class GameApp {
     bool showing_match_statistics_ = false;
     float post_match_seconds_ = 0.f;
     std::optional<Vector2> pending_post_match_click_;
+    std::optional<AppScreen> pending_result_exit_;
     std::unordered_map<int, Vector2> render_fire_spirit_positions_;
     std::unordered_map<int, Vector2> render_fire_wave_center_positions_;
 
     char player_name_buffer_[64] = {};
-    char join_ip_buffer_[64] = "127.0.0.1";
+    MainMenuState main_menu_;
+    NetworkEndpoint room_endpoint_;
+    double code_copied_until_ = 0.0;
+    double map_load_started_at_ = 0.0;
     std::vector<LobbyPlayerInfo> lobby_players_;
-    std::string host_display_ip_ = "127.0.0.1";
+    std::string room_label_;
     struct LobbyMapEntry {
         std::string key;
         std::string label;
@@ -802,7 +823,6 @@ class GameApp {
     std::string resolved_map_path_;
     std::string resolved_default_map_path_;
     std::string resolved_host_selected_map_path_;
-    std::string resolved_client_cached_map_path_;
     std::string resolved_objects_config_path_;
     std::string resolved_composite_effects_path_;
     std::string resolved_sprite_metadata_path_;
@@ -867,7 +887,7 @@ class GameApp {
     bool has_modular_tree_anchor_pixels_ = false;
     bool force_windowed_launch_ = false;
     bool request_app_exit_ = false;
-    bool show_network_debug_panel_ = true;
+    bool show_network_debug_panel_ = false;
     bool network_debug_panel_minimized_ = false;
     int hovered_world_rune_id_ = -1;
     float world_rune_hover_seconds_ = 0;

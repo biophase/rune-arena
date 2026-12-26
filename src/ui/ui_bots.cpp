@@ -77,12 +77,17 @@ void GameApp::RenderBotSetup() {
     const int footer = y + height - 60;
     DrawLine(left, footer - 16, right, footer - 16, divider);
     if (button(left, footer, 132, 38, "Back")) bot_setup_open_ = false;
-    DrawText(TextFormat("%d / %d bots", static_cast<int>(bot_slots_.size()), ai::kMaxBots), right - 280,
+    const int max_bots = MaxLobbyBots();
+    if (button(left + 150, footer, std::min(236, right - left - 458), 38,
+               fill_empty_seats_ ? "Fill to 8 at start: On" : "Fill to 8 at start: Off"))
+        fill_empty_seats_ = !fill_empty_seats_;
+    DrawText(TextFormat("%d / %d bots", static_cast<int>(bot_slots_.size()), max_bots), right - 280,
              footer + 9, 20, muted);
-    if (bot_slots_.size() < ai::kMaxBots && button(right - 142, footer, 142, 38, "Add Bot")) {
+    if (int(bot_slots_.size()) < max_bots && button(right - 142, footer, 142, 38, "Add Bot")) {
         ai::BotSlot slot;
         slot.profile = static_cast<int>(bot_slots_.size() % bot_profiles_.size());
         bot_slots_.push_back(slot);
+        RefreshHostRoster();
     }
     GuiSetStyle(DEFAULT, TEXT_SIZE, old_size);
 }

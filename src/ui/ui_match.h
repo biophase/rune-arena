@@ -59,6 +59,7 @@ struct PostMatchLayout {
     int title_y;
     Rectangle toggle_statistics;
     Rectangle main_menu;
+    Rectangle lobby;
 };
 
 PostMatchLayout GetPostMatchLayout(int width, int height, bool statistics);

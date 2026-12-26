@@ -71,6 +71,10 @@ void GameApp::UpdatePrimaryAttack(Player& player, const ActionIntent& intent, fl
         return;
     }
     if (can_charge && intent.primary_held) {
+        if (!charging) {
+            player.mastery_press_seq = intent.remote_action_seq;
+            player.mastery_charge_seconds = intent.observed_hold_ticks * dt;
+        }
         player.mastery_charge_seconds = std::min(player.mastery_charge_seconds + dt, Constants::kMasteryChargeSeconds);
         // The 90th 60 Hz tick can fall a microsecond short in single precision.
         if (!player.MasteryCharged() && player.mastery_charge_seconds + 0.00001f >= Constants::kMasteryChargeSeconds) {
@@ -81,7 +85,17 @@ void GameApp::UpdatePrimaryAttack(Player& player, const ActionIntent& intent, fl
 
     // Only the release of a fully charged attack spends mastery. Short taps
     // swing once, as do presses with no special available for this loadout.
-    const bool release = player.MasteryCharged();
+    bool release = player.MasteryCharged();
+    if (charging && player.mastery_press_seq >= 0 && intent.remote_action_seq >= 0) {
+        // Both button edges use the client's fixed-step input sequence. Bound
+        // jitter compensation by the time the host actually saw a legal hold.
+        // Eligibility and cancellations are still checked on every host tick.
+        constexpr int required = int(Constants::kMasteryChargeSeconds * Constants::kTicksPerSecond + .5f);
+        constexpr int max_credit = Constants::kTicksPerSecond / 5;
+        const int observed = int(player.mastery_charge_seconds * Constants::kTicksPerSecond + .5f);
+        const int held = intent.remote_action_seq - player.mastery_press_seq;
+        release = held >= required && observed + max_credit >= required;
+    }
     if (release && special == MasteryAction::ReelIn) {
         TryStartGrapplingHook(player, intent.aim_world, GrappleTrigger::WeaponMastery);
         player.mastery_charge_seconds = 0.0f;
@@ -113,6 +127,8 @@ void GameApp::UpdatePrimaryAttack(Player& player, const ActionIntent& intent, fl
     } else {
         player.melee_cooldown_remaining = attack->cooldown_seconds;
     }
+    player.last_swing = {state_.match.elapsed_seconds, player.aim_dir.x, player.aim_dir.y,
+                         player.mastery_strike, player.weapon_slots[0]};
     player.melee_profile_id = attack->id;
     player.staff_wave_pending = attack->family_type == "magic_wave" && player.weapon_slots[0] == "staff_item";
     player.melee_active_remaining = attack->active_window_seconds;
